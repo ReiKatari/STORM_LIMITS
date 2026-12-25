@@ -1258,7 +1258,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.12"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.13"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1310,7 +1310,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.12";
+    const ver = appState.version || "1.0.13";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1530,7 +1530,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.12"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.13"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1734,7 +1734,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.12").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.13").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");

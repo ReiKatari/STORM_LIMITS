@@ -237,6 +237,7 @@ namespace StormLimits.Installer
         public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
         public bool IsDayTheme { get; set; } = false;
 
+        [System.Diagnostics.CodeAnalysis.AllowNull]
         public override string Text
         {
             get => _inner?.Text ?? "";
@@ -353,6 +354,408 @@ namespace StormLimits.Installer
         }
     }
 
+    public sealed class StormComboBox : ComboBox
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X, Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct COMBOBOXINFO
+        {
+            public int cbSize;
+            public RECT rcItem;
+            public RECT rcButton;
+            public int stateButton;
+            public IntPtr hwndCombo;
+            public IntPtr hwndEdit;
+            public IntPtr hwndList;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetComboBoxInfo(IntPtr hwndCombo, ref COMBOBOXINFO pcbi);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, [MarshalAs(UnmanagedType.Bool)] bool bErase);
+
+        private const int LB_GETCURSEL = 0x0188;
+        private const int LB_ITEMFROMPOINT = 0x01A9;
+
+        public Color PopupBackColor { get; set; } = Color.FromArgb(28, 24, 48);
+        public Color PopupTextColor { get; set; } = Color.White;
+        public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public bool IsDayTheme { get; set; } = false;
+        public Font? RenderFont { get; set; }
+        public Func<int, Color?>? SwatchResolver { get; set; }
+        public bool SwatchIsCircle { get; set; } = false;
+        public Func<int, Font?>? ItemFontResolver { get; set; }
+
+        public event Action<int>? HoverPreviewChanged;
+        public event Action<int>? CommittedIndexChanged;
+        public event Action<int>? PreviewReverted;
+
+        private int _committedIndex = -1;
+        private int _previewIndex = -1;
+        private bool _isDroppedDown = false;
+        private bool _committedDuringDropDown = false;
+        private bool _suppressEvents = false;
+        private bool _drawPreviewQueued = false;
+        private int _dropGen = 0;
+        private IntPtr _hwndList = IntPtr.Zero;
+        private POINT _lastCursorPos;
+        private int _lastListCurSel = -1;
+        private readonly System.Windows.Forms.Timer _hoverTimer;
+
+        public int CommittedIndex => _committedIndex;
+
+        public StormComboBox()
+        {
+            DrawMode = DrawMode.OwnerDrawFixed;
+            DropDownStyle = ComboBoxStyle.DropDownList;
+            FlatStyle = FlatStyle.Flat;
+            ItemHeight = 20;
+            DropDownHeight = 260;
+            IntegralHeight = false;
+            _hoverTimer = new System.Windows.Forms.Timer { Interval = 25 };
+            _hoverTimer.Tick += HoverTimer_Tick;
+        }
+
+        public void SetCommittedIndex(int index)
+        {
+            _suppressEvents = true;
+            try
+            {
+                _committedIndex = index;
+                _previewIndex = index;
+                if (index >= 0 && index < Items.Count)
+                    SelectedIndex = index;
+                else
+                    SelectedIndex = -1;
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+            Invalidate();
+        }
+
+        public void RepaintOpenList()
+        {
+            if (_hwndList != IntPtr.Zero)
+                InvalidateRect(_hwndList, IntPtr.Zero, false);
+            Invalidate();
+        }
+
+        private void AcquireListHandle()
+        {
+            _hwndList = IntPtr.Zero;
+            if (!IsHandleCreated) return;
+            var info = new COMBOBOXINFO { cbSize = Marshal.SizeOf<COMBOBOXINFO>() };
+            if (GetComboBoxInfo(Handle, ref info))
+                _hwndList = info.hwndList;
+        }
+
+        private bool IsCursorInsideListClient(out POINT clientPt)
+        {
+            clientPt = default;
+            if (_hwndList == IntPtr.Zero) return false;
+            if (!GetCursorPos(out POINT screenPt)) return false;
+            if (!GetWindowRect(_hwndList, out RECT wrc)) return false;
+            if (screenPt.X < wrc.Left || screenPt.X >= wrc.Right || screenPt.Y < wrc.Top || screenPt.Y >= wrc.Bottom)
+                return false;
+            clientPt = screenPt;
+            if (!ScreenToClient(_hwndList, ref clientPt)) return false;
+            if (!GetClientRect(_hwndList, out RECT crc)) return false;
+            return clientPt.X >= 0 && clientPt.X < crc.Right && clientPt.Y >= 0 && clientPt.Y < crc.Bottom;
+        }
+
+        protected override void OnDropDown(EventArgs e)
+        {
+            if (_previewIndex != _committedIndex && _committedIndex >= 0)
+                _previewIndex = _committedIndex;
+            _dropGen++;
+            _isDroppedDown = true;
+            _committedDuringDropDown = false;
+            _committedIndex = SelectedIndex;
+            _previewIndex = _committedIndex;
+            AcquireListHandle();
+            GetCursorPos(out _lastCursorPos);
+            _lastListCurSel = _hwndList != IntPtr.Zero ? SendMessage(_hwndList, LB_GETCURSEL, IntPtr.Zero, IntPtr.Zero).ToInt32() : -1;
+            _hoverTimer.Start();
+            base.OnDropDown(e);
+        }
+
+        private void HoverTimer_Tick(object? sender, EventArgs e)
+        {
+            if (!_isDroppedDown || !DroppedDown || IsDisposed)
+            {
+                _hoverTimer.Stop();
+                return;
+            }
+            if (_hwndList == IntPtr.Zero) AcquireListHandle();
+            if (_hwndList == IntPtr.Zero) return;
+
+            GetCursorPos(out POINT pt);
+            bool mouseMoved = pt.X != _lastCursorPos.X || pt.Y != _lastCursorPos.Y;
+            int listCurSel = SendMessage(_hwndList, LB_GETCURSEL, IntPtr.Zero, IntPtr.Zero).ToInt32();
+            int targetIdx = _previewIndex;
+
+            if (IsCursorInsideListClient(out POINT clientPt))
+            {
+                int lparam = (clientPt.Y << 16) | (clientPt.X & 0xFFFF);
+                int res = SendMessage(_hwndList, LB_ITEMFROMPOINT, IntPtr.Zero, new IntPtr(lparam)).ToInt32();
+                int idx = res & 0xFFFF;
+                int outside = (res >> 16) & 0xFFFF;
+                if (outside == 0 && idx >= 0 && idx < Items.Count)
+                {
+                    if (mouseMoved || listCurSel == _lastListCurSel)
+                        targetIdx = idx;
+                    else if (listCurSel >= 0 && listCurSel < Items.Count)
+                        targetIdx = listCurSel;
+                }
+            }
+            else
+            {
+                if (listCurSel != _lastListCurSel && listCurSel >= 0 && listCurSel < Items.Count)
+                    targetIdx = listCurSel;
+                else if (mouseMoved && _committedIndex >= 0)
+                    targetIdx = _committedIndex;
+            }
+
+            _lastCursorPos = pt;
+            _lastListCurSel = listCurSel;
+
+            if (targetIdx != _previewIndex && targetIdx >= 0 && targetIdx < Items.Count)
+            {
+                _previewIndex = targetIdx;
+                HoverPreviewChanged?.Invoke(targetIdx);
+                RepaintOpenList();
+            }
+        }
+
+        protected override void OnSelectionChangeCommitted(EventArgs e)
+        {
+            _committedDuringDropDown = true;
+            _committedIndex = SelectedIndex;
+            _previewIndex = SelectedIndex;
+            CommittedIndexChanged?.Invoke(SelectedIndex);
+            base.OnSelectionChangeCommitted(e);
+        }
+
+        protected override void OnSelectedIndexChanged(EventArgs e)
+        {
+            if (_suppressEvents) return;
+            if (_isDroppedDown)
+            {
+                if (SelectedIndex >= 0 && SelectedIndex != _previewIndex && SelectedIndex < Items.Count)
+                {
+                    _previewIndex = SelectedIndex;
+                    HoverPreviewChanged?.Invoke(SelectedIndex);
+                    RepaintOpenList();
+                }
+            }
+            else
+            {
+                _committedIndex = SelectedIndex;
+                _previewIndex = SelectedIndex;
+                CommittedIndexChanged?.Invoke(SelectedIndex);
+            }
+            base.OnSelectedIndexChanged(e);
+        }
+
+        protected override void OnDropDownClosed(EventArgs e)
+        {
+            _hoverTimer.Stop();
+            int gen = _dropGen;
+            _isDroppedDown = false;
+            _hwndList = IntPtr.Zero;
+            if (_committedDuringDropDown)
+            {
+                _committedDuringDropDown = false;
+                _committedIndex = SelectedIndex;
+                _previewIndex = _committedIndex;
+                CommittedIndexChanged?.Invoke(_committedIndex);
+            }
+            else if (IsHandleCreated && !IsDisposed)
+            {
+                // Defer to allow Win32 CBN_SELENDOK arriving immediately after CBN_CLOSEUP
+                BeginInvoke(new Action(() => FinalizeDropDownClose(gen)));
+            }
+            else
+            {
+                FinalizeDropDownClose(gen);
+            }
+            base.OnDropDownClosed(e);
+        }
+
+        private void FinalizeDropDownClose(int gen)
+        {
+            if (IsDisposed || gen != _dropGen) return;
+            if (_committedDuringDropDown)
+            {
+                _committedDuringDropDown = false;
+                return;
+            }
+            if (SelectedIndex != _committedIndex && _committedIndex >= 0 && _committedIndex < Items.Count)
+            {
+                _suppressEvents = true;
+                try { SelectedIndex = _committedIndex; }
+                finally { _suppressEvents = false; }
+            }
+            bool needsRevert = _previewIndex != _committedIndex;
+            _previewIndex = _committedIndex;
+            if (needsRevert)
+                PreviewReverted?.Invoke(_committedIndex);
+            Invalidate();
+        }
+
+        internal void SimulateOpenDropDown()
+        {
+            _dropGen++;
+            _isDroppedDown = true;
+            _committedDuringDropDown = false;
+            _committedIndex = SelectedIndex;
+            _previewIndex = _committedIndex;
+        }
+
+        internal void SimulateHoverPreview(int index)
+        {
+            if (!_isDroppedDown || index < 0 || index >= Items.Count) return;
+            if (index != _previewIndex)
+            {
+                _previewIndex = index;
+                HoverPreviewChanged?.Invoke(index);
+                RepaintOpenList();
+            }
+        }
+
+        internal void SimulateCommitSelection(int index)
+        {
+            if (index < 0 || index >= Items.Count) return;
+            _suppressEvents = true;
+            try { SelectedIndex = index; }
+            finally { _suppressEvents = false; }
+            _committedDuringDropDown = true;
+            _committedIndex = index;
+            _previewIndex = index;
+            _isDroppedDown = false;
+            _dropGen++;
+            CommittedIndexChanged?.Invoke(index);
+            Invalidate();
+        }
+
+        internal void SimulateCancelDropDown()
+        {
+            int gen = _dropGen;
+            _isDroppedDown = false;
+            _committedDuringDropDown = false;
+            FinalizeDropDownClose(gen);
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            bool isEdit = e.State.HasFlag(DrawItemState.ComboBoxEdit);
+            bool isSelected = e.State.HasFlag(DrawItemState.Selected);
+
+            if (!isEdit && _isDroppedDown && isSelected && e.Index >= 0 && e.Index != _previewIndex && !_drawPreviewQueued && IsCursorInsideListClient(out _))
+            {
+                int idx = e.Index;
+                _drawPreviewQueued = true;
+                BeginInvoke(new Action(() =>
+                {
+                    _drawPreviewQueued = false;
+                    if (_isDroppedDown && !IsDisposed && idx != _previewIndex && idx >= 0 && idx < Items.Count)
+                    {
+                        _previewIndex = idx;
+                        HoverPreviewChanged?.Invoke(idx);
+                    }
+                }));
+            }
+
+            Color bg = PopupBackColor;
+            if (!isEdit && isSelected)
+            {
+                int a = IsDayTheme ? 48 : 84;
+                bg = Color.FromArgb(
+                    (PopupBackColor.R * (255 - a) + AccentColor.R * a) / 255,
+                    (PopupBackColor.G * (255 - a) + AccentColor.G * a) / 255,
+                    (PopupBackColor.B * (255 - a) + AccentColor.B * a) / 255);
+            }
+            using (var bgBrush = new SolidBrush(bg))
+            {
+                e.Graphics.FillRectangle(bgBrush, e.Bounds);
+            }
+
+            if (!isEdit && isSelected)
+            {
+                using var barBrush = new SolidBrush(AccentColor);
+                e.Graphics.FillRectangle(barBrush, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height);
+            }
+
+            if (e.Index < 0 || e.Index >= Items.Count) return;
+
+            int textX = e.Bounds.X + (isEdit ? 4 : 7);
+            Color? swatch = SwatchResolver?.Invoke(e.Index);
+            if (swatch.HasValue)
+            {
+                var swRect = new Rectangle(textX, e.Bounds.Y + (e.Bounds.Height - 10) / 2, 10, 10);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using var swBrush = new SolidBrush(swatch.Value);
+                using var swPen = new Pen(IsDayTheme ? Color.FromArgb(120, 15, 23, 42) : Color.FromArgb(140, 255, 255, 255), 1f);
+                if (SwatchIsCircle)
+                {
+                    e.Graphics.FillEllipse(swBrush, swRect);
+                    e.Graphics.DrawEllipse(swPen, swRect);
+                }
+                else
+                {
+                    e.Graphics.FillRectangle(swBrush, swRect);
+                    e.Graphics.DrawRectangle(swPen, swRect);
+                }
+                textX += 16;
+            }
+
+            string text = Items[e.Index]?.ToString() ?? "";
+            Font drawFont = (!isEdit ? ItemFontResolver?.Invoke(e.Index) : null) ?? RenderFont ?? Font;
+            var textRect = new Rectangle(textX, e.Bounds.Y, Math.Max(8, e.Bounds.Right - textX - 4), e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, text, drawFont, textRect, PopupTextColor,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _hoverTimer.Stop();
+                _hoverTimer.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     internal sealed record LangPack(
         string Code,
         string Endonym,
@@ -387,7 +790,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.12";
+        private const string AppVersion = "1.0.13";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -415,11 +818,17 @@ namespace StormLimits.Installer
         private StormCheckBox chkInstallCert = null!;
         private StormCheckBox chkRunAfter = null!;
 
-        private ComboBox cmbLang = null!;
-        private ComboBox cmbTheme = null!;
-        private ComboBox cmbAccent = null!;
-        private ComboBox cmbFont = null!;
-        private readonly List<Font> _dynamicFonts = new();
+        private StormComboBox cmbLang = null!;
+        private StormComboBox cmbTheme = null!;
+        private StormComboBox cmbAccent = null!;
+        private StormComboBox cmbFont = null!;
+        private readonly List<Font> _contentFonts = new();
+        private readonly List<Font> _chromeFonts = new();
+        private readonly Dictionary<int, Font> _dropdownFontCache = new();
+        private int _committedLangIndex = 1;
+        private string _committedTheme = "MIDNIGHT";
+        private int _committedAccentIndex = 0;
+        private string _committedFont = "Century Gothic";
 
         private ProgressBar progressBar = null!;
         private Label lblStatus = null!;
@@ -880,9 +1289,46 @@ namespace StormLimits.Installer
             LoadEmbeddedAssets();
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
-            ApplyFont("Century Gothic");
-            ApplyTheme("MIDNIGHT");
-            ApplyAccent(0);
+            ApplyFont("Century Gothic", isPreview: false);
+            ApplyTheme("MIDNIGHT", isPreview: false);
+            ApplyAccent(0, isPreview: false);
+        }
+
+        private static readonly Color[] AccentPalette =
+        {
+            Color.FromArgb(139, 92, 246), Color.FromArgb(6, 182, 212), Color.FromArgb(59, 130, 246),
+            Color.FromArgb(99, 102, 241), Color.FromArgb(20, 184, 166), Color.FromArgb(16, 185, 129),
+            Color.FromArgb(132, 204, 22), Color.FromArgb(245, 158, 11), Color.FromArgb(249, 115, 22),
+            Color.FromArgb(239, 68, 68), Color.FromArgb(244, 63, 94), Color.FromArgb(236, 72, 153),
+            Color.FromArgb(226, 232, 240)
+        };
+
+        private static readonly Color[] ThemeSwatches =
+        {
+            Color.FromArgb(13, 11, 24),   // MIDNIGHT
+            Color.FromArgb(4, 5, 8),      // NIGHT
+            Color.FromArgb(26, 29, 36),   // DARK
+            Color.FromArgb(241, 245, 249),// DAY
+            Color.FromArgb(45, 36, 78),   // FANTASY
+            Color.FromArgb(252, 238, 9),  // CYBERPUNK
+            Color.FromArgb(146, 114, 72), // WARHAMMER 40K
+            Color.FromArgb(25, 92, 112),  // ELEMENTAL
+            Color.FromArgb(26, 62, 138)   // STORM
+        };
+
+        private Font? GetDropdownItemFont(int index)
+        {
+            if (index < 0 || index >= CanonicalFonts.Length) return null;
+            if (_dropdownFontCache.TryGetValue(index, out var cached)) return cached;
+            try
+            {
+                string fam = ResolveFontFamilyName(CanonicalFonts[index]);
+                using var ff = new FontFamily(fam);
+                var f = new Font(ff, 8.6f, ff.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Regular);
+                _dropdownFontCache[index] = f;
+                return f;
+            }
+            catch { return null; }
         }
 
         private static readonly string[] CanonicalFonts =
@@ -950,8 +1396,12 @@ namespace StormLimits.Installer
         {
             if (disposing)
             {
-                foreach (var f in _dynamicFonts) f.Dispose();
-                _dynamicFonts.Clear();
+                foreach (var f in _contentFonts) f.Dispose();
+                _contentFonts.Clear();
+                foreach (var f in _chromeFonts) f.Dispose();
+                _chromeFonts.Clear();
+                foreach (var f in _dropdownFontCache.Values) f.Dispose();
+                _dropdownFontCache.Clear();
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
             }
@@ -1156,45 +1606,54 @@ namespace StormLimits.Installer
             };
             headerPanel.Controls.Add(lblSubtitle);
 
-            cmbLang = new ComboBox
+            cmbLang = new StormComboBox
             {
                 Location = new Point(432, 16),
                 Size = new Size(194, 24),
-                DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                ForeColor = Color.White
             };
             foreach (var lp in Languages) cmbLang.Items.Add(lp.Endonym);
-            cmbLang.SelectedIndexChanged += (s, e) =>
+            cmbLang.HoverPreviewChanged += idx =>
+                ApplyLanguage(Languages[Math.Clamp(idx, 0, Languages.Length - 1)], isPreview: true);
+            cmbLang.CommittedIndexChanged += idx =>
             {
-                int idx = Math.Clamp(cmbLang.SelectedIndex, 0, Languages.Length - 1);
-                ApplyLanguage(Languages[idx]);
+                _committedLangIndex = Math.Clamp(idx, 0, Languages.Length - 1);
+                ApplyLanguage(Languages[_committedLangIndex], isPreview: false);
             };
+            cmbLang.PreviewReverted += _ =>
+                ApplyLanguage(Languages[_committedLangIndex], isPreview: false);
             headerPanel.Controls.Add(cmbLang);
 
-            cmbTheme = new ComboBox
+            cmbTheme = new StormComboBox
             {
                 Location = new Point(632, 16),
                 Size = new Size(188, 24),
-                DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
             cmbTheme.Items.AddRange(new object[] { "MIDNIGHT", "NIGHT", "DARK", "DAY", "FANTASY", "CYBERPUNK", "WARHAMMER 40K", "ELEMENTAL", "STORM" });
-            cmbTheme.SelectedIndex = 0;
-            cmbTheme.SelectedIndexChanged += (s, e) => ApplyTheme(cmbTheme.SelectedItem?.ToString() ?? "MIDNIGHT");
+            cmbTheme.SetCommittedIndex(0);
+            cmbTheme.HoverPreviewChanged += idx =>
+                ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
+            cmbTheme.CommittedIndexChanged += idx =>
+            {
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "MIDNIGHT";
+                ApplyTheme(_committedTheme, isPreview: false);
+            };
+            cmbTheme.PreviewReverted += _ =>
+                ApplyTheme(_committedTheme, isPreview: false);
             headerPanel.Controls.Add(cmbTheme);
 
-            cmbAccent = new ComboBox
+            cmbAccent = new StormComboBox
             {
                 Location = new Point(432, 48),
                 Size = new Size(194, 24),
-                DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                SwatchIsCircle = true,
+                SwatchResolver = idx => (idx >= 0 && idx < AccentPalette.Length) ? AccentPalette[idx] : null
             };
             cmbAccent.Items.AddRange(new object[]
             {
@@ -1203,22 +1662,35 @@ namespace StormLimits.Installer
                 "Solar Orange (#F97316)", "Crimson Red (#EF4444)", "Rose Pink (#F43F5E)", "Magenta Fuchsia (#EC4899)",
                 "Platinum Silver (#E2E8F0)"
             });
-            cmbAccent.SelectedIndex = 0;
-            cmbAccent.SelectedIndexChanged += (s, e) => ApplyAccent(cmbAccent.SelectedIndex);
+            cmbAccent.SetCommittedIndex(0);
+            cmbAccent.HoverPreviewChanged += idx => ApplyAccent(idx, isPreview: true);
+            cmbAccent.CommittedIndexChanged += idx =>
+            {
+                _committedAccentIndex = Math.Clamp(idx, 0, AccentPalette.Length - 1);
+                ApplyAccent(_committedAccentIndex, isPreview: false);
+            };
+            cmbAccent.PreviewReverted += _ => ApplyAccent(_committedAccentIndex, isPreview: false);
             headerPanel.Controls.Add(cmbAccent);
 
-            cmbFont = new ComboBox
+            cmbFont = new StormComboBox
             {
                 Location = new Point(632, 48),
                 Size = new Size(188, 24),
-                DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                ItemFontResolver = GetDropdownItemFont
             };
             cmbFont.Items.AddRange(CanonicalFonts);
-            cmbFont.SelectedIndex = 0;
-            cmbFont.SelectedIndexChanged += (s, e) => ApplyFont(cmbFont.SelectedItem?.ToString() ?? "Century Gothic");
+            cmbFont.SetCommittedIndex(0);
+            cmbFont.HoverPreviewChanged += idx =>
+                ApplyFont(cmbFont.Items[idx]?.ToString() ?? _committedFont, isPreview: true);
+            cmbFont.CommittedIndexChanged += idx =>
+            {
+                _committedFont = cmbFont.Items[idx]?.ToString() ?? "Century Gothic";
+                ApplyFont(_committedFont, isPreview: false);
+            };
+            cmbFont.PreviewReverted += _ =>
+                ApplyFont(_committedFont, isPreview: false);
             headerPanel.Controls.Add(cmbFont);
             this.Controls.Add(headerPanel);
 
@@ -1306,13 +1778,14 @@ namespace StormLimits.Installer
             string code = DetectOsLanguageCode();
             int idx = Array.FindIndex(Languages, l => l.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
             if (idx < 0) idx = Array.FindIndex(Languages, l => l.Code == "en");
-            cmbLang.SelectedIndex = idx;
-            ApplyLanguage(Languages[idx]);
+            _committedLangIndex = idx;
+            cmbLang.SetCommittedIndex(idx);
+            ApplyLanguage(Languages[idx], isPreview: false);
         }
 
-        private void ApplyLanguage(LangPack lp)
+        private void ApplyLanguage(LangPack lp, bool isPreview = false)
         {
-            currentPack = lp;
+            if (!isPreview) currentPack = lp;
             var rtl = lp.Rtl ? RightToLeft.Yes : RightToLeft.No;
             lblSubtitle.Text = lp.Subtitle;
             lblModeTitle.Text = lp.ModeTitle;
@@ -1337,17 +1810,18 @@ namespace StormLimits.Installer
                 btnBrowse, btnCancel, btnInstall
             })
             {
-                c.RightToLeft = rtl;
+                if (c.RightToLeft != rtl) c.RightToLeft = rtl;
             }
-            lblSubtitle.RightToLeft = rtl;
+            if (lblSubtitle.RightToLeft != rtl) lblSubtitle.RightToLeft = rtl;
             btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
             rbStandard.Invalidate(); rbPortable.Invalidate();
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Invalidate();
         }
 
-        private void ApplyTheme(string theme)
+        private void ApplyTheme(string theme, bool isPreview = false)
         {
+            if (!isPreview) _committedTheme = theme;
             isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
             (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
             {
@@ -1375,8 +1849,19 @@ namespace StormLimits.Installer
             txtInstallPath.ForeColor = fg;
             txtInstallPath.Invalidate();
             Color cbBg = isDayTheme ? Color.White : Color.FromArgb(28, 24, 48);
-            cmbLang.BackColor = cbBg; cmbTheme.BackColor = cbBg; cmbAccent.BackColor = cbBg; cmbFont.BackColor = cbBg;
-            cmbLang.ForeColor = fg; cmbTheme.ForeColor = fg; cmbAccent.ForeColor = fg; cmbFont.ForeColor = fg;
+            foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
+            {
+                cmb.PopupBackColor = cbBg;
+                cmb.PopupTextColor = fg;
+                cmb.IsDayTheme = isDayTheme;
+                cmb.AccentColor = currentAccent;
+                if (!cmb.DroppedDown)
+                {
+                    cmb.BackColor = cbBg;
+                    cmb.ForeColor = fg;
+                }
+                cmb.RepaintOpenList();
+            }
 
             foreach (var rb in new[] { rbStandard, rbPortable })
             {
@@ -1420,55 +1905,64 @@ namespace StormLimits.Installer
             bottomPanel.Invalidate();
         }
 
-        private void ApplyFont(string fontLabel)
+        private void ApplyFont(string fontLabel, bool isPreview = false)
         {
+            if (!isPreview) _committedFont = fontLabel;
             string fam = ResolveFontFamilyName(fontLabel);
-            var next = new List<Font>();
-            this.Font = CreateOwnedFont(next, fam, 9.3f, FontStyle.Regular);
-            lblTitle.Font = CreateOwnedFont(next, fam, 15.0f, FontStyle.Bold);
-            lblSubtitle.Font = CreateOwnedFont(next, fam, 9.0f, FontStyle.Regular);
-            var secFont = CreateOwnedFont(next, fam, 9.5f, FontStyle.Bold);
+            var nextContent = new List<Font>();
+            lblTitle.Font = CreateOwnedFont(nextContent, fam, 15.0f, FontStyle.Bold);
+            lblSubtitle.Font = CreateOwnedFont(nextContent, fam, 9.0f, FontStyle.Regular);
+            var secFont = CreateOwnedFont(nextContent, fam, 9.5f, FontStyle.Bold);
             lblModeTitle.Font = secFont;
             lblPathTitle.Font = secFont;
             lblOptionsTitle.Font = secFont;
-            var optFont = CreateOwnedFont(next, fam, 9.1f, FontStyle.Regular);
+            var optFont = CreateOwnedFont(nextContent, fam, 9.1f, FontStyle.Regular);
             rbStandard.Font = optFont;
             rbPortable.Font = optFont;
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Font = optFont;
-            txtInstallPath.Font = CreateOwnedFont(next, fam, 9.5f, FontStyle.Regular);
+            txtInstallPath.Font = CreateOwnedFont(nextContent, fam, 9.5f, FontStyle.Regular);
             txtInstallPath.CenterInnerTextBox();
-            btnBrowse.Font = CreateOwnedFont(next, fam, 9.3f, FontStyle.Regular);
-            lblDropHint.Font = CreateOwnedFont(next, fam, 8.4f, FontStyle.Italic);
-            lblStatus.Font = CreateOwnedFont(next, fam, 9.0f, FontStyle.Bold);
-            btnCancel.Font = CreateOwnedFont(next, fam, 9.5f, FontStyle.Regular);
-            btnInstall.Font = CreateOwnedFont(next, fam, 9.8f, FontStyle.Bold);
-            var cmbF = CreateOwnedFont(next, fam, 8.5f, FontStyle.Regular);
-            cmbLang.Font = cmbF;
-            cmbTheme.Font = cmbF;
-            cmbAccent.Font = cmbF;
-            cmbFont.Font = cmbF;
+            btnBrowse.Font = CreateOwnedFont(nextContent, fam, 9.3f, FontStyle.Regular);
+            lblDropHint.Font = CreateOwnedFont(nextContent, fam, 8.4f, FontStyle.Italic);
+            lblStatus.Font = CreateOwnedFont(nextContent, fam, 9.0f, FontStyle.Bold);
+            btnCancel.Font = CreateOwnedFont(nextContent, fam, 9.5f, FontStyle.Regular);
+            btnInstall.Font = CreateOwnedFont(nextContent, fam, 9.8f, FontStyle.Bold);
+            var renderF = CreateOwnedFont(nextContent, fam, 8.5f, FontStyle.Regular);
+            foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
+                cmb.RenderFont = renderF;
 
-            foreach (var old in _dynamicFonts) old.Dispose();
-            _dynamicFonts.Clear();
-            _dynamicFonts.AddRange(next);
+            foreach (var old in _contentFonts) old.Dispose();
+            _contentFonts.Clear();
+            _contentFonts.AddRange(nextContent);
 
+            bool anyDropped = cmbLang.DroppedDown || cmbTheme.DroppedDown || cmbAccent.DroppedDown || cmbFont.DroppedDown;
+            if (!isPreview && !anyDropped)
+            {
+                var nextChrome = new List<Font>();
+                this.Font = CreateOwnedFont(nextChrome, fam, 9.3f, FontStyle.Regular);
+                var cmbF = CreateOwnedFont(nextChrome, fam, 8.5f, FontStyle.Regular);
+                cmbLang.Font = cmbF;
+                cmbTheme.Font = cmbF;
+                cmbAccent.Font = cmbF;
+                cmbFont.Font = cmbF;
+                foreach (var old in _chromeFonts) old.Dispose();
+                _chromeFonts.Clear();
+                _chromeFonts.AddRange(nextChrome);
+            }
+
+            foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
+                cmb.RepaintOpenList();
             headerPanel.Invalidate(true);
             bodyPanel.Invalidate(true);
             bottomPanel.Invalidate(true);
         }
 
-        private void ApplyAccent(int index)
+        private void ApplyAccent(int index, bool isPreview = false)
         {
-            Color[] accents =
-            {
-                Color.FromArgb(139, 92, 246), Color.FromArgb(6, 182, 212), Color.FromArgb(59, 130, 246),
-                Color.FromArgb(99, 102, 241), Color.FromArgb(20, 184, 166), Color.FromArgb(16, 185, 129),
-                Color.FromArgb(132, 204, 22), Color.FromArgb(245, 158, 11), Color.FromArgb(249, 115, 22),
-                Color.FromArgb(239, 68, 68), Color.FromArgb(244, 63, 94), Color.FromArgb(236, 72, 153),
-                Color.FromArgb(226, 232, 240)
-            };
-            currentAccent = accents[Math.Clamp(index, 0, accents.Length - 1)];
+            int clamped = Math.Clamp(index, 0, AccentPalette.Length - 1);
+            if (!isPreview) _committedAccentIndex = clamped;
+            currentAccent = AccentPalette[clamped];
             btnInstall.PrimaryColor = currentAccent;
             btnBrowse.PrimaryColor = currentAccent;
             btnCancel.PrimaryColor = currentAccent;
@@ -1484,6 +1978,11 @@ namespace StormLimits.Installer
             {
                 cb.AccentColor = currentAccent;
                 cb.Invalidate();
+            }
+            foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
+            {
+                cmb.AccentColor = currentAccent;
+                cmb.RepaintOpenList();
             }
             headerPanel.Invalidate(); btnInstall.Invalidate();
         }
