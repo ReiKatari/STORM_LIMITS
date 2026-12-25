@@ -42,7 +42,7 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent?.BackColor ?? (IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -104,6 +104,7 @@ namespace StormLimits.Installer
     public sealed class StormCheckBox : CheckBox
     {
         public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
         public bool IsDayTheme { get; set; } = false;
         private bool _hover = false;
 
@@ -111,8 +112,8 @@ namespace StormLimits.Installer
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
             AutoSize = false;
-            Height = 23;
-            Width = 780;
+            Height = 26;
+            Width = 784;
             UseMnemonic = false;
             Cursor = Cursors.Hand;
         }
@@ -125,7 +126,7 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent?.BackColor ?? (IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
             int boxSize = 16;
             int by = (Height - boxSize) / 2;
@@ -143,7 +144,7 @@ namespace StormLimits.Installer
             }
             else
             {
-                Color bg = IsDayTheme ? Color.White : Color.FromArgb(24, 20, 44);
+                Color bg = IsDayTheme ? Color.White : InputBackColor;
                 Color border = _hover ? AccentColor : (IsDayTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 136, 188));
                 using var fill = new SolidBrush(bg);
                 g.FillPath(fill, boxPath);
@@ -154,6 +155,63 @@ namespace StormLimits.Installer
             var textRect = rtl
                 ? new Rectangle(2, 0, Math.Max(10, Width - boxSize - 12), Height)
                 : new Rectangle(boxSize + 10, 0, Math.Max(10, Width - boxSize - 12), Height);
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
+            TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
+        }
+    }
+
+    public sealed class StormRadioButton : RadioButton
+    {
+        public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
+        public bool IsDayTheme { get; set; } = false;
+        private bool _hover = false;
+
+        public StormRadioButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            AutoSize = false;
+            Height = 24;
+            Width = 784;
+            UseMnemonic = false;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            var g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+
+            int size = 16;
+            int cy = (Height - size) / 2;
+            bool rtl = RightToLeft == RightToLeft.Yes;
+            var outer = rtl ? new Rectangle(Width - size - 2, cy, size, size) : new Rectangle(1, cy, size, size);
+
+            Color fillBg = IsDayTheme ? Color.White : InputBackColor;
+            Color border = (Checked || _hover) ? AccentColor : (IsDayTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 136, 188));
+            using (var bgBrush = new SolidBrush(fillBg))
+            {
+                g.FillEllipse(bgBrush, outer);
+            }
+            using (var pen = new Pen(border, Checked ? 2f : 1.5f))
+            {
+                g.DrawEllipse(pen, outer);
+            }
+            if (Checked)
+            {
+                var dot = new Rectangle(outer.X + 4, outer.Y + 4, size - 8, size - 8);
+                using var dotBrush = new SolidBrush(AccentColor);
+                g.FillEllipse(dotBrush, dot);
+            }
+
+            var textRect = rtl
+                ? new Rectangle(2, 0, Math.Max(10, Width - size - 12), Height)
+                : new Rectangle(size + 10, 0, Math.Max(10, Width - size - 12), Height);
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
             TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
         }
@@ -193,7 +251,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.10";
+        private const string AppVersion = "1.0.11";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -207,8 +265,8 @@ namespace StormLimits.Installer
         private Label lblTitle = null!;
         private Label lblSubtitle = null!;
         private Label lblModeTitle = null!;
-        private RadioButton rbStandard = null!;
-        private RadioButton rbPortable = null!;
+        private StormRadioButton rbStandard = null!;
+        private StormRadioButton rbPortable = null!;
         private Label lblPathTitle = null!;
         private TextBox txtInstallPath = null!;
         private VolumetricButton btnBrowse = null!;
@@ -806,6 +864,16 @@ namespace StormLimits.Installer
             base.WndProc(ref m);
         }
 
+        public static Color ResolveOpaqueBackColor(Control? control, Color fallback)
+        {
+            for (Control? cur = control; cur != null; cur = cur.Parent)
+            {
+                if (cur.BackColor != Color.Transparent && cur.BackColor.A == 255)
+                    return cur.BackColor;
+            }
+            return fallback;
+        }
+
         public static GraphicsPath GetRoundedRectPath(Rectangle rect, int radius)
         {
             var path = new GraphicsPath();
@@ -821,7 +889,13 @@ namespace StormLimits.Installer
         private void InitializeComponent()
         {
             this.Text = AppDisplayName;
-            this.ClientSize = new Size(840, 560);
+            const int BaseOptionCount = 5;
+            const int OptionStartY = 192;
+            const int OptionHeight = 26;
+            const int OptionStepY = 28;
+            const int OptionCount = 5;
+            int extraH = Math.Max(0, OptionCount - BaseOptionCount) * OptionStepY;
+            this.ClientSize = new Size(840, 580 + extraH);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -924,29 +998,29 @@ namespace StormLimits.Installer
 
             bodyPanel = new Panel
             {
-                Location = new Point(22, 106),
-                Size = new Size(796, 380),
-                BackColor = Color.Transparent
+                Location = new Point(22, 102),
+                Size = new Size(796, 408 + extraH),
+                BackColor = Color.FromArgb(13, 11, 24)
             };
 
             lblModeTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
-            rbStandard = new RadioButton { Checked = true, Location = new Point(8, 25), UseMnemonic = false, AutoSize = false, Size = new Size(784, 24) };
+            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
             rbStandard.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbStandard);
 
-            rbPortable = new RadioButton { Checked = false, Location = new Point(8, 51), UseMnemonic = false, AutoSize = false, Size = new Size(784, 24) };
+            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
-            lblPathTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 84), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblPathTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblPathTitle);
 
             txtInstallPath = new TextBox
             {
                 Text = GetDefaultStandardPath(detectedInstallLocation),
-                Location = new Point(4, 109),
+                Location = new Point(4, 106),
                 Size = new Size(656, 28),
                 BackColor = Color.FromArgb(22, 18, 42),
                 ForeColor = Color.White,
@@ -955,28 +1029,38 @@ namespace StormLimits.Installer
             };
             bodyPanel.Controls.Add(txtInstallPath);
 
-            btnBrowse = new VolumetricButton { Location = new Point(668, 106), Size = new Size(124, 32), ForeColor = Color.White };
+            btnBrowse = new VolumetricButton { Location = new Point(668, 103), Size = new Size(124, 32), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
             btnBrowse.Click += BtnBrowse_Click;
             bodyPanel.Controls.Add(btnBrowse);
 
-            lblDropHint = new Label { Font = new Font("Segoe UI", 8.6f, FontStyle.Italic), Location = new Point(4, 141), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
+            lblDropHint = new Label { Font = new Font("Segoe UI", 8.6f, FontStyle.Italic), Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
             bodyPanel.Controls.Add(lblDropHint);
 
-            lblOptionsTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 169), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblOptionsTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblOptionsTitle);
 
-            // Canonical 5 StormCheckBoxes (book format associations live inside Settings -> System)
-            chkDesktop = new StormCheckBox { Checked = true, Location = new Point(8, 195), Size = new Size(780, 23) };
-            chkStartMenu = new StormCheckBox { Checked = true, Location = new Point(8, 221), Size = new Size(780, 23) };
-            chkFirewall = new StormCheckBox { Checked = true, Location = new Point(8, 247), Size = new Size(780, 23) };
-            chkInstallCert = new StormCheckBox { Checked = true, Location = new Point(8, 273), Size = new Size(780, 23) };
-            chkRunAfter = new StormCheckBox { Checked = true, Location = new Point(8, 299), Size = new Size(780, 23) };
-            bodyPanel.Controls.AddRange(new Control[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter });
+            // Single vertical column (STORM Law 62): canonical 5 options first, unique options strictly below
+            chkDesktop = new StormCheckBox { Checked = true };
+            chkStartMenu = new StormCheckBox { Checked = true };
+            chkFirewall = new StormCheckBox { Checked = true };
+            chkInstallCert = new StormCheckBox { Checked = true };
+            chkRunAfter = new StormCheckBox { Checked = true };
+            StormCheckBox[] allOptions = new[]
+            {
+                chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter
+            };
+            for (int i = 0; i < allOptions.Length; i++)
+            {
+                allOptions[i].Location = new Point(8, OptionStartY + i * OptionStepY);
+                allOptions[i].Size = new Size(784, OptionHeight);
+                allOptions[i].BackColor = Color.FromArgb(13, 11, 24);
+                bodyPanel.Controls.Add(allOptions[i]);
+            }
 
-            progressBar = new ProgressBar { Location = new Point(4, 330), Size = new Size(788, 14), Style = ProgressBarStyle.Continuous, Value = 0, Visible = false };
+            progressBar = new ProgressBar { Location = new Point(4, 340 + extraH), Size = new Size(788, 14), Style = ProgressBarStyle.Continuous, Value = 0, Visible = false };
             bodyPanel.Controls.Add(progressBar);
 
-            lblStatus = new Label { Text = "", Location = new Point(4, 349), Size = new Size(788, 24), Font = new Font("Segoe UI", 9f, FontStyle.Bold), UseMnemonic = false, Visible = false };
+            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(788, 24), Font = new Font("Segoe UI", 9f, FontStyle.Bold), UseMnemonic = false, Visible = false };
             bodyPanel.Controls.Add(lblStatus);
             this.Controls.Add(bodyPanel);
 
@@ -1031,6 +1115,7 @@ namespace StormLimits.Installer
             }
             lblSubtitle.RightToLeft = rtl;
             btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
+            rbStandard.Invalidate(); rbPortable.Invalidate();
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Invalidate();
         }
@@ -1040,19 +1125,21 @@ namespace StormLimits.Installer
             isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
             (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
             {
-                "NIGHT" => (Color.FromArgb(0, 0, 0), Color.FromArgb(6, 6, 9), Color.White, Color.FromArgb(14, 14, 20)),
+                "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.White, Color.FromArgb(16, 20, 30)),
                 "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
                 "DAY" => (Color.FromArgb(241, 245, 249), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42), Color.White),
                 "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(22, 30, 56), Color.FromArgb(254, 249, 195), Color.FromArgb(22, 30, 56)),
                 "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(22, 16, 34), Color.FromArgb(252, 238, 9), Color.FromArgb(24, 18, 38)),
                 "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(26, 19, 15), Color.FromArgb(254, 240, 138), Color.FromArgb(26, 19, 15)),
                 "ELEMENTAL" => (Color.FromArgb(9, 19, 24), Color.FromArgb(14, 30, 38), Color.White, Color.FromArgb(14, 30, 38)),
-                "STORM" => (Color.FromArgb(7, 5, 16), Color.FromArgb(16, 11, 36), Color.White, Color.FromArgb(18, 13, 40)),
+                "STORM" => (Color.FromArgb(7, 11, 26), Color.FromArgb(16, 25, 54), Color.White, Color.FromArgb(16, 27, 56)),
                 _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.White, Color.FromArgb(24, 20, 44))
             };
-            this.BackColor = bg; headerPanel.BackColor = hdr; bottomPanel.BackColor = hdr;
+            this.BackColor = bg;
+            headerPanel.BackColor = hdr;
+            bodyPanel.BackColor = bg;
+            bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
-            rbStandard.ForeColor = fg; rbPortable.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
             lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
             txtInstallPath.BackColor = inputBg; txtInstallPath.ForeColor = fg;
@@ -1060,9 +1147,21 @@ namespace StormLimits.Installer
             cmbLang.BackColor = cbBg; cmbTheme.BackColor = cbBg; cmbAccent.BackColor = cbBg;
             cmbLang.ForeColor = fg; cmbTheme.ForeColor = fg; cmbAccent.ForeColor = fg;
 
+            foreach (var rb in new[] { rbStandard, rbPortable })
+            {
+                rb.BackColor = bg;
+                rb.InputBackColor = inputBg;
+                rb.IsDayTheme = isDayTheme;
+                rb.AccentColor = currentAccent;
+                rb.ForeColor = fg;
+                rb.Invalidate();
+            }
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
             {
+                cb.BackColor = bg;
+                cb.InputBackColor = inputBg;
                 cb.IsDayTheme = isDayTheme;
+                cb.AccentColor = currentAccent;
                 cb.ForeColor = fg;
                 cb.Invalidate();
             }
@@ -1071,6 +1170,9 @@ namespace StormLimits.Installer
             else
                 lblStatus.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.FromArgb(226, 232, 240);
 
+            btnBrowse.BackColor = bg;
+            btnCancel.BackColor = hdr;
+            btnInstall.BackColor = hdr;
             foreach (var btn in new[] { btnBrowse, btnCancel, btnInstall })
             {
                 btn.IsDayTheme = isDayTheme;
@@ -1083,6 +1185,8 @@ namespace StormLimits.Installer
                 try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch { }
             }
             headerPanel.Invalidate();
+            bodyPanel.Invalidate();
+            bottomPanel.Invalidate();
         }
 
         private void ApplyAccent(int index)
@@ -1093,13 +1197,18 @@ namespace StormLimits.Installer
                 Color.FromArgb(99, 102, 241), Color.FromArgb(20, 184, 166), Color.FromArgb(16, 185, 129),
                 Color.FromArgb(132, 204, 22), Color.FromArgb(245, 158, 11), Color.FromArgb(249, 115, 22),
                 Color.FromArgb(239, 68, 68), Color.FromArgb(244, 63, 94), Color.FromArgb(236, 72, 153),
-                Color.FromArgb(148, 163, 184)
+                Color.FromArgb(226, 232, 240)
             };
             currentAccent = accents[Math.Clamp(index, 0, accents.Length - 1)];
             btnInstall.PrimaryColor = currentAccent;
             btnBrowse.PrimaryColor = currentAccent;
             btnCancel.PrimaryColor = currentAccent;
             if (!isDayTheme) lblSubtitle.ForeColor = currentAccent;
+            foreach (var rb in new[] { rbStandard, rbPortable })
+            {
+                rb.AccentColor = currentAccent;
+                rb.Invalidate();
+            }
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
             {
                 cb.AccentColor = currentAccent;

@@ -39,7 +39,7 @@
       jumpKey: "guide_jump_whenreset",
       pins: [
         { n: 1, x: 22.0, y: 7.0, bx: 22.6, by: 7.4, bw: 75.5, bh: 8.7, tKey: "guide_w1_t", dKey: "guide_w1_d" },
-        { n: 2, x: 23.6, y: 27.9, bx: 24.2, by: 28.3, bw: 72.2, bh: 7.9, tKey: "guide_w2_t", dKey: "guide_w2_d" },
+        { n: 2, x: 23.6, y: 27.8, bx: 24.2, by: 28.2, bw: 72.2, bh: 7.9, tKey: "guide_w2_t", dKey: "guide_w2_d" },
         { n: 3, x: 23.6, y: 37.2, bx: 24.2, by: 37.6, bw: 72.2, bh: 23.5, tKey: "guide_w3_t", dKey: "guide_w3_d" },
         { n: 4, x: 71.7, y: 18.2, bx: 72.3, by: 18.6, bw: 25.8, bh: 4.8, tKey: "guide_w4_t", dKey: "guide_w4_d" }
       ]
