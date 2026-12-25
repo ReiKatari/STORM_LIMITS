@@ -354,6 +354,433 @@ namespace StormLimits.Installer
         }
     }
 
+    public sealed class StormProgressBar : Control
+    {
+        private int _targetValue = 0;
+        private float _displayValue = 0f;
+        private int _lastEmittedPercent = -1;
+        private float _phase = 0f;
+        private bool _isCompleted = false;
+        private Color _accentColor = Color.FromArgb(139, 92, 246);
+        private Color _trackBackColor = Color.FromArgb(24, 20, 44);
+        private bool _isDayTheme = false;
+        private readonly System.Windows.Forms.Timer _animTimer;
+
+        public event Action<int>? DisplayPercentChanged;
+
+        public StormProgressBar()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw
+                | ControlStyles.UserPaint,
+                true);
+            Size = new Size(788, 16);
+            TabStop = false;
+            _animTimer = new System.Windows.Forms.Timer { Interval = 16 };
+            _animTimer.Tick += (_, _) => OnAnimTick();
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public int Value
+        {
+            get => _targetValue;
+            set
+            {
+                int clamped = Math.Clamp(value, 0, 100);
+                _targetValue = clamped;
+                EnsureTimerState();
+                Invalidate();
+            }
+        }
+
+        public float DisplayValue => _displayValue;
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsCompleted
+        {
+            get => _isCompleted;
+            set
+            {
+                if (_isCompleted != value)
+                {
+                    _isCompleted = value;
+                    Invalidate();
+                }
+            }
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public Color AccentColor
+        {
+            get => _accentColor;
+            set { _accentColor = value; Invalidate(); }
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public Color TrackBackColor
+        {
+            get => _trackBackColor;
+            set { _trackBackColor = value; Invalidate(); }
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsDayTheme
+        {
+            get => _isDayTheme;
+            set { _isDayTheme = value; Invalidate(); }
+        }
+
+        public void ResetInstant(int val = 0)
+        {
+            int clamped = Math.Clamp(val, 0, 100);
+            _targetValue = clamped;
+            _displayValue = clamped;
+            _isCompleted = false;
+            _phase = 0f;
+            EmitPercentIfChanged(clamped);
+            EnsureTimerState();
+            Invalidate();
+        }
+
+        public async Task WaitForSmoothReachAsync(int target, int maxMs = 360)
+        {
+            int clamped = Math.Clamp(target, 0, 100);
+            Value = clamped;
+            var sw = Stopwatch.StartNew();
+            while (!IsDisposed && sw.ElapsedMilliseconds < maxMs && Math.Abs(_displayValue - clamped) > 0.5f)
+            {
+                StepEasing();
+                Invalidate();
+                await Task.Delay(16);
+            }
+            if (!IsDisposed)
+            {
+                _displayValue = clamped;
+                _targetValue = clamped;
+                EmitPercentIfChanged(clamped);
+                Invalidate();
+            }
+        }
+
+        internal void AdvanceAnimationForTest(float phaseDelta, float? forceDisplayValue = null)
+        {
+            _phase += phaseDelta;
+            if (forceDisplayValue.HasValue)
+            {
+                float clamped = Math.Clamp(forceDisplayValue.Value, 0f, 100f);
+                _displayValue = clamped;
+                _targetValue = (int)Math.Round(clamped);
+                EmitPercentIfChanged(_targetValue);
+            }
+            Invalidate();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            EnsureTimerState();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            EnsureTimerState();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _animTimer.Stop();
+                _animTimer.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        private void EnsureTimerState()
+        {
+            bool shouldRun = Visible && IsHandleCreated && !IsDisposed && !DesignMode;
+            if (shouldRun && !_animTimer.Enabled) _animTimer.Start();
+            else if (!shouldRun && _animTimer.Enabled) _animTimer.Stop();
+        }
+
+        private void EmitPercentIfChanged(int pct)
+        {
+            if (pct != _lastEmittedPercent)
+            {
+                _lastEmittedPercent = pct;
+                DisplayPercentChanged?.Invoke(pct);
+            }
+        }
+
+        private void StepEasing()
+        {
+            _phase += _isCompleted ? 0.055f : 0.095f;
+            if (_phase > 6283f) _phase -= 6283f;
+            float diff = _targetValue - _displayValue;
+            if (Math.Abs(diff) < 0.25f)
+            {
+                _displayValue = _targetValue;
+            }
+            else
+            {
+                _displayValue += Math.Sign(diff) * Math.Max(0.7f, Math.Abs(diff) * 0.22f);
+            }
+            EmitPercentIfChanged(Math.Clamp((int)Math.Round(_displayValue), 0, 100));
+        }
+
+        private void OnAnimTick()
+        {
+            if (IsDisposed || !Visible) { _animTimer.Stop(); return; }
+            StepEasing();
+            Invalidate();
+        }
+
+        private static GraphicsPath CreatePillPath(RectangleF r)
+        {
+            var path = new GraphicsPath();
+            float d = Math.Max(2f, Math.Min(r.Height, r.Width));
+            path.AddArc(r.X, r.Y, d, d, 90, 180);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
+            path.CloseFigure();
+            return path;
+        }
+
+        private static Color BlendColor(Color a, Color b, float t)
+        {
+            t = Math.Clamp(t, 0f, 1f);
+            return Color.FromArgb(
+                (int)Math.Round(a.A + (b.A - a.A) * t),
+                (int)Math.Round(a.R + (b.R - a.R) * t),
+                (int)Math.Round(a.G + (b.G - a.G) * t),
+                (int)Math.Round(a.B + (b.B - a.B) * t));
+        }
+
+        private static Color ScaleColor(Color c, float factor, int alpha = 255)
+        {
+            return Color.FromArgb(
+                Math.Clamp(alpha, 0, 255),
+                Math.Clamp((int)Math.Round(c.R * factor), 0, 255),
+                Math.Clamp((int)Math.Round(c.G * factor), 0, 255),
+                Math.Clamp((int)Math.Round(c.B * factor), 0, 255));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            Color parentBg = InstallerForm.ResolveOpaqueBackColor(Parent, BackColor);
+            g.Clear(parentBg);
+
+            if (Width < 8 || Height < 6) return;
+
+            RectangleF trackRect = new RectangleF(0.5f, 1.0f, Width - 1.5f, Height - 2.5f);
+            using var pillPath = CreatePillPath(trackRect);
+
+            // Subtle outer ambient shadow under the capsule
+            RectangleF shadowRect = new RectangleF(trackRect.X + 0.5f, trackRect.Y + 1.0f, trackRect.Width - 1f, trackRect.Height);
+            using (var shadowPath = CreatePillPath(shadowRect))
+            using (var shadowBrush = new SolidBrush(_isDayTheme ? Color.FromArgb(20, 15, 23, 42) : Color.FromArgb(95, 0, 0, 0)))
+            {
+                g.FillPath(shadowBrush, shadowPath);
+            }
+
+            // Recessed volumetric track
+            Color trackTop = _isDayTheme ? Color.FromArgb(212, 221, 234) : ScaleColor(_trackBackColor, 0.72f);
+            Color trackBot = _isDayTheme ? Color.FromArgb(232, 238, 246) : ScaleColor(_trackBackColor, 1.18f);
+            using (var trackBrush = new LinearGradientBrush(trackRect, trackTop, trackBot, LinearGradientMode.Vertical))
+            {
+                g.FillPath(trackBrush, pillPath);
+            }
+
+            // Subtle diagonal storm-cloud ambient bands on track
+            var savedTrackState = g.Save();
+            g.SetClip(pillPath, CombineMode.Intersect);
+            float stripeOffset = (_phase * 14f) % 44f;
+            using (var trackCloudBrush = new SolidBrush(Color.FromArgb(_isDayTheme ? 18 : 22, _accentColor)))
+            {
+                for (float sx = -44f + stripeOffset; sx < trackRect.Right + 44f; sx += 44f)
+                {
+                    PointF[] band =
+                    {
+                        new PointF(sx, trackRect.Bottom + 1f),
+                        new PointF(sx + 16f, trackRect.Bottom + 1f),
+                        new PointF(sx + 28f, trackRect.Top - 1f),
+                        new PointF(sx + 12f, trackRect.Top - 1f),
+                    };
+                    g.FillPolygon(trackCloudBrush, band);
+                }
+            }
+            g.Restore(savedTrackState);
+
+            float pct = Math.Clamp(_displayValue / 100f, 0f, 1f);
+            float fillW = trackRect.Width * pct;
+            bool isRtl = RightToLeft == RightToLeft.Yes;
+
+            if (fillW >= 1.5f)
+            {
+                float fillX = isRtl ? (trackRect.Right - fillW) : trackRect.X;
+                RectangleF fillRect = new RectangleF(fillX, trackRect.Y, fillW, trackRect.Height);
+
+                var savedFillState = g.Save();
+                g.SetClip(pillPath, CombineMode.Intersect);
+                g.SetClip(fillRect, CombineMode.Intersect);
+
+                // Layer 1: Aurora storm base gradient synced with active AccentColor
+                Color stormCyan = _isCompleted ? Color.FromArgb(52, 211, 153) : Color.FromArgb(34, 211, 238);
+                Color gradStart = ScaleColor(_accentColor, _isDayTheme ? 0.78f : 0.62f);
+                Color gradMid = _isCompleted ? BlendColor(_accentColor, Color.FromArgb(16, 185, 129), 0.58f) : _accentColor;
+                Color gradTip = BlendColor(stormCyan, Color.White, _isDayTheme ? 0.08f : 0.24f);
+                Color gradHighlight = BlendColor(_accentColor, Color.White, 0.36f);
+
+                float pulse = 0.5f + 0.5f * (float)Math.Sin(_phase * 0.9f);
+                RectangleF gradRect = new RectangleF(
+                    Math.Min(fillRect.X, trackRect.X),
+                    trackRect.Y,
+                    Math.Max(24f, fillRect.Width + 1f),
+                    trackRect.Height);
+                using (var baseBrush = new LinearGradientBrush(gradRect, gradStart, gradTip, isRtl ? 180f : 0f))
+                {
+                    var blend = new ColorBlend(4)
+                    {
+                        Positions = new[] { 0f, 0.38f + 0.14f * pulse, 0.76f, 1f },
+                        Colors = new[] { gradStart, gradMid, BlendColor(gradMid, stormCyan, 0.65f), _isCompleted ? stormCyan : gradHighlight }
+                    };
+                    baseBrush.InterpolationColors = blend;
+                    g.FillRectangle(baseBrush, fillRect);
+                }
+
+                // Layer 2: Two counter-drifting sinusoidal storm energy waves
+                float midY = trackRect.Y + trackRect.Height * 0.52f;
+                for (int w = 0; w < 2; w++)
+                {
+                    float speed = w == 0 ? 1.55f : -1.15f;
+                    float freq = w == 0 ? 0.085f : 0.125f;
+                    float amp = w == 0 ? 3.2f : 2.3f;
+                    int waveAlpha = w == 0 ? 58 : 42;
+                    Color waveCol = w == 0 ? Color.FromArgb(waveAlpha, 34, 211, 238) : Color.FromArgb(waveAlpha, 240, 249, 255);
+                    if (_isCompleted && w == 0) waveCol = Color.FromArgb(54, 110, 231, 183);
+
+                    int step = 8;
+                    var pts = new List<PointF>();
+                    for (float x = fillRect.X - step; x <= fillRect.Right + step; x += step)
+                    {
+                        float y = midY + (float)Math.Sin(x * freq + _phase * speed + w * 2.1f) * amp;
+                        pts.Add(new PointF(x, y));
+                    }
+                    pts.Add(new PointF(fillRect.Right + step, trackRect.Bottom + 2f));
+                    pts.Add(new PointF(fillRect.X - step, trackRect.Bottom + 2f));
+                    using var waveBrush = new SolidBrush(waveCol);
+                    g.FillPolygon(waveBrush, pts.ToArray());
+                }
+
+                // Layer 3: Procedural 2-pass electric lightning bolt inside the active storm fill
+                if (fillW >= 22f)
+                {
+                    float boltIntensity = _isCompleted ? 0.55f : 1.0f;
+                    int segStep = 12;
+                    var boltPts = new List<PointF>();
+                    int idx = 0;
+                    for (float x = fillRect.X + 4f; x < fillRect.Right - 4f; x += segStep)
+                    {
+                        float h1 = (float)Math.Sin(idx * 2.7f + _phase * 2.4f);
+                        float h2 = (float)Math.Cos(idx * 4.9f - _phase * 3.8f);
+                        float h3 = (float)Math.Sin(idx * 7.3f + _phase * 1.9f);
+                        float rawOffset = (h1 * 0.45f + h2 * 0.35f + h3 * 0.20f) * (trackRect.Height * 0.33f);
+                        // Occasional sharper fork pulse along the bolt
+                        float spike = (Math.Abs(Math.Sin(idx * 1.6f + _phase * 1.35f)) > 0.90) ? Math.Sign(h1 == 0 ? 1f : h1) * 2.2f : 0f;
+                        float y = Math.Clamp(midY + rawOffset + spike, trackRect.Top + 2.2f, trackRect.Bottom - 2.2f);
+                        boltPts.Add(new PointF(x, y));
+                        idx++;
+                    }
+                    if (boltPts.Count >= 2)
+                    {
+                        var boltArr = boltPts.ToArray();
+                        Color haloCol = _isCompleted
+                            ? Color.FromArgb((int)(90 * boltIntensity), 110, 231, 183)
+                            : Color.FromArgb((int)(120 * boltIntensity), 56, 189, 248);
+                        Color coreCol = Color.FromArgb((int)(225 * boltIntensity), 240, 252, 255);
+                        using var haloPen = new Pen(haloCol, 3.0f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+                        using var corePen = new Pen(coreCol, 1.15f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+                        g.DrawLines(haloPen, boltArr);
+                        g.DrawLines(corePen, boltArr);
+                    }
+                }
+
+                // Layer 4: Traveling angled comet shimmer sweep
+                float sweepSpan = Math.Max(120f, fillW + 100f);
+                float sweepPos = (_phase * 38f) % sweepSpan;
+                float sweepX = isRtl ? (fillRect.Right + 50f - sweepPos) : (fillRect.X - 50f + sweepPos);
+                RectangleF sweepRect = new RectangleF(sweepX - 42f, trackRect.Top, 84f, trackRect.Height);
+                using (var sweepBrush = new LinearGradientBrush(sweepRect, Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal))
+                {
+                    sweepBrush.InterpolationColors = new ColorBlend(3)
+                    {
+                        Positions = new[] { 0f, 0.5f, 1f },
+                        Colors = new[]
+                        {
+                            Color.FromArgb(0, 255, 255, 255),
+                            Color.FromArgb(_isCompleted ? 88 : 122, 255, 255, 255),
+                            Color.FromArgb(0, 255, 255, 255)
+                        }
+                    };
+                    PointF[] slant =
+                    {
+                        new PointF(sweepX - 36f, trackRect.Bottom + 1f),
+                        new PointF(sweepX + 26f, trackRect.Bottom + 1f),
+                        new PointF(sweepX + 42f, trackRect.Top - 1f),
+                        new PointF(sweepX - 20f, trackRect.Top - 1f),
+                    };
+                    g.FillPolygon(sweepBrush, slant);
+                }
+
+                // Layer 5: Glowing leading plasma head + 2 micro-sparks while advancing
+                if (pct > 0.01f && pct < 0.995f)
+                {
+                    float headX = isRtl ? fillRect.Left : fillRect.Right;
+                    using (var auraBrush = new SolidBrush(Color.FromArgb(145, 56, 189, 248)))
+                    {
+                        g.FillEllipse(auraBrush, headX - 11f, trackRect.Top - 2f, 22f, trackRect.Height + 4f);
+                    }
+                    using (var coreBrush = new SolidBrush(Color.FromArgb(245, 240, 253, 255)))
+                    {
+                        g.FillEllipse(coreBrush, headX - 4.5f, midY - 4.5f, 9f, 9f);
+                    }
+                    float dir = isRtl ? 1f : -1f;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        float sx = headX + dir * (11f + s * 9f + (float)Math.Sin(_phase * 3.1f + s * 1.9f) * 3.5f);
+                        float sy = midY + (float)Math.Cos(_phase * 4.2f + s * 2.4f) * 4.2f;
+                        using var sparkBrush = new SolidBrush(Color.FromArgb(190 - s * 50, 224, 242, 254));
+                        g.FillEllipse(sparkBrush, sx - 1.5f, sy - 1.5f, 3f, 3f);
+                    }
+                }
+
+                // Layer 6: Top volumetric 3D glass specular rim
+                RectangleF glossRect = new RectangleF(trackRect.X, trackRect.Y, trackRect.Width, Math.Max(2f, trackRect.Height * 0.48f));
+                using (var glossBrush = new LinearGradientBrush(glossRect, Color.FromArgb(72, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                {
+                    g.FillRectangle(glossBrush, glossRect);
+                }
+
+                g.Restore(savedFillState);
+            }
+
+            // Crisp outer capsule border
+            Color borderColor = _isCompleted
+                ? Color.FromArgb(_isDayTheme ? 180 : 210, _isDayTheme ? Color.FromArgb(16, 185, 129) : Color.FromArgb(52, 211, 153))
+                : (_isDayTheme ? BlendColor(Color.FromArgb(148, 163, 184), _accentColor, 0.35f) : Color.FromArgb(140, _accentColor));
+            using (var borderPen = new Pen(borderColor, 1.15f))
+            {
+                g.DrawPath(borderPen, pillPath);
+            }
+        }
+    }
+
     public sealed class StormComboBox : ComboBox
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -869,7 +1296,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.15";
+        private const string AppVersion = "1.0.16";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -909,8 +1336,9 @@ namespace StormLimits.Installer
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
 
-        private ProgressBar progressBar = null!;
+        private StormProgressBar progressBar = null!;
         private Label lblStatus = null!;
+        private Label lblPercent = null!;
         private VolumetricButton btnCancel = null!;
         private VolumetricButton btnInstall = null!;
 
@@ -1868,11 +2296,35 @@ namespace StormLimits.Installer
                 bodyPanel.Controls.Add(allOptions[i]);
             }
 
-            progressBar = new ProgressBar { Location = new Point(4, 340 + extraH), Size = new Size(788, 14), Style = ProgressBarStyle.Continuous, Value = 0, Visible = false };
+            progressBar = new StormProgressBar
+            {
+                Location = new Point(4, 340 + extraH),
+                Size = new Size(788, 16),
+                BackColor = Color.FromArgb(13, 11, 24),
+                TrackBackColor = Color.FromArgb(24, 20, 44),
+                AccentColor = currentAccent,
+                Visible = false
+            };
             bodyPanel.Controls.Add(progressBar);
 
-            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(788, 24), Font = new Font("Century Gothic", 9.0f, FontStyle.Bold), UseMnemonic = false, Visible = false };
+            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(708, 24), Font = new Font("Century Gothic", 9.0f, FontStyle.Bold), UseMnemonic = false, Visible = false };
             bodyPanel.Controls.Add(lblStatus);
+
+            lblPercent = new Label
+            {
+                Text = "0%",
+                Location = new Point(712, 360 + extraH),
+                Size = new Size(80, 24),
+                Font = new Font("Century Gothic", 9.0f, FontStyle.Bold),
+                TextAlign = ContentAlignment.TopRight,
+                UseMnemonic = false,
+                Visible = false
+            };
+            bodyPanel.Controls.Add(lblPercent);
+            progressBar.DisplayPercentChanged += pct =>
+            {
+                if (!IsDisposed && lblPercent != null) lblPercent.Text = $"{pct}%";
+            };
             this.Controls.Add(bodyPanel);
 
             bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(20, 16, 38) };
@@ -1920,11 +2372,15 @@ namespace StormLimits.Installer
             {
                 lblModeTitle, rbStandard, rbPortable, lblPathTitle, lblDropHint, lblOptionsTitle,
                 chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, lblStatus,
-                btnBrowse, btnCancel, btnInstall
+                lblPercent, progressBar, btnBrowse, btnCancel, btnInstall
             })
             {
                 if (c.RightToLeft != rtl) c.RightToLeft = rtl;
             }
+            lblStatus.Left = lp.Rtl ? 84 : 4;
+            lblPercent.Left = lp.Rtl ? 4 : 712;
+            lblPercent.TextAlign = lp.Rtl ? ContentAlignment.TopLeft : ContentAlignment.TopRight;
+            progressBar.Invalidate();
             if (lblSubtitle.RightToLeft != rtl) lblSubtitle.RightToLeft = rtl;
             btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
             rbStandard.Invalidate(); rbPortable.Invalidate();
@@ -1994,10 +2450,21 @@ namespace StormLimits.Installer
                 cb.ForeColor = fg;
                 cb.Invalidate();
             }
+            progressBar.BackColor = bg;
+            progressBar.TrackBackColor = inputBg;
+            progressBar.IsDayTheme = isDayTheme;
+            progressBar.AccentColor = currentAccent;
+            progressBar.Invalidate();
             if (isCompleted)
+            {
                 lblStatus.ForeColor = isDayTheme ? Color.FromArgb(4, 120, 87) : Color.FromArgb(52, 211, 153);
+                lblPercent.ForeColor = lblStatus.ForeColor;
+            }
             else
+            {
                 lblStatus.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.FromArgb(226, 232, 240);
+                lblPercent.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+            }
 
             btnBrowse.BackColor = bg;
             btnCancel.BackColor = hdr;
@@ -2039,6 +2506,7 @@ namespace StormLimits.Installer
             btnBrowse.Font = CreateOwnedFont(nextContent, spec, 9.3f, FontStyle.Regular);
             lblDropHint.Font = CreateOwnedFont(nextContent, spec, 8.4f, FontStyle.Italic);
             lblStatus.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Bold);
+            lblPercent.Font = lblStatus.Font;
             btnCancel.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
             btnInstall.Font = CreateOwnedFont(nextContent, spec, 9.8f, FontStyle.Bold);
             var renderF = CreateOwnedFont(nextContent, spec, 8.5f, FontStyle.Regular);
@@ -2081,7 +2549,13 @@ namespace StormLimits.Installer
             btnCancel.PrimaryColor = currentAccent;
             txtInstallPath.AccentColor = currentAccent;
             txtInstallPath.Invalidate();
-            if (!isDayTheme) lblSubtitle.ForeColor = currentAccent;
+            progressBar.AccentColor = currentAccent;
+            progressBar.Invalidate();
+            if (!isDayTheme)
+            {
+                lblSubtitle.ForeColor = currentAccent;
+                if (!isCompleted) lblPercent.ForeColor = currentAccent;
+            }
             foreach (var rb in new[] { rbStandard, rbPortable })
             {
                 rb.AccentColor = currentAccent;
@@ -2136,7 +2610,11 @@ namespace StormLimits.Installer
             if (isInstalling) return;
             isInstalling = true;
             btnInstall.Enabled = false;
+            progressBar.ResetInstant(0);
             progressBar.Visible = true;
+            lblPercent.Text = "0%";
+            lblPercent.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+            lblPercent.Visible = true;
             lblStatus.Visible = true;
             lblStatus.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.FromArgb(226, 232, 240);
 
@@ -2178,8 +2656,11 @@ namespace StormLimits.Installer
                 }));
 
                 string targetExe = Path.Combine(targetDir, ExeName);
-                progressBar.Value = 100;
-                lblStatus.ForeColor = isDayTheme ? Color.FromArgb(4, 120, 87) : Color.FromArgb(52, 211, 153);
+                progressBar.IsCompleted = true;
+                await progressBar.WaitForSmoothReachAsync(100, 360);
+                lblPercent.Text = "100%";
+                lblPercent.ForeColor = isDayTheme ? Color.FromArgb(4, 120, 87) : Color.FromArgb(52, 211, 153);
+                lblStatus.ForeColor = lblPercent.ForeColor;
                 lblStatus.Text = currentPack.StepDone;
                 isCompleted = true;
                 btnInstall.Text = currentPack.DoneBtn;
