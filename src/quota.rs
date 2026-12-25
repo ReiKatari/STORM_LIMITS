@@ -195,10 +195,13 @@ pub fn refresh_manual_account(account: &mut AccountRecord, now: DateTime<Utc>) {
 
     account.last_snapshot = Some(AccountQuotaSnapshot {
         fetched_at: now,
-        tier: if account.tier.is_empty() {
-            "Manual".to_string()
-        } else {
-            account.tier.clone()
+        tier: {
+            let eff = account.effective_tier();
+            if eff.is_empty() {
+                "Manual".to_string()
+            } else {
+                eff
+            }
         },
         five_hour,
         weekly,
@@ -238,15 +241,19 @@ pub fn apply_overrides(account: &mut AccountRecord, now: DateTime<Utc>) {
         return;
     }
 
+    let fallback_tier = {
+        let eff = account.effective_tier();
+        if eff.is_empty() {
+            "Antigravity".to_string()
+        } else {
+            eff
+        }
+    };
     let snap = account
         .last_snapshot
         .get_or_insert_with(|| AccountQuotaSnapshot {
             fetched_at: now,
-            tier: if account.tier.is_empty() {
-                "Antigravity".to_string()
-            } else {
-                account.tier.clone()
-            },
+            tier: fallback_tier,
             five_hour: None,
             weekly: None,
             claude_five_hour: None,
@@ -1311,6 +1318,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Pro".into(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: None,
             is_manual: false,
@@ -1388,6 +1396,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Google AI Pro".into(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: Some("enc".into()),
             is_manual: false,
@@ -1448,6 +1457,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Pro".into(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: None,
             is_manual: false,
@@ -1499,6 +1509,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Pro".into(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: None,
             is_manual: false,
@@ -1628,6 +1639,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Ultra".into(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: None,
             is_manual: false,
@@ -1699,6 +1711,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Pro".into(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: None,
             is_manual: false,

@@ -111,6 +111,8 @@ pub struct AccountRecord {
     pub alias: Option<String>,
     pub avatar_url: Option<String>,
     pub tier: String,
+    #[serde(default)]
+    pub custom_tier: Option<String>,
     pub project_id: Option<String>,
     pub encrypted_refresh_token: Option<String>,
     pub is_manual: bool,
@@ -158,6 +160,16 @@ impl AccountRecord {
         self.email.clone()
     }
 
+    pub fn effective_tier(&self) -> String {
+        if let Some(ct) = &self.custom_tier {
+            let trimmed = ct.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        self.tier.clone()
+    }
+
     pub fn to_public_view(&self, today: NaiveDate) -> PublicAccountView {
         let days_until_expiry = self
             .expires_at
@@ -174,7 +186,9 @@ impl AccountRecord {
             alias: self.alias.clone(),
             effective_label: self.effective_label(),
             avatar_url: self.avatar_url.clone(),
-            tier: self.tier.clone(),
+            tier: self.effective_tier(),
+            custom_tier: self.custom_tier.clone(),
+            detected_tier: self.tier.clone(),
             project_id: self.project_id.clone(),
             is_manual: self.is_manual,
             has_refresh_token: self.encrypted_refresh_token.is_some(),
@@ -222,6 +236,8 @@ pub struct PublicAccountView {
     pub effective_label: String,
     pub avatar_url: Option<String>,
     pub tier: String,
+    pub custom_tier: Option<String>,
+    pub detected_tier: String,
     pub project_id: Option<String>,
     pub is_manual: bool,
     pub has_refresh_token: bool,
@@ -549,6 +565,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Google AI Ultra".to_string(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: None,
             is_manual: false,
@@ -595,5 +612,40 @@ mod tests {
         let soonest = compute_soonest_password_remind(&accs, today).expect("soonest remind");
         assert_eq!(soonest.account_id, "b");
         assert_eq!(soonest.days_remaining, 3);
+    }
+
+    #[test]
+    fn custom_tier_overrides_detected_tier_and_preserves_backward_compat() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
+        let legacy_json = r#"{
+            "id":"acc-legacy",
+            "email":"legacy@example.com",
+            "display_name":"Legacy",
+            "alias":null,
+            "avatar_url":null,
+            "tier":"Google AI Pro",
+            "project_id":null,
+            "encrypted_refresh_token":null,
+            "is_manual":false,
+            "manual_5h_reset":null,
+            "manual_weekly_reset":null,
+            "manual_5h_remaining":null,
+            "manual_weekly_remaining":null,
+            "last_snapshot":null,
+            "last_error":null
+        }"#;
+        let mut acc: AccountRecord =
+            serde_json::from_str(legacy_json).expect("legacy deserialize without custom_tier");
+        assert_eq!(acc.custom_tier, None);
+        assert_eq!(acc.effective_tier(), "Google AI Pro");
+
+        acc.custom_tier = Some("Gemini Ultra 20X".to_string());
+        let view = acc.to_public_view(today);
+        assert_eq!(view.tier, "Gemini Ultra 20X");
+        assert_eq!(view.custom_tier.as_deref(), Some("Gemini Ultra 20X"));
+        assert_eq!(view.detected_tier, "Google AI Pro");
+
+        acc.custom_tier = Some("   ".to_string());
+        assert_eq!(acc.effective_tier(), "Google AI Pro");
     }
 }

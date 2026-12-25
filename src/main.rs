@@ -586,6 +586,7 @@ impl AppController {
                             account.encrypted_totp_secret = prev.encrypted_totp_secret.clone();
                             account.expires_at = prev.expires_at.clone();
                             account.comment = prev.comment.clone();
+                            account.custom_tier = prev.custom_tier.clone();
                             account.override_5h_reset = prev.override_5h_reset;
                             account.override_5h_remaining = prev.override_5h_remaining;
                             account.override_weekly_reset = prev.override_weekly_reset;
@@ -1285,9 +1286,14 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .payload
                 .get("tier")
                 .and_then(|x| x.as_str())
-                .unwrap_or("Google AI Pro")
+                .unwrap_or("Gemini Pro")
                 .trim()
                 .to_string();
+            let tier = if tier.is_empty() {
+                "Gemini Pro".to_string()
+            } else {
+                tier
+            };
             let rem_5h = msg
                 .payload
                 .get("five_hour_percent")
@@ -1318,7 +1324,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 display_name: label.clone(),
                 alias: Some(label),
                 avatar_url: None,
-                tier,
+                tier: tier.clone(),
+                custom_tier: Some(tier),
                 project_id: None,
                 encrypted_refresh_token: None,
                 is_manual: true,
@@ -1674,6 +1681,12 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     .and_then(|x| x.as_str())
                     .map(|s| s.trim().chars().take(500).collect::<String>())
                     .filter(|s| !s.is_empty());
+                let custom_tier = msg
+                    .payload
+                    .get("custom_tier")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim().chars().take(64).collect::<String>())
+                    .filter(|s| !s.is_empty());
 
                 if let Some(ref exp) = expires_raw {
                     if NaiveDate::parse_from_str(exp, "%Y-%m-%d").is_err() {
@@ -1748,6 +1761,15 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         acc.password_remind_at = pw_remind_raw;
                         acc.expires_at = expires_raw;
                         acc.comment = comment;
+                        acc.custom_tier = custom_tier.clone();
+                        if acc.is_manual {
+                            if let Some(ref t) = custom_tier {
+                                acc.tier = t.clone();
+                                if let Some(ref mut snap) = acc.last_snapshot {
+                                    snap.tier = t.clone();
+                                }
+                            }
+                        }
                     }
                     let err = storage::save_accounts(&st.accounts).err();
                     (storage::resolve_effective_language(&st.settings.language), err)

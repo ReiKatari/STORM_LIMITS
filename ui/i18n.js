@@ -1,4 +1,4 @@
-/* STORM LIMITS - 16-Language Localization Pack (Alphabetical Native Endonyms, Laws 42 & 46) */
+/* STORM LIMITS - 16-Language Localization Pack (Alphabetical Native Endonyms, Laws 42, 46 & 61) */
 (function () {
   'use strict';
 
@@ -324,7 +324,22 @@
     "vault_comment_label": "Kommentar",
     "vault_comment_placeholder": "Optionale Notiz zu diesem Konto (Tarif, Zweck, Region usw.)",
     "delete_confirm_title": "Konto löschen?",
-    "delete_confirm_desc": "Dieses Konto und seine lokalen Daten werden aus STORM LIMITS entfernt."
+    "delete_confirm_desc": "Dieses Konto und seine lokalen Daten werden aus STORM LIMITS entfernt.",
+    "preview_title": "Live-Vorschau der Oberfläche",
+    "preview_active_badge": "Aktiv",
+    "preview_hover_badge": "Vorschau",
+    "preview_sample_eyebrow": "NÄCHSTER RESET",
+    "preview_sample_btn": "Übernehmen",
+    "preview_sample_secondary": "Details",
+    "preview_sample_nav_main": "Start",
+    "preview_sample_nav_acc": "Konten",
+    "sys_common_title": "Allgemeine Systemeinstellungen",
+    "sys_app_title": "STORM LIMITS-Parameter",
+    "backup_common_title": "Sicherung und Wiederherstellung",
+    "backup_app_title": "Enthaltene STORM LIMITS-Daten",
+    "about_sys_title": "Systemparameter",
+    "tier_auto_api": "Auto (API)",
+    "vault_tier_label": "Tarif"
   },
   "en": {
     "subtitle": "Antigravity Gemini Reset Tracker",
@@ -564,7 +579,22 @@
     "vault_comment_label": "Comment",
     "vault_comment_placeholder": "Optional note for this account (plan, purpose, region, etc.)",
     "delete_confirm_title": "Delete Account?",
-    "delete_confirm_desc": "This account and its saved local data will be removed from STORM LIMITS."
+    "delete_confirm_desc": "This account and its saved local data will be removed from STORM LIMITS.",
+    "preview_title": "Live Interface Preview",
+    "preview_active_badge": "Active",
+    "preview_hover_badge": "Preview",
+    "preview_sample_eyebrow": "NEAREST RESET",
+    "preview_sample_btn": "Apply",
+    "preview_sample_secondary": "Details",
+    "preview_sample_nav_main": "Home",
+    "preview_sample_nav_acc": "Accounts",
+    "sys_common_title": "Core System Settings",
+    "sys_app_title": "STORM LIMITS Parameters",
+    "backup_common_title": "Backup & Restore",
+    "backup_app_title": "Included STORM LIMITS Data",
+    "about_sys_title": "System Specifications",
+    "tier_auto_api": "Auto (API)",
+    "vault_tier_label": "Subscription Tier"
   },
   "es": {
     "subtitle": "Monitor de reinicios Gemini en Antigravity",
@@ -804,7 +834,22 @@
     "vault_comment_label": "Comentario",
     "vault_comment_placeholder": "Nota opcional para esta cuenta (plan, uso, región, etc.)",
     "delete_confirm_title": "¿Eliminar cuenta?",
-    "delete_confirm_desc": "Esta cuenta y sus datos locales guardados se eliminarán de STORM LIMITS."
+    "delete_confirm_desc": "Esta cuenta y sus datos locales guardados se eliminarán de STORM LIMITS.",
+    "preview_title": "Vista previa en vivo",
+    "preview_active_badge": "Activo",
+    "preview_hover_badge": "Vista previa",
+    "preview_sample_eyebrow": "PRÓXIMO REINICIO",
+    "preview_sample_btn": "Aplicar",
+    "preview_sample_secondary": "Detalles",
+    "preview_sample_nav_main": "Inicio",
+    "preview_sample_nav_acc": "Cuentas",
+    "sys_common_title": "Ajustes básicos del sistema",
+    "sys_app_title": "Parámetros de STORM LIMITS",
+    "backup_common_title": "Copia de seguridad",
+    "backup_app_title": "Datos incluidos de STORM LIMITS",
+    "about_sys_title": "Especificaciones del sistema",
+    "tier_auto_api": "Auto (API)",
+    "vault_tier_label": "Plan"
   },
   "fr": {
     "subtitle": "Suivi des réinitialisations Gemini dans Antigravity",
@@ -1044,7 +1089,22 @@
     "vault_comment_label": "Commentaire",
     "vault_comment_placeholder": "Note facultative pour ce compte (offre, usage, région, etc.)",
     "delete_confirm_title": "Supprimer le compte ?",
-    "delete_confirm_desc": "Ce compte et ses données locales enregistrées seront supprimés de STORM LIMITS."
+    "delete_confirm_desc": "Ce compte et ses données locales enregistrées seront supprimés de STORM LIMITS.",
+    "preview_title": "Aperçu en direct de l'interface",
+    "preview_active_badge": "Actif",
+    "preview_hover_badge": "Aperçu",
+    "preview_sample_eyebrow": "PROCHAINE RÉINIT.",
+    "preview_sample_btn": "Appliquer",
+    "preview_sample_secondary": "Détails",
+    "preview_sample_nav_main": "Accueil",
+    "preview_sample_nav_acc": "Comptes",
+    "sys_common_title": "Paramètres système principaux",
+    "sys_app_title": "Paramètres STORM LIMITS",
+    "backup_common_title": "Sauvegarde et restauration",
+    "backup_app_title": "Données STORM LIMITS incluses",
+    "about_sys_title": "Paramètres système",
+    "tier_auto_api": "Auto (API)",
+    "vault_tier_label": "Offre"
   },
   "it": {
     "subtitle": "Monitor reset Gemini in Antigravity",
@@ -1284,7 +1344,22 @@
     "vault_comment_label": "Commento",
     "vault_comment_placeholder": "Nota facoltativa per questo account (piano, scopo, regione, ecc.)",
     "delete_confirm_title": "Eliminare l'account?",
-    "delete_confirm_desc": "Questo account e i suoi dati locali verranno rimossi da STORM LIMITS."
+    "delete_confirm_desc": "Questo account e i suoi dati locali verranno rimossi da STORM LIMITS.",
+    "preview_title": "Anteprima live dell'interfaccia",
+    "preview_active_badge": "Attivo",
+    "preview_hover_badge": "Anteprima",
+    "preview_sample_eyebrow": "PROSSIMO RESET",
+    "preview_sample_btn": "Applica",
+    "preview_sample_secondary": "Dettagli",
+    "preview_sample_nav_main": "Home",
+    "preview_sample_nav_acc": "Account",
+    "sys_common_title": "Impostazioni di sistema principali",
+    "sys_app_title": "Parametri STORM LIMITS",
+    "backup_common_title": "Backup e ripristino",
+    "backup_app_title": "Dati STORM LIMITS inclusi",
+    "about_sys_title": "Specifiche di sistema",
+    "tier_auto_api": "Auto (API)",
+    "vault_tier_label": "Piano"
   },
   "pt-BR": {
     "subtitle": "Rastreador de resets Gemini no Antigravity",
@@ -1524,7 +1599,22 @@
     "vault_comment_label": "Comentário",
     "vault_comment_placeholder": "Nota opcional para esta conta (plano, uso, região, etc.)",
     "delete_confirm_title": "Excluir conta?",
-    "delete_confirm_desc": "Esta conta e seus dados locais salvos serão removidos do STORM LIMITS."
+    "delete_confirm_desc": "Esta conta e seus dados locais salvos serão removidos do STORM LIMITS.",
+    "preview_title": "Prévia ao vivo da interface",
+    "preview_active_badge": "Ativo",
+    "preview_hover_badge": "Prévia",
+    "preview_sample_eyebrow": "PRÓXIMO RESET",
+    "preview_sample_btn": "Aplicar",
+    "preview_sample_secondary": "Detalhes",
+    "preview_sample_nav_main": "Início",
+    "preview_sample_nav_acc": "Contas",
+    "sys_common_title": "Configurações principais do sistema",
+    "sys_app_title": "Parâmetros do STORM LIMITS",
+    "backup_common_title": "Backup e restauração",
+    "backup_app_title": "Dados incluídos do STORM LIMITS",
+    "about_sys_title": "Parâmetros do sistema",
+    "tier_auto_api": "Auto (API)",
+    "vault_tier_label": "Plano"
   },
   "vi": {
     "subtitle": "Theo dõi đặt lại giới hạn Gemini trong Antigravity",
@@ -1764,7 +1854,22 @@
     "vault_comment_label": "Ghi chú",
     "vault_comment_placeholder": "Ghi chú tùy chọn cho tài khoản này (gói, mục đích, khu vực...)",
     "delete_confirm_title": "Xóa tài khoản?",
-    "delete_confirm_desc": "Tài khoản này và dữ liệu cục bộ đã lưu sẽ bị xóa khỏi STORM LIMITS."
+    "delete_confirm_desc": "Tài khoản này và dữ liệu cục bộ đã lưu sẽ bị xóa khỏi STORM LIMITS.",
+    "preview_title": "Xem trước giao diện trực tiếp",
+    "preview_active_badge": "Đang dùng",
+    "preview_hover_badge": "Xem trước",
+    "preview_sample_eyebrow": "LẦN ĐẶT LẠI GẦN NHẤT",
+    "preview_sample_btn": "Áp dụng",
+    "preview_sample_secondary": "Chi tiết",
+    "preview_sample_nav_main": "Trang chủ",
+    "preview_sample_nav_acc": "Tài khoản",
+    "sys_common_title": "Cài đặt hệ thống chung",
+    "sys_app_title": "Thông số STORM LIMITS",
+    "backup_common_title": "Sao lưu và khôi phục",
+    "backup_app_title": "Dữ liệu STORM LIMITS đi kèm",
+    "about_sys_title": "Thông số hệ thống",
+    "tier_auto_api": "Tự động (API)",
+    "vault_tier_label": "Gói đăng ký"
   },
   "be": {
     "subtitle": "Трэкер скідаў Gemini у Antigravity",
@@ -2004,7 +2109,22 @@
     "vault_comment_label": "Каментарый",
     "vault_comment_placeholder": "Неабавязковая нататка (тарыф, прызначэнне, рэгіён і г.д.)",
     "delete_confirm_title": "Выдаліць акаўнт?",
-    "delete_confirm_desc": "Акаўнт і яго лакальныя даныя будуць выдалены са STORM LIMITS."
+    "delete_confirm_desc": "Акаўнт і яго лакальныя даныя будуць выдалены са STORM LIMITS.",
+    "preview_title": "Папярэдні прагляд інтэрфейсу",
+    "preview_active_badge": "Актыўна",
+    "preview_hover_badge": "Прагляд",
+    "preview_sample_eyebrow": "БЛІЖЭЙШЫ СКІД",
+    "preview_sample_btn": "Прымяніць",
+    "preview_sample_secondary": "Падрабязней",
+    "preview_sample_nav_main": "Галоўная",
+    "preview_sample_nav_acc": "Акаўнты",
+    "sys_common_title": "Асноўныя параметры сістэмы",
+    "sys_app_title": "Параметры STORM LIMITS",
+    "backup_common_title": "Рэзервовае капіраванне",
+    "backup_app_title": "Склад даных STORM LIMITS",
+    "about_sys_title": "Параметры сістэмы",
+    "tier_auto_api": "Аўта (API)",
+    "vault_tier_label": "Тарыф"
   },
   "ru": {
     "subtitle": "Трекер сбросов Gemini в Antigravity",
@@ -2244,7 +2364,22 @@
     "vault_comment_label": "Комментарий",
     "vault_comment_placeholder": "Необязательная заметка (тариф, назначение, регион и т.д.)",
     "delete_confirm_title": "Удалить аккаунт?",
-    "delete_confirm_desc": "Аккаунт и его локальные данные будут удалены из STORM LIMITS."
+    "delete_confirm_desc": "Аккаунт и его локальные данные будут удалены из STORM LIMITS.",
+    "preview_title": "Предпросмотр интерфейса",
+    "preview_active_badge": "Активно",
+    "preview_hover_badge": "Предпросмотр",
+    "preview_sample_eyebrow": "БЛИЖАЙШИЙ СБРОС",
+    "preview_sample_btn": "Применить",
+    "preview_sample_secondary": "Подробнее",
+    "preview_sample_nav_main": "Главная",
+    "preview_sample_nav_acc": "Аккаунты",
+    "sys_common_title": "Основные параметры системы",
+    "sys_app_title": "Параметры STORM LIMITS",
+    "backup_common_title": "Резервное копирование",
+    "backup_app_title": "Состав данных STORM LIMITS",
+    "about_sys_title": "Параметры системы",
+    "tier_auto_api": "Авто (API)",
+    "vault_tier_label": "Тариф"
   },
   "uk": {
     "subtitle": "Трекер скидань Gemini в Antigravity",
@@ -2484,7 +2619,22 @@
     "vault_comment_label": "Коментар",
     "vault_comment_placeholder": "Необов'язкова нотатка (тариф, призначення, регіон тощо)",
     "delete_confirm_title": "Видалити акаунт?",
-    "delete_confirm_desc": "Акаунт і його локальні дані будуть видалені зі STORM LIMITS."
+    "delete_confirm_desc": "Акаунт і його локальні дані будуть видалені зі STORM LIMITS.",
+    "preview_title": "Попередній перегляд інтерфейсу",
+    "preview_active_badge": "Активно",
+    "preview_hover_badge": "Перегляд",
+    "preview_sample_eyebrow": "НАЙБЛИЖЧЕ СКИДАННЯ",
+    "preview_sample_btn": "Застосувати",
+    "preview_sample_secondary": "Детальніше",
+    "preview_sample_nav_main": "Головна",
+    "preview_sample_nav_acc": "Акаунти",
+    "sys_common_title": "Основні параметри системи",
+    "sys_app_title": "Параметри STORM LIMITS",
+    "backup_common_title": "Резервне копіювання",
+    "backup_app_title": "Склад даних STORM LIMITS",
+    "about_sys_title": "Параметри системи",
+    "tier_auto_api": "Авто (API)",
+    "vault_tier_label": "Тариф"
   },
   "ur": {
     "subtitle": "Antigravity میں Gemini کی حدود کا ٹریکر",
@@ -2724,7 +2874,22 @@
     "vault_comment_label": "تبصرہ",
     "vault_comment_placeholder": "اس اکاؤنٹ کے لیے اختیاری نوٹ (پلان، مقصد، علاقہ وغیرہ)",
     "delete_confirm_title": "اکاؤنٹ حذف کریں؟",
-    "delete_confirm_desc": "یہ اکاؤنٹ اور اس کا محفوظ مقامی ڈیٹا STORM LIMITS سے حذف کر دیا جائے گا۔"
+    "delete_confirm_desc": "یہ اکاؤنٹ اور اس کا محفوظ مقامی ڈیٹا STORM LIMITS سے حذف کر دیا جائے گا۔",
+    "preview_title": "انٹرفیس کا براہ راست پیش نظارہ",
+    "preview_active_badge": "فعال",
+    "preview_hover_badge": "پیش نظارہ",
+    "preview_sample_eyebrow": "قریب ترین ری سیٹ",
+    "preview_sample_btn": "لاگو کریں",
+    "preview_sample_secondary": "تفصیلات",
+    "preview_sample_nav_main": "مرکزی صفحہ",
+    "preview_sample_nav_acc": "اکاؤنٹس",
+    "sys_common_title": "بنیادی سسٹم ترتیبات",
+    "sys_app_title": "STORM LIMITS پیرامیٹرز",
+    "backup_common_title": "بیک اپ اور بحالی",
+    "backup_app_title": "شامل STORM LIMITS ڈیٹا",
+    "about_sys_title": "سسٹم کی تفصیلات",
+    "tier_auto_api": "خودکار (API)",
+    "vault_tier_label": "سبسکرپشن پلان"
   },
   "ar": {
     "subtitle": "متتبع إعادة تعيين حدود Gemini في Antigravity",
@@ -2964,7 +3129,22 @@
     "vault_comment_label": "تعليق",
     "vault_comment_placeholder": "ملاحظة اختيارية لهذا الحساب (الخطة، الغرض، المنطقة، إلخ)",
     "delete_confirm_title": "حذف الحساب؟",
-    "delete_confirm_desc": "ستتم إزالة هذا الحساب وبياناته المحلية المحفوظة من STORM LIMITS."
+    "delete_confirm_desc": "ستتم إزالة هذا الحساب وبياناته المحلية المحفوظة من STORM LIMITS.",
+    "preview_title": "معاينة حية للواجهة",
+    "preview_active_badge": "نشط",
+    "preview_hover_badge": "معاينة",
+    "preview_sample_eyebrow": "أقرب إعادة تعيين",
+    "preview_sample_btn": "تطبيق",
+    "preview_sample_secondary": "التفاصيل",
+    "preview_sample_nav_main": "الرئيسية",
+    "preview_sample_nav_acc": "الحسابات",
+    "sys_common_title": "إعدادات النظام الأساسية",
+    "sys_app_title": "معلمات STORM LIMITS",
+    "backup_common_title": "النسخ الاحتياطي والاستعادة",
+    "backup_app_title": "بيانات STORM LIMITS المضمنة",
+    "about_sys_title": "مواصفات النظام",
+    "tier_auto_api": "تلقائي (API)",
+    "vault_tier_label": "الخطة"
   },
   "hi": {
     "subtitle": "Antigravity में Gemini सीमा रीसेट ट्रैकर",
@@ -3204,7 +3384,22 @@
     "vault_comment_label": "टिप्पणी",
     "vault_comment_placeholder": "इस खाते के लिए वैकल्पिक नोट (प्लान, उपयोग, क्षेत्र आदि)",
     "delete_confirm_title": "खाता हटाएं?",
-    "delete_confirm_desc": "यह खाता और इसका सहेजा गया स्थानीय डेटा STORM LIMITS से हटा दिया जाएगा।"
+    "delete_confirm_desc": "यह खाता और इसका सहेजा गया स्थानीय डेटा STORM LIMITS से हटा दिया जाएगा।",
+    "preview_title": "लाइव इंटरफेस पूर्वावलोकन",
+    "preview_active_badge": "सक्रिय",
+    "preview_hover_badge": "पूर्वावलोकन",
+    "preview_sample_eyebrow": "निकटतम रीसेट",
+    "preview_sample_btn": "लागू करें",
+    "preview_sample_secondary": "विवरण",
+    "preview_sample_nav_main": "होम",
+    "preview_sample_nav_acc": "खाते",
+    "sys_common_title": "मुख्य सिस्टम सेटिंग्स",
+    "sys_app_title": "STORM LIMITS पैरामीटर",
+    "backup_common_title": "बैकअप और पुनर्स्थापना",
+    "backup_app_title": "शामिल STORM LIMITS डेटा",
+    "about_sys_title": "सिस्टम विवरण",
+    "tier_auto_api": "ऑटो (API)",
+    "vault_tier_label": "प्लान"
   },
   "bn": {
     "subtitle": "Antigravity-তে Gemini সীমা রিসেট ট্র্যাকার",
@@ -3444,7 +3639,22 @@
     "vault_comment_label": "মন্তব্য",
     "vault_comment_placeholder": "এই অ্যাকাউন্টের জন্য ঐচ্ছিক নোট (প্ল্যান, উদ্দেশ্য, অঞ্চল ইত্যাদি)",
     "delete_confirm_title": "অ্যাকাউন্ট মুছে ফেলবেন?",
-    "delete_confirm_desc": "এই অ্যাকাউন্ট এবং এর সংরক্ষিত স্থানীয় ডেটা STORM LIMITS থেকে মুছে ফেলা হবে।"
+    "delete_confirm_desc": "এই অ্যাকাউন্ট এবং এর সংরক্ষিত স্থানীয় ডেটা STORM LIMITS থেকে মুছে ফেলা হবে।",
+    "preview_title": "লাইভ ইন্টারফেস প্রিভিউ",
+    "preview_active_badge": "সক্রিয়",
+    "preview_hover_badge": "প্রিভিউ",
+    "preview_sample_eyebrow": "নিকটতম রিসেট",
+    "preview_sample_btn": "প্রয়োগ",
+    "preview_sample_secondary": "বিবরণ",
+    "preview_sample_nav_main": "হোম",
+    "preview_sample_nav_acc": "অ্যাকাউন্ট",
+    "sys_common_title": "মূল সিস্টেম সেটিংস",
+    "sys_app_title": "STORM LIMITS প্যারামিটার",
+    "backup_common_title": "ব্যাকআপ ও পুনরুদ্ধার",
+    "backup_app_title": "অন্তর্ভুক্ত STORM LIMITS ডেটা",
+    "about_sys_title": "সিস্টেম বিবরণ",
+    "tier_auto_api": "অটো (API)",
+    "vault_tier_label": "প্ল্যান"
   },
   "ja": {
     "subtitle": "Antigravity Gemini 上限リセットモニター",
@@ -3684,7 +3894,22 @@
     "vault_comment_label": "コメント",
     "vault_comment_placeholder": "このアカウントの任意メモ (プラン、用途、地域など)",
     "delete_confirm_title": "アカウントを削除しますか？",
-    "delete_confirm_desc": "このアカウントと保存済みのローカルデータが STORM LIMITS から削除されます。"
+    "delete_confirm_desc": "このアカウントと保存済みのローカルデータが STORM LIMITS から削除されます。",
+    "preview_title": "ライブインターフェースプレビュー",
+    "preview_active_badge": "適用中",
+    "preview_hover_badge": "プレビュー",
+    "preview_sample_eyebrow": "次のリセット",
+    "preview_sample_btn": "適用",
+    "preview_sample_secondary": "詳細",
+    "preview_sample_nav_main": "ホーム",
+    "preview_sample_nav_acc": "アカウント",
+    "sys_common_title": "基本システム設定",
+    "sys_app_title": "STORM LIMITS パラメーター",
+    "backup_common_title": "バックアップと復元",
+    "backup_app_title": "含まれる STORM LIMITS データ",
+    "about_sys_title": "システム情報",
+    "tier_auto_api": "自動 (API)",
+    "vault_tier_label": "プラン"
   },
   "zh": {
     "subtitle": "Antigravity Gemini 额度重置监控",
@@ -3924,33 +4149,22 @@
     "vault_comment_label": "备注",
     "vault_comment_placeholder": "此账号的可选备注 (套餐、用途、地区等)",
     "delete_confirm_title": "删除账号？",
-    "delete_confirm_desc": "此账号及其本地保存的数据将从 STORM LIMITS 中移除。"
+    "delete_confirm_desc": "此账号及其本地保存的数据将从 STORM LIMITS 中移除。",
+    "preview_title": "界面实时预览",
+    "preview_active_badge": "当前",
+    "preview_hover_badge": "预览",
+    "preview_sample_eyebrow": "最近重置",
+    "preview_sample_btn": "应用",
+    "preview_sample_secondary": "详情",
+    "preview_sample_nav_main": "首页",
+    "preview_sample_nav_acc": "账号",
+    "sys_common_title": "基础系统设置",
+    "sys_app_title": "STORM LIMITS 参数",
+    "backup_common_title": "备份与恢复",
+    "backup_app_title": "包含的 STORM LIMITS 数据",
+    "about_sys_title": "系统参数",
+    "tier_auto_api": "自动 (API)",
+    "vault_tier_label": "订阅方案"
   }
 };
-
-  window.stormSelectLocalizedNotes = function (notes, lang) {
-    var raw = String(notes || '').trim();
-    if (!raw) return '';
-    var norm = lang === 'pt' ? 'pt-BR' : (lang || 'en');
-    var lp = (window.STORM_LANGS || []).find(function (l) { return l.code === norm; });
-    var targets = [lp ? lp.endonym : '', norm, norm.toLowerCase(), norm.split('-')[0]].filter(Boolean);
-    var fallbacks = ['English', 'en', 'english'];
-    function matchDetails(list) {
-      var re = /<details[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
-      var m;
-      while ((m = re.exec(raw)) !== null) {
-        var sum = m[1].replace(/<[^>]+>/g, '').trim().toLowerCase();
-        for (var i = 0; i < list.length; i++) {
-          var t = list[i].toLowerCase();
-          if (sum === t || sum.indexOf(t) !== -1) return m[2].trim();
-        }
-      }
-      return '';
-    }
-    var hit = matchDetails(targets);
-    if (hit) return hit;
-    var fb = matchDetails(fallbacks);
-    if (fb) return fb;
-    return raw;
-  };
 })();

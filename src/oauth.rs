@@ -386,6 +386,7 @@ pub async fn start_google_login(
         alias: None,
         avatar_url: userinfo.picture,
         tier: "Antigravity".to_string(),
+        custom_tier: None,
         project_id: None,
         encrypted_refresh_token: encrypted_refresh,
         is_manual: false,

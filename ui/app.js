@@ -2,21 +2,64 @@
   "use strict";
 
   const THEMES = [
-    { id: "midnight", name: "MIDNIGHT", swatch: "#141026" },
-    { id: "night", name: "NIGHT", swatch: "#0F131D" },
-    { id: "dark", name: "DARK", swatch: "#141416" },
-    { id: "day", name: "DAY", swatch: "#F5F7FB" },
-    { id: "fantasy", name: "FANTASY", swatch: "#281936" },
-    { id: "cyberpunk", name: "CYBERPUNK", swatch: "#171029" },
-    { id: "warhammer", name: "WARHAMMER 40K", swatch: "#211E1D" },
-    { id: "elemental", name: "ELEMENTAL", swatch: "#14242B" },
-    { id: "storm", name: "STORM", swatch: "#182342" }
+    {
+      id: "midnight", name: "MIDNIGHT", swatch: "#0d0b18", isLight: false,
+      bg: "#0d0b18", bg2: "#141026", surface: "#191330", surface2: "rgba(38, 30, 70, 0.78)",
+      text: "#f8fafc", muted: "#b5a9d8", border: "rgba(139, 92, 246, 0.30)"
+    },
+    {
+      id: "night", name: "NIGHT", swatch: "#040508", isLight: false,
+      bg: "#040508", bg2: "#0a0d14", surface: "#101520", surface2: "rgba(26, 33, 50, 0.80)",
+      text: "#eef2fa", muted: "#9aa7c2", border: "rgba(100, 116, 139, 0.32)"
+    },
+    {
+      id: "dark", name: "DARK", swatch: "#111318", isLight: false,
+      bg: "#111318", bg2: "#191c22", surface: "#1d2028", surface2: "rgba(38, 42, 52, 0.80)",
+      text: "#f4f4f6", muted: "#a1a7b3", border: "rgba(148, 163, 184, 0.28)"
+    },
+    {
+      id: "day", name: "DAY", swatch: "#f4f6fb", isLight: true,
+      bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", surface2: "rgba(238, 243, 252, 0.92)",
+      text: "#111827", muted: "#4b5565", border: "rgba(100, 116, 139, 0.28)"
+    },
+    {
+      id: "fantasy", name: "FANTASY", swatch: "#1a1530", isLight: false,
+      bg: "#0e1324", bg2: "#1a1530", surface: "#1c1836", surface2: "rgba(45, 36, 78, 0.80)",
+      text: "#fef9c3", muted: "#cbb8de", border: "rgba(212, 175, 55, 0.32)"
+    },
+    {
+      id: "cyberpunk", name: "CYBERPUNK", swatch: "#151026", isLight: false,
+      bg: "#0b0a10", bg2: "#151026", surface: "#180f2c", surface2: "rgba(36, 20, 62, 0.82)",
+      text: "#f8fafc", muted: "#7dd3fc", border: "rgba(0, 240, 255, 0.34)"
+    },
+    {
+      id: "warhammer", name: "WARHAMMER 40K", swatch: "#191410", isLight: false,
+      bg: "#0c0a08", bg2: "#191410", surface: "#211a16", surface2: "rgba(48, 39, 32, 0.82)",
+      text: "#fef3c7", muted: "#bda98c", border: "rgba(202, 138, 4, 0.32)"
+    },
+    {
+      id: "elemental", name: "ELEMENTAL", swatch: "#102028", isLight: false,
+      bg: "#091318", bg2: "#102028", surface: "#11242d", surface2: "rgba(25, 49, 60, 0.80)",
+      text: "#effafd", muted: "#8fc1cf", border: "rgba(14, 165, 233, 0.32)"
+    },
+    {
+      id: "storm", name: "STORM", swatch: "#101936", isLight: false,
+      bg: "#070b1a", bg2: "#101936", surface: "#111e40", surface2: "rgba(26, 42, 82, 0.78)",
+      text: "#f1f5ff", muted: "#9eb4e4", border: "rgba(56, 189, 248, 0.36)"
+    }
   ];
 
   const ACCENTS = [
     "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981",
     "#84CC16", "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0"
   ];
+
+  const previewHover = { theme: null, accent: null, font: null };
+
+  function accentForegroundColor(hex) {
+    const up = String(hex || "").toUpperCase();
+    return up === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  }
 
   const FONTS = [
     { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
@@ -169,6 +212,7 @@
     const accent = settings.accent || "#8B5CF6";
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
+    document.documentElement.style.setProperty("--accent-fg", accentForegroundColor(accent));
 
     const fontId = settings.font === "Orbitron" ? "Rajdhani" : settings.font;
     const fontEntry = FONTS.find((f) => f.id === fontId) || FONTS[0];
@@ -185,8 +229,8 @@
       const minH = Math.min(420, Math.max(320, vh - 24));
       const maxW = Math.max(minW, vw - 32);
       const maxH = Math.max(minH, vh - 32);
-      const w = Math.round(Math.max(minW, Math.min(maxW, Number(settings.settings_modal_w) || 780)));
-      const h = Math.round(Math.max(minH, Math.min(maxH, Number(settings.settings_modal_h) || 600)));
+      const w = Math.round(Math.max(minW, Math.min(maxW, Number(settings.settings_modal_w) || 920)));
+      const h = Math.round(Math.max(minH, Math.min(maxH, Number(settings.settings_modal_h) || 748)));
       card.style.width = `${w}px`;
       card.style.height = `${h}px`;
     }
@@ -214,12 +258,14 @@
 
     const row = selectEl.closest(".form-row");
     const lblEl = row ? row.querySelector(".form-label") : null;
-    const headTitle = (lblEl && lblEl.textContent) || selectEl.getAttribute("aria-label") || "";
+    const lblIconSvg = lblEl ? lblEl.querySelector("svg") : null;
+    const headTitle = (lblEl && lblEl.textContent.trim()) || selectEl.getAttribute("aria-label") || "";
 
     if (headTitle) {
       const head = document.createElement("div");
       head.className = "ss-head";
-      head.innerHTML = `<span class="ss-head-title">${escapeHtml(headTitle)}</span>`;
+      const icoHtml = lblIconSvg ? lblIconSvg.outerHTML : "";
+      head.innerHTML = `<span class="ss-head-title">${icoHtml}<span>${escapeHtml(headTitle)}</span></span>`;
       menu.appendChild(head);
     }
 
@@ -263,7 +309,11 @@
     }
     const selOpt = selectEl.options[selectEl.selectedIndex];
     const lbl = selOpt ? selOpt.textContent : "";
-    trig.innerHTML = `<span class="ss-trig-label">${escapeHtml(lbl)}</span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+    const row = selectEl.closest(".form-row");
+    const lblEl = row ? row.querySelector(".form-label") : null;
+    const lblIconSvg = lblEl ? lblEl.querySelector("svg") : null;
+    const icoHtml = lblIconSvg ? lblIconSvg.outerHTML : "";
+    trig.innerHTML = `<span class="ss-trig-left">${icoHtml}<span class="ss-trig-label">${escapeHtml(lbl)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
   }
 
   function stormSyncAllSelects() {
@@ -594,7 +644,10 @@
       <div class="hero-vault">
         <div class="vault-head">
           <span class="vault-title">${escapeHtml(tr("vault_panel_title"))} - ${escapeHtml(acc.effective_label)}</span>
-          <button class="vault-edit-btn" data-vault-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("vault_edit_btn"))}</button>
+          <div class="vault-head-actions">
+            <span class="vault-tier-pill">${escapeHtml(acc.tier || "Antigravity")}</span>
+            <button class="vault-edit-btn" data-vault-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("vault_edit_btn"))}</button>
+          </div>
         </div>
         <div class="vault-row">
           <span class="vault-lbl">${escapeHtml(tr("vault_login_label"))}</span>
@@ -1100,7 +1153,10 @@
                 <div class="card-title">${escapeHtml(acc.effective_label)}</div>
                 <div class="card-sub">${escapeHtml(acc.email)}</div>
               </div>
-              ${active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>` : `<span class="pill-tag">${escapeHtml(acc.tier)}</span>`}
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                <span class="pill-tag">${escapeHtml(acc.tier || "Antigravity")}</span>
+                ${active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>` : ""}
+              </div>
             </div>
             <div class="mini-bar-wrap">
               <div class="mini-bar-label">
@@ -1185,7 +1241,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.8"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.9"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1237,7 +1293,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.8";
+    const ver = appState.version || "1.0.9";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1262,6 +1318,42 @@
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><span class="about-sys-val">Windows DPAPI + .bak2</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_accounts"))}</span><span class="about-sys-val tabular">${count}</span></div>
         <div class="about-sys-row span-2"><span class="about-sys-lbl">${escapeHtml(tr("sys_data_dir"))}</span><span class="about-sys-val mono">${escapeHtml(dataDir)}</span></div>`;
+    }
+  }
+
+  function applyAppearancePreview() {
+    const preview = document.getElementById("appearancePreview");
+    if (!preview || !appState || !appState.settings) return;
+    const s = appState.settings;
+    const themeId = previewHover.theme || s.theme || "midnight";
+    const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    const accentHex = (previewHover.accent || s.accent || "#8B5CF6").toUpperCase();
+    const rawFontId = previewHover.font || s.font || "Inter";
+    const fontId = rawFontId === "Orbitron" ? "Rajdhani" : rawFontId;
+    const fontObj = FONTS.find((f) => f.id === fontId) || FONTS[0];
+
+    preview.setAttribute("data-preview-theme", themeObj.id);
+    preview.style.setProperty("--prev-bg", themeObj.bg);
+    preview.style.setProperty("--prev-bg-2", themeObj.bg2);
+    preview.style.setProperty("--prev-surface", themeObj.surface);
+    preview.style.setProperty("--prev-surface-2", themeObj.surface2);
+    preview.style.setProperty("--prev-text", themeObj.text);
+    preview.style.setProperty("--prev-muted", themeObj.muted);
+    preview.style.setProperty("--prev-border", themeObj.border);
+    preview.style.setProperty("--prev-accent", accentHex);
+    preview.style.setProperty("--prev-accent-rgb", hexToRgbTuple(accentHex));
+    preview.style.setProperty("--prev-accent-fg", accentForegroundColor(accentHex));
+    preview.style.setProperty("--prev-font", fontObj.family);
+
+    const fontSample = document.getElementById("previewFontSample");
+    if (fontSample) fontSample.textContent = fontObj.label;
+
+    const badge = document.getElementById("previewStateBadge");
+    if (badge) {
+      const isHover = !!(previewHover.theme || previewHover.accent || previewHover.font);
+      const statePrefix = tr(isHover ? "preview_hover_badge" : "preview_active_badge");
+      badge.classList.toggle("is-hovering", isHover);
+      badge.textContent = `${statePrefix}: ${themeObj.name} - ${accentHex} - ${fontObj.label}`;
     }
   }
 
@@ -1302,6 +1394,7 @@
       ).join("");
     }
 
+    applyAppearancePreview();
     renderAboutAndSystem();
     switchSettingsTab(activeSettingsTab);
     stormSyncAllSelects();
@@ -1384,6 +1477,11 @@
     document.getElementById("vAccId").value = acc.id;
     document.getElementById("vaultModalTitle").textContent = `${tr("vault_modal_title")} - ${acc.effective_label}`;
     document.getElementById("vLogin").value = acc.vault_login || acc.email || "";
+    const vTierEl = document.getElementById("vTier");
+    if (vTierEl) {
+      vTierEl.value = acc.custom_tier || "";
+      stormSyncSelectTrigger(vTierEl);
+    }
     document.getElementById("vRecoveryEmail").value = acc.recovery_email || "";
     const pwEl = document.getElementById("vPassword");
     const pwBtn = document.getElementById("btnTogglePwVis");
@@ -1415,7 +1513,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.8"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.9"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1619,7 +1717,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.8").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.9").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
@@ -2106,18 +2204,23 @@
 
     const themeBtn = e.target.closest("[data-theme]");
     if (themeBtn) {
+      previewHover.theme = null;
       updateLiveSettings({ theme: themeBtn.getAttribute("data-theme") });
+      applyAppearancePreview();
       return;
     }
 
     const accentBtn = e.target.closest("[data-accent]");
     if (accentBtn) {
+      previewHover.accent = null;
       updateLiveSettings({ accent: accentBtn.getAttribute("data-accent") });
+      applyAppearancePreview();
       return;
     }
 
     const fontBtn = e.target.closest("[data-font]");
     if (fontBtn) {
+      previewHover.font = null;
       updateLiveSettings({ font: fontBtn.getAttribute("data-font") });
       renderSettingsModal();
       return;
@@ -2211,9 +2314,11 @@
 
   document.getElementById("vaultForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    const vTierEl = document.getElementById("vTier");
     sendIpc("save_account_vault", {
       id: document.getElementById("vAccId").value,
       login: document.getElementById("vLogin").value,
+      custom_tier: vTierEl ? vTierEl.value : "",
       recovery_email: document.getElementById("vRecoveryEmail").value,
       password: document.getElementById("vPassword").value,
       clear_password: document.getElementById("vClearPw").checked,
@@ -2362,6 +2467,34 @@
   document.getElementById("setAutoCheckUpdates").addEventListener("change", (e) => updateLiveSettings({ auto_check_updates: e.target.checked }));
   document.getElementById("setClientId").addEventListener("change", (e) => updateLiveSettings({ custom_oauth_client_id: e.target.value || null }));
   document.getElementById("setClientSecret").addEventListener("change", (e) => updateLiveSettings({ custom_oauth_client_secret: e.target.value || null }));
+
+  (function bindAppearanceLivePreview() {
+    const groups = [
+      { id: "themeChips", key: "theme", attr: "data-theme" },
+      { id: "accentDots", key: "accent", attr: "data-accent" },
+      { id: "fontPills", key: "font", attr: "data-font" }
+    ];
+    groups.forEach(({ id, key, attr }) => {
+      const box = document.getElementById(id);
+      if (!box) return;
+      const enter = (e) => {
+        const btn = e.target.closest(`[${attr}]`);
+        if (!btn) return;
+        previewHover[key] = btn.getAttribute(attr);
+        applyAppearancePreview();
+      };
+      const leave = () => {
+        previewHover[key] = null;
+        applyAppearancePreview();
+      };
+      box.addEventListener("pointerover", enter);
+      box.addEventListener("focusin", enter);
+      box.addEventListener("pointerleave", leave);
+      box.addEventListener("focusout", (e) => {
+        if (!box.contains(e.relatedTarget)) leave();
+      });
+    });
+  })();
 
   sendIpc("init");
 })();

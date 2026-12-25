@@ -405,6 +405,7 @@ fn should_rotate_secondary_backup(
                     || a.encrypted_totp_secret != b.encrypted_totp_secret
                     || a.expires_at != b.expires_at
                     || a.comment != b.comment
+                    || a.custom_tier != b.custom_tier
             });
         if ids_differ {
             return true;
@@ -607,6 +608,8 @@ struct SafeBackupAccount {
     display_name: String,
     alias: Option<String>,
     tier: String,
+    #[serde(default)]
+    custom_tier: Option<String>,
     is_manual: bool,
     manual_5h_reset: Option<DateTime<Utc>>,
     manual_weekly_reset: Option<DateTime<Utc>>,
@@ -681,6 +684,7 @@ pub fn export_safe_backup_json(
                 display_name: a.display_name.clone(),
                 alias: a.alias.clone(),
                 tier: a.tier.clone(),
+                custom_tier: a.custom_tier.clone(),
                 is_manual: a.is_manual,
                 manual_5h_reset: a.manual_5h_reset,
                 manual_weekly_reset: a.manual_weekly_reset,
@@ -758,6 +762,9 @@ pub fn import_safe_backup_json(
             if item.comment.is_some() {
                 acc.comment = item.comment;
             }
+            if item.custom_tier.is_some() {
+                acc.custom_tier = item.custom_tier;
+            }
             if item.override_5h_reset.is_some() {
                 acc.override_5h_reset = item.override_5h_reset;
                 acc.override_5h_remaining = item.override_5h_remaining;
@@ -775,6 +782,7 @@ pub fn import_safe_backup_json(
                 alias: item.alias,
                 avatar_url: None,
                 tier: item.tier,
+                custom_tier: item.custom_tier,
                 project_id: None,
                 encrypted_refresh_token: None,
                 is_manual: true,
@@ -842,6 +850,7 @@ mod tests {
             alias: None,
             avatar_url: None,
             tier: "Google AI Ultra".to_string(),
+            custom_tier: None,
             project_id: None,
             encrypted_refresh_token: Some("enc_token_stub".to_string()),
             is_manual: false,
@@ -1015,6 +1024,7 @@ mod tests {
         acc.recovery_email = Some("backup@example.com".to_string());
         acc.expires_at = Some("2027-01-15".to_string());
         acc.comment = Some("Primary work account".to_string());
+        acc.custom_tier = Some("Gemini Ultra 20X".to_string());
 
         let mut settings = AppSettings::default();
         settings.theme = "storm".to_string();
@@ -1028,9 +1038,11 @@ mod tests {
         assert!(!exported.contains("SUPER_SECRET_OAUTH"));
         assert!(exported.contains("backup@example.com"));
         assert!(exported.contains("Primary work account"));
+        assert!(exported.contains("Gemini Ultra 20X"));
 
         let mut target_accounts = vec![acc];
         target_accounts[0].comment = None;
+        target_accounts[0].custom_tier = None;
         let mut target_settings = AppSettings::default();
         let count = import_safe_backup_json(&exported, &mut target_accounts, &mut target_settings)
             .expect("import backup");
@@ -1038,6 +1050,10 @@ mod tests {
         assert_eq!(
             target_accounts[0].comment.as_deref(),
             Some("Primary work account")
+        );
+        assert_eq!(
+            target_accounts[0].custom_tier.as_deref(),
+            Some("Gemini Ultra 20X")
         );
         assert_eq!(
             target_accounts[0].encrypted_refresh_token.as_deref(),
