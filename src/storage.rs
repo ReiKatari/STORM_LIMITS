@@ -404,6 +404,7 @@ fn should_rotate_secondary_backup(
                     || a.password_remind_at != b.password_remind_at
                     || a.encrypted_totp_secret != b.encrypted_totp_secret
                     || a.expires_at != b.expires_at
+                    || a.comment != b.comment
             });
         if ids_differ {
             return true;
@@ -619,6 +620,8 @@ struct SafeBackupAccount {
     recovery_email: Option<String>,
     password_remind_at: Option<String>,
     expires_at: Option<String>,
+    #[serde(default)]
+    comment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -691,6 +694,7 @@ pub fn export_safe_backup_json(
                 recovery_email: a.recovery_email.clone(),
                 password_remind_at: a.password_remind_at.clone(),
                 expires_at: a.expires_at.clone(),
+                comment: a.comment.clone(),
             })
             .collect(),
     };
@@ -751,6 +755,9 @@ pub fn import_safe_backup_json(
             if item.expires_at.is_some() {
                 acc.expires_at = item.expires_at;
             }
+            if item.comment.is_some() {
+                acc.comment = item.comment;
+            }
             if item.override_5h_reset.is_some() {
                 acc.override_5h_reset = item.override_5h_reset;
                 acc.override_5h_remaining = item.override_5h_remaining;
@@ -787,6 +794,7 @@ pub fn import_safe_backup_json(
                 password_remind_at: item.password_remind_at,
                 encrypted_totp_secret: None,
                 expires_at: item.expires_at,
+                comment: item.comment,
                 last_snapshot: None,
                 last_error: None,
             });
@@ -851,6 +859,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: Some("2027-01-15".to_string()),
+            comment: None,
             last_snapshot: None,
             last_error: None,
         }
@@ -1005,6 +1014,7 @@ mod tests {
         acc.encrypted_totp_secret = Some("DPAPI_SECRET_TOTP".to_string());
         acc.recovery_email = Some("backup@example.com".to_string());
         acc.expires_at = Some("2027-01-15".to_string());
+        acc.comment = Some("Primary work account".to_string());
 
         let mut settings = AppSettings::default();
         settings.theme = "storm".to_string();
@@ -1017,12 +1027,18 @@ mod tests {
         assert!(!exported.contains("DPAPI_SECRET_TOTP"));
         assert!(!exported.contains("SUPER_SECRET_OAUTH"));
         assert!(exported.contains("backup@example.com"));
+        assert!(exported.contains("Primary work account"));
 
         let mut target_accounts = vec![acc];
+        target_accounts[0].comment = None;
         let mut target_settings = AppSettings::default();
         let count = import_safe_backup_json(&exported, &mut target_accounts, &mut target_settings)
             .expect("import backup");
         assert_eq!(count, 1);
+        assert_eq!(
+            target_accounts[0].comment.as_deref(),
+            Some("Primary work account")
+        );
         assert_eq!(
             target_accounts[0].encrypted_refresh_token.as_deref(),
             Some("DPAPI_SECRET_REFRESH_TOKEN")

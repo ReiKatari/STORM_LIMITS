@@ -1328,6 +1328,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: None,
+            comment: None,
             last_snapshot: Some(AccountQuotaSnapshot {
                 fetched_at: now,
                 tier: "Pro".into(),
@@ -1404,6 +1405,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: None,
+            comment: None,
             last_snapshot: None,
             last_error: None,
         };
@@ -1463,6 +1465,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: None,
+            comment: None,
             last_snapshot: Some(AccountQuotaSnapshot {
                 fetched_at: now,
                 tier: "Pro".into(),
@@ -1513,6 +1516,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: None,
+            comment: None,
             last_snapshot: Some(AccountQuotaSnapshot {
                 fetched_at: now,
                 tier: "Pro".into(),
@@ -1641,6 +1645,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: None,
+            comment: None,
             last_snapshot: Some(AccountQuotaSnapshot {
                 fetched_at: now,
                 tier: "Ultra".into(),
@@ -1711,6 +1716,7 @@ mod tests {
             password_remind_at: None,
             encrypted_totp_secret: None,
             expires_at: exp.map(str::to_string),
+            comment: None,
             last_snapshot: None,
             last_error: None,
         };

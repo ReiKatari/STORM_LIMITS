@@ -179,10 +179,14 @@
 
     const card = document.getElementById("settingsModalCard");
     if (card) {
-      const maxW = Math.max(540, window.innerWidth - 32);
-      const maxH = Math.max(420, window.innerHeight - 32);
-      const w = Math.max(540, Math.min(maxW, Number(settings.settings_modal_w) || 780));
-      const h = Math.max(420, Math.min(maxH, Number(settings.settings_modal_h) || 600));
+      const vw = window.innerWidth / scale;
+      const vh = window.innerHeight / scale;
+      const minW = Math.min(540, Math.max(320, vw - 24));
+      const minH = Math.min(420, Math.max(320, vh - 24));
+      const maxW = Math.max(minW, vw - 32);
+      const maxH = Math.max(minH, vh - 32);
+      const w = Math.round(Math.max(minW, Math.min(maxW, Number(settings.settings_modal_w) || 780)));
+      const h = Math.round(Math.max(minH, Math.min(maxH, Number(settings.settings_modal_h) || 600)));
       card.style.width = `${w}px`;
       card.style.height = `${h}px`;
     }
@@ -434,8 +438,9 @@
           ? `<div class="acc-tile-badges">${expBadge}${pwRemindBadge}</div>`
           : "";
 
+        const tileTip = acc.comment ? ` title="${escapeHtml(acc.comment)}"` : "";
         return `
-          <div class="acc-tile ${active ? "active" : ""}" data-select-acc="${escapeHtml(acc.id)}">
+          <div class="acc-tile ${active ? "active" : ""}" data-select-acc="${escapeHtml(acc.id)}"${tileTip}>
             <div class="acc-tile-top">
               <div class="acc-avatar">${avatarHtml}</div>
               <div class="acc-tile-meta">
@@ -480,7 +485,7 @@
       return;
     }
 
-    const showBanner = wr.is_recent_alert || wr.is_new_unseen;
+    const showBanner = Boolean(wr.is_new_unseen);
     navDot.classList.toggle("hidden", !showBanner);
     banner.classList.toggle("hidden", !showBanner);
 
@@ -636,6 +641,14 @@
           <span class="vault-val tabular" style="${acc.expires_at ? "" : "color:var(--muted);"}">${escapeHtml(expDate)}</span>
           ${expBadge}
         </div>
+        ${
+          acc.comment
+            ? `<div class="vault-comment-box">
+                 <span class="vault-comment-lbl">${escapeHtml(tr("vault_comment_label"))}</span>
+                 <span class="vault-comment-text">${escapeHtml(acc.comment)}</span>
+               </div>`
+            : ""
+        }
         ${soonestHtml}
         ${soonestPwHtml}
       </div>`;
@@ -949,7 +962,7 @@
 
     modelsCard.classList.remove("hidden");
     modelsSub.textContent = `${acc.effective_label} (${acc.email})`;
-    const lang = appState.settings.language || "ru";
+    const lang = effectiveLang();
     const word =
       lang === "ru"
         ? pluralRu(models.length, tr("models_count_one"), tr("models_count_few"), tr("models_count_many"))
@@ -1106,6 +1119,7 @@
             ${acc.recovery_email ? `<div class="card-sub">${escapeHtml(tr("vault_recovery_email_label"))}: <strong>${escapeHtml(acc.recovery_email)}</strong></div>` : ""}
             ${acc.password_remind_at ? `<div class="card-sub">${escapeHtml(tr("vault_pw_remind_short"))}: <strong>${escapeHtml(acc.password_remind_at)}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span></div>` : ""}
             ${acc.expires_at ? `<div class="card-sub">${escapeHtml(tr("vault_expiry_label"))}: <strong>${escapeHtml(acc.expires_at)}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span></div>` : ""}
+            ${acc.comment ? `<div class="acc-comment-note">${escapeHtml(acc.comment)}</div>` : ""}
             ${acc.last_error ? `<div class="card-sub" style="color:#fb7185;">${escapeHtml(acc.last_error)}</div>` : ""}
             <div class="acc-full-actions">
               ${!active ? `<button class="btn-3d btn-primary btn-sm" data-select-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("switch_account"))}</button>` : ""}
@@ -1171,7 +1185,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.7"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.8"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1223,7 +1237,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.7";
+    const ver = appState.version || "1.0.8";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1385,6 +1399,11 @@
     totpEl.placeholder = acc.has_totp_secret ? tr("vault_saved_mask") : "JBSW Y3DP EHPK 3PXP";
     document.getElementById("vClearTotp").checked = false;
     document.getElementById("vExpiresAt").value = acc.expires_at || "";
+    const commentEl = document.getElementById("vComment");
+    if (commentEl) {
+      commentEl.value = acc.comment || "";
+      commentEl.placeholder = tr("vault_comment_placeholder");
+    }
     document.getElementById("vTotpPreviewBox").classList.add("hidden");
     modalTotpWindowEnd = 0;
 
@@ -1396,7 +1415,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.7"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.8"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1446,7 +1465,8 @@
     if (activeMainTab === "guide") renderGuideTab();
   }
 
-  const ALL_MODAL_IDS = ["exitConfirmModal", "updateErrorModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
+  const ALL_MODAL_IDS = ["exitConfirmModal", "deleteConfirmModal", "updateErrorModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
+  let pendingDeleteAccountId = null;
 
   function openModalById(id) {
     const el = document.getElementById(id);
@@ -1455,10 +1475,30 @@
     el.classList.remove("hidden");
   }
 
+  function clearVaultSecretInputs() {
+    const pwEl = document.getElementById("vPassword");
+    const pwBtn = document.getElementById("btnTogglePwVis");
+    const totpEl = document.getElementById("vTotpSecret");
+    const totpBtn = document.getElementById("btnToggleTotpVis");
+    if (pwEl) {
+      pwEl.value = "";
+      if (pwBtn) setSecretToggleState(pwEl, pwBtn, false);
+    }
+    if (totpEl) {
+      totpEl.value = "";
+      if (totpBtn) setSecretToggleState(totpEl, totpBtn, false);
+    }
+    const prevBox = document.getElementById("vTotpPreviewBox");
+    if (prevBox) prevBox.classList.add("hidden");
+    modalTotpWindowEnd = 0;
+  }
+
   function closeModalById(id, immediate) {
     const el = document.getElementById(id);
     if (!el || el.classList.contains("hidden")) return;
     stormCloseSelectMenu();
+    if (id === "vaultModal") clearVaultSecretInputs();
+    if (id === "deleteConfirmModal") pendingDeleteAccountId = null;
     if (immediate) {
       el.classList.remove("modal-closing");
       el.classList.add("hidden");
@@ -1579,7 +1619,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.7").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.8").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
@@ -1644,8 +1684,18 @@
   window.__stormUpdateDownloadError = function () {
     const btn = document.getElementById("btnStartUpdate");
     const btnTxt = document.getElementById("btnStartUpdateText");
+    const wrap = document.getElementById("updProgWrap");
+    const fill = document.getElementById("updProgFill");
     if (btn) btn.disabled = false;
     if (btnTxt) btnTxt.textContent = tr("update_now");
+    if (wrap) wrap.classList.add("hidden");
+    if (fill) fill.style.width = "0%";
+  };
+
+  window.__stormVaultSaved = function (res) {
+    if (res && res.ok) {
+      closeModalById("vaultModal");
+    }
   };
 
   window.__stormTotpPreview = function (info) {
@@ -1692,11 +1742,11 @@
       return;
     }
     if (data.mode === "copy_password") {
-      if (data.password) window.__stormToast("success", tr("vault_copied"));
+      if (data.copied || data.password) window.__stormToast("success", tr("vault_copied"));
       return;
     }
     if (data.mode === "copy_totp_secret") {
-      if (data.totp_secret) window.__stormToast("success", tr("vault_copied"));
+      if (data.copied || data.totp_secret) window.__stormToast("success", tr("vault_copied"));
       return;
     }
     if (data.mode === "edit" && document.getElementById("vAccId").value === data.id) {
@@ -1784,9 +1834,22 @@
   }, 1000);
 
   document.addEventListener("mousedown", (e) => {
-    if (e.button === 0 && e.detail === 1 && e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
-      sendIpc("window_drag");
-    }
+    if (e.button !== 0 || e.detail !== 1) return;
+    if (!e.target.closest("[data-drag-region]") || e.target.closest("button")) return;
+    const startX = e.screenX;
+    const startY = e.screenY;
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", cleanup);
+    };
+    const onMove = (m) => {
+      if (Math.hypot(m.screenX - startX, m.screenY - startY) >= 3) {
+        cleanup();
+        sendIpc("window_drag");
+      }
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", cleanup);
   });
 
   document.addEventListener("dblclick", (e) => {
@@ -1803,7 +1866,7 @@
       closeTopmostModal();
       switchTab("guide");
     } else if (activeMainTab === "guide" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
-      const anyModalOpen = ALL_MODAL_IDS.some((id) => {
+      const anyModalOpen = ALL_MODAL_IDS.concat(["oauthModal"]).some((id) => {
         const el = document.getElementById(id);
         return el && !el.classList.contains("hidden");
       });
@@ -1848,19 +1911,26 @@
         const startW = rect.width;
         const startH = rect.height;
         const onMove = (m) => {
-          const dx = m.clientX - startX;
-          const dy = m.clientY - startY;
-          const limW = Math.max(540, window.innerWidth - 32);
-          const limH = Math.max(420, window.innerHeight - 32);
-          let nw = startW;
-          let nh = startH;
-          if (dir === "se" && isRtl) nw = startW - dx * 2;
-          else if (dir.includes("e")) nw = startW + dx * 2;
-          else if (dir.includes("w")) nw = startW - dx * 2;
-          if (dir.includes("s")) nh = startH + dy * 2;
-          else if (dir.includes("n")) nh = startH - dy * 2;
-          nw = Math.round(Math.max(540, Math.min(limW, nw)));
-          nh = Math.round(Math.max(420, Math.min(limH, nh)));
+          const scale = (appState && appState.settings && appState.settings.scale !== "auto")
+            ? (parseInt(appState.settings.scale, 10) || 100) / 100
+            : 1;
+          const dx = (m.clientX - startX) / scale;
+          const dy = (m.clientY - startY) / scale;
+          const vw = window.innerWidth / scale;
+          const vh = window.innerHeight / scale;
+          const minW = Math.min(540, Math.max(320, vw - 24));
+          const minH = Math.min(420, Math.max(320, vh - 24));
+          const limW = Math.max(minW, vw - 32);
+          const limH = Math.max(minH, vh - 32);
+          let nw = startW / scale;
+          let nh = startH / scale;
+          if (dir === "se" && isRtl) nw = startW / scale - dx * 2;
+          else if (dir.includes("e")) nw = startW / scale + dx * 2;
+          else if (dir.includes("w")) nw = startW / scale - dx * 2;
+          if (dir.includes("s")) nh = startH / scale + dy * 2;
+          else if (dir.includes("n")) nh = startH / scale - dy * 2;
+          nw = Math.round(Math.max(minW, Math.min(limW, nw)));
+          nh = Math.round(Math.max(minH, Math.min(limH, nh)));
           card.style.width = `${nw}px`;
           card.style.height = `${nh}px`;
         };
@@ -2004,7 +2074,12 @@
 
     const delAcc = e.target.closest("[data-delete-acc]");
     if (delAcc) {
-      sendIpc("delete_account", { id: delAcc.getAttribute("data-delete-acc") });
+      const id = delAcc.getAttribute("data-delete-acc");
+      const acc = appState && (appState.accounts || []).find((a) => a.id === id);
+      pendingDeleteAccountId = id;
+      const nameEl = document.getElementById("deleteConfirmName");
+      if (nameEl) nameEl.textContent = (acc && acc.effective_label) || "STORM LIMITS";
+      openModalById("deleteConfirmModal");
       return;
     }
 
@@ -2012,7 +2087,7 @@
     if (renAcc) {
       document.getElementById("renameAccId").value = renAcc.getAttribute("data-rename-acc");
       document.getElementById("renameInput").value = renAcc.getAttribute("data-alias") || "";
-      document.getElementById("renameModal").classList.remove("hidden");
+      openModalById("renameModal");
       document.getElementById("renameInput").focus();
       return;
     }
@@ -2025,7 +2100,7 @@
 
     const closeMod = e.target.closest("[data-close-modal]");
     if (closeMod) {
-      document.getElementById(closeMod.getAttribute("data-close-modal")).classList.add("hidden");
+      closeModalById(closeMod.getAttribute("data-close-modal"));
       return;
     }
 
@@ -2067,6 +2142,8 @@
     }
 
     if (e.target.id === "btnHeroManual" || e.target.closest("#btnAddManualSidebar") || e.target.closest("#btnAddManualAccounts")) {
+      document.getElementById("manualForm").reset();
+      stormSyncAllSelects();
       openModalById("manualModal");
       document.getElementById("mLabel").focus();
     }
@@ -2091,7 +2168,7 @@
       weekly_reset_iso: rwIso,
       weekly_percent: parseFloat(document.getElementById("tWeekRem").value) || 0
     });
-    document.getElementById("timersModal").classList.add("hidden");
+    closeModalById("timersModal");
   });
 
   document.getElementById("btnResetTimersApi").addEventListener("click", () => {
@@ -2099,7 +2176,7 @@
     if (accId) {
       sendIpc("clear_account_timers", { id: accId });
     }
-    document.getElementById("timersModal").classList.add("hidden");
+    closeModalById("timersModal");
   });
 
   document.getElementById("btnTogglePwVis").addEventListener("click", () => {
@@ -2143,9 +2220,21 @@
       password_remind_at: document.getElementById("vPasswordRemind").value,
       totp_secret: document.getElementById("vTotpSecret").value,
       clear_totp: document.getElementById("vClearTotp").checked,
-      expires_at: document.getElementById("vExpiresAt").value
+      expires_at: document.getElementById("vExpiresAt").value,
+      comment: document.getElementById("vComment").value
     });
-    document.getElementById("vaultModal").classList.add("hidden");
+  });
+
+  document.getElementById("btnConfirmDelete").addEventListener("click", () => {
+    const id = pendingDeleteAccountId;
+    closeModalById("deleteConfirmModal", true);
+    if (id) {
+      if (peekPasswords[id] && peekPasswords[id].timer) {
+        clearTimeout(peekPasswords[id].timer);
+      }
+      delete peekPasswords[id];
+      sendIpc("delete_account", { id });
+    }
   });
 
   document.getElementById("btnWinMin").addEventListener("click", () => sendIpc("window_minimize"));
@@ -2160,7 +2249,17 @@
   document.getElementById("btnCancelOAuth").addEventListener("click", () => sendIpc("oauth_cancel"));
   document.getElementById("btnBannerRefresh").addEventListener("click", () => sendIpc("refresh_all"));
   document.getElementById("btnBannerOpenWr").addEventListener("click", () => sendIpc("open_url", { url: "https://whenreset.dev/ru/gemini" }));
-  document.getElementById("btnBannerDismiss").addEventListener("click", () => sendIpc("ack_global_reset"));
+  document.getElementById("btnBannerDismiss").addEventListener("click", () => {
+    if (appState && appState.whenreset) {
+      appState.whenreset.is_new_unseen = false;
+      appState.whenreset.is_recent_alert = false;
+    }
+    const banner = document.getElementById("globalAlertBanner");
+    const navDot = document.getElementById("whenResetNavDot");
+    if (banner) banner.classList.add("hidden");
+    if (navDot) navDot.classList.add("hidden");
+    sendIpc("ack_global_reset");
+  });
   document.getElementById("btnWrOpenSite").addEventListener("click", () => sendIpc("open_url", { url: "https://whenreset.dev/ru/gemini" }));
   document.getElementById("btnWrForceRefresh").addEventListener("click", () => sendIpc("refresh_whenreset"));
 
@@ -2175,7 +2274,9 @@
       weekly_hours: parseInt(document.getElementById("mWeekHours").value, 10) || 96,
       weekly_percent: parseFloat(document.getElementById("mWeekRem").value) || 0
     });
-    document.getElementById("manualModal").classList.add("hidden");
+    document.getElementById("manualForm").reset();
+    stormSyncAllSelects();
+    closeModalById("manualModal");
   });
 
   document.getElementById("renameForm").addEventListener("submit", (e) => {
@@ -2184,7 +2285,7 @@
       id: document.getElementById("renameAccId").value,
       alias: document.getElementById("renameInput").value
     });
-    document.getElementById("renameModal").classList.add("hidden");
+    closeModalById("renameModal");
   });
 
   document.getElementById("btnToggleSidebar").addEventListener("click", () => {

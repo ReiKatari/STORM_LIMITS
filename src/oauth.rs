@@ -291,7 +291,8 @@ pub async fn start_google_login(
     let challenge = pkce_challenge(&verifier);
     let state = random_urlsafe(24);
     let (client_id, client_secret) = resolve_client_creds(settings)?;
-    let copy = localized_oauth_copy(&settings.language);
+    let eff_lang = crate::storage::resolve_effective_language(&settings.language);
+    let copy = localized_oauth_copy(&eff_lang);
 
     let mut auth_url =
         Url::parse(AUTH_URL).map_err(|e| format!("Invalid auth URL: {e}"))?;
@@ -402,6 +403,7 @@ pub async fn start_google_login(
         password_remind_at: None,
         encrypted_totp_secret: None,
         expires_at: None,
+        comment: None,
         last_snapshot: None,
         last_error: None,
     };

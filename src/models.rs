@@ -138,6 +138,8 @@ pub struct AccountRecord {
     pub encrypted_totp_secret: Option<String>,
     #[serde(default)]
     pub expires_at: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
     pub last_snapshot: Option<AccountQuotaSnapshot>,
     pub last_error: Option<String>,
 }
@@ -204,6 +206,7 @@ impl AccountRecord {
             totp_window_end_unix: None,
             expires_at: self.expires_at.clone(),
             days_until_expiry,
+            comment: self.comment.clone(),
             last_snapshot: self.last_snapshot.clone(),
             last_error: self.last_error.clone(),
         }
@@ -239,6 +242,7 @@ pub struct PublicAccountView {
     pub totp_window_end_unix: Option<u64>,
     pub expires_at: Option<String>,
     pub days_until_expiry: Option<i64>,
+    pub comment: Option<String>,
     pub last_snapshot: Option<AccountQuotaSnapshot>,
     pub last_error: Option<String>,
 }
@@ -562,6 +566,7 @@ mod tests {
             password_remind_at: rem.map(|s| s.to_string()),
             encrypted_totp_secret: None,
             expires_at: None,
+            comment: None,
             last_snapshot: None,
             last_error: None,
         };
@@ -575,15 +580,17 @@ mod tests {
         assert_eq!(view_b.recovery_email.as_deref(), Some("backup-b@example.com"));
         assert_eq!(view_b.password_remind_at.as_deref(), Some("2026-12-18"));
         assert_eq!(view_b.days_until_password_remind, Some(3));
+        assert_eq!(view_b.comment, None);
 
-        // Ensure older accounts.json records without recovery_email deserialize cleanly
-        let legacy_json = serde_json::to_string(&accs[0]).unwrap().replace(
-            r#""recovery_email":"backup-a@example.com","#,
-            "",
-        );
+        // Ensure older accounts.json records without recovery_email or comment deserialize cleanly
+        let legacy_json = serde_json::to_string(&accs[0])
+            .unwrap()
+            .replace(r#""recovery_email":"backup-a@example.com","#, "")
+            .replace(r#""comment":null,"#, "");
         let parsed_legacy: AccountRecord =
-            serde_json::from_str(&legacy_json).expect("legacy account without recovery_email");
+            serde_json::from_str(&legacy_json).expect("legacy account without recovery_email or comment");
         assert_eq!(parsed_legacy.recovery_email, None);
+        assert_eq!(parsed_legacy.comment, None);
 
         let soonest = compute_soonest_password_remind(&accs, today).expect("soonest remind");
         assert_eq!(soonest.account_id, "b");

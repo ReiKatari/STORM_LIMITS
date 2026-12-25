@@ -17,7 +17,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
-        <span class="title-text" id="titleText">STORM LIMITS 1.0.7</span>
+        <span class="title-text" id="titleText">STORM LIMITS 1.0.8</span>
         <span class="live-pill" id="livePill" title="Live">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -258,7 +258,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.7</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.8</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
@@ -489,7 +489,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-              <div class="about-version-line" id="aboutVersion">1.0.7</div>
+              <div class="about-version-line" id="aboutVersion">1.0.8</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
@@ -664,6 +664,11 @@
               <button class="preset-chip" id="btnClearExpDate" type="button" data-i18n="clear_saved">Очистить</button>
             </div>
           </div>
+
+          <div class="form-row">
+            <label class="form-label" data-i18n="vault_comment_label">Комментарий</label>
+            <textarea class="storm-input storm-textarea" id="vComment" rows="2" maxlength="500" placeholder="Необязательная заметка (тариф, назначение, регион и т.д.)"></textarea>
+          </div>
         </div>
         <div class="modal-foot">
           <button class="btn-3d btn-ghost" data-close-modal="vaultModal" type="button" data-i18n="cancel">Отмена</button>
@@ -693,7 +698,7 @@
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
             <span class="storm-upd-kicker" data-i18n="update_current_label">ТЕКУЩАЯ</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.7</strong>
+            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.8</strong>
           </div>
           <div class="storm-upd-arrow">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -703,7 +708,7 @@
           </div>
           <div class="storm-upd-ver-col right">
             <span class="storm-upd-kicker" data-i18n="update_new_label">НОВАЯ</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.8</strong>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.9</strong>
           </div>
         </div>
 
@@ -774,6 +779,33 @@
       <div class="modal-foot">
         <button class="btn-3d btn-ghost" data-close-modal="updateErrorModal" type="button" data-i18n="close">Закрыть</button>
         <button class="btn-3d btn-primary" id="btnRetryUpdateCheck" type="button" data-i18n="update_retry">Повторить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Account Confirmation Modal -->
+  <div class="modal-backdrop hidden" id="deleteConfirmModal">
+    <div class="modal-card modal-sm">
+      <div class="storm-upd-head">
+        <div class="storm-upd-icon-box err">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+            <path d="M10 11v6M14 11v6"/>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+          </svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3 data-i18n="delete_confirm_title">Удалить аккаунт?</h3>
+          <span class="storm-upd-sub" id="deleteConfirmName">STORM LIMITS</span>
+        </div>
+      </div>
+      <div class="modal-body storm-upd-body">
+        <p class="modal-text" style="text-align:center;" data-i18n="delete_confirm_desc">Аккаунт и его локальные данные будут удалены из STORM LIMITS.</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-3d btn-ghost" data-close-modal="deleteConfirmModal" type="button" data-i18n="cancel">Отмена</button>
+        <button class="btn-3d btn-danger" id="btnConfirmDelete" type="button" data-i18n="delete_btn">Удалить</button>
       </div>
     </div>
   </div>

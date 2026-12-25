@@ -198,6 +198,37 @@ async fn fetch_mirror(client: &reqwest::Client, url: &str, source: &str) -> Opti
     parse_release_json(&json, source)
 }
 
+fn populate_matching_mirrors(
+    mut chosen: UpdateInfo,
+    sgw_opt: Option<UpdateInfo>,
+    gh_opt: Option<UpdateInfo>,
+) -> UpdateInfo {
+    let target_ver = normalize_semver(&chosen.latest_version);
+    if let Some(s) = sgw_opt {
+        if normalize_semver(&s.latest_version) == target_ver {
+            chosen.sgw_download_url = s.download_url;
+            chosen.sgw_asset_name = s.asset_name;
+            chosen.sgw_asset_size = s.asset_size;
+            chosen.sgw_release_url = s.release_url;
+            if chosen.published_at.is_empty() {
+                chosen.published_at = s.published_at;
+            }
+        }
+    }
+    if let Some(g) = gh_opt {
+        if normalize_semver(&g.latest_version) == target_ver {
+            chosen.github_download_url = g.download_url;
+            chosen.github_asset_name = g.asset_name;
+            chosen.github_asset_size = g.asset_size;
+            chosen.github_release_url = g.release_url;
+            if chosen.published_at.is_empty() {
+                chosen.published_at = g.published_at;
+            }
+        }
+    }
+    chosen
+}
+
 pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
     let cur = current_version().to_string();
     let (sgw_opt, gh_opt) = tokio::join!(
@@ -205,7 +236,7 @@ pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
         fetch_mirror(client, GITHUB_LATEST_URL, "github")
     );
 
-    let mut chosen = match (sgw_opt.as_ref(), gh_opt.as_ref()) {
+    let chosen = match (sgw_opt.as_ref(), gh_opt.as_ref()) {
         (Some(s), Some(g)) => {
             let sv = normalize_semver(&s.latest_version).unwrap_or((0, 0, 0));
             let gv = normalize_semver(&g.latest_version).unwrap_or((0, 0, 0));
@@ -244,25 +275,7 @@ pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
         }
     };
 
-    if let Some(s) = sgw_opt {
-        chosen.sgw_download_url = s.download_url;
-        chosen.sgw_asset_name = s.asset_name;
-        chosen.sgw_asset_size = s.asset_size;
-        chosen.sgw_release_url = s.release_url;
-        if chosen.published_at.is_empty() {
-            chosen.published_at = s.published_at;
-        }
-    }
-    if let Some(g) = gh_opt {
-        chosen.github_download_url = g.download_url;
-        chosen.github_asset_name = g.asset_name;
-        chosen.github_asset_size = g.asset_size;
-        chosen.github_release_url = g.release_url;
-        if chosen.published_at.is_empty() {
-            chosen.published_at = g.published_at;
-        }
-    }
-    chosen
+    populate_matching_mirrors(chosen, sgw_opt, gh_opt)
 }
 
 pub fn is_allowed_download_url(raw_url: &str) -> bool {
@@ -506,5 +519,43 @@ mod tests {
             "https://stormgamesworld.ru/programs?repo=STORM_LIMITS"
         );
         assert_eq!(info.sgw_asset_size, 29000000);
+    }
+
+    #[test]
+    fn mismatched_mirror_version_is_excluded_from_switcher() {
+        let gh_raw = serde_json::json!({
+            "tag_name": "9.9.9",
+            "name": "STORM LIMITS 9.9.9",
+            "body": "new",
+            "published_at": "2026-12-25T02:00:00Z",
+            "html_url": "https://github.com/ReiKatari/STORM_LIMITS/releases/tag/9.9.9",
+            "assets": [{
+                "name": "STORM_LIMITS_9.9.9_Setup.exe",
+                "browser_download_url": "https://github.com/ReiKatari/STORM_LIMITS/releases/download/9.9.9/STORM_LIMITS_9.9.9_Setup.exe",
+                "size": 3000000
+            }]
+        });
+        let sgw_raw = serde_json::json!({
+            "release": {
+                "version": "9.9.8",
+                "title": "STORM LIMITS 9.9.8",
+                "notes": "old",
+                "createdAt": "2026-12-24T02:00:00Z",
+                "assets": [{
+                    "name": "STORM_LIMITS_9.9.8_Setup.exe",
+                    "download_url": "https://stormgamesworld.ru/files/STORM_LIMITS_9.9.8_Setup.exe",
+                    "sizeBytes": 2900000
+                }]
+            }
+        });
+        let gh = parse_release_json(&gh_raw, "github").unwrap();
+        let sgw = parse_release_json(&sgw_raw, "stormgamesworld").unwrap();
+        let merged = populate_matching_mirrors(gh.clone(), Some(sgw), Some(gh));
+        assert_eq!(merged.latest_version, "9.9.9");
+        assert!(!merged.github_download_url.is_empty());
+        assert!(
+            merged.sgw_download_url.is_empty(),
+            "stale SGW mirror must not be attached to 9.9.9"
+        );
     }
 }

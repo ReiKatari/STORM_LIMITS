@@ -320,7 +320,11 @@
     "guide_s3_t": "Klare Einstellungs-Tabs",
     "guide_s3_d": "Strukturierte Tabs für Darstellung, System, Sicherung und Über ohne horizontales Scrollen.",
     "guide_s4_t": "Größenverstellbares Einstellungsfenster",
-    "guide_s4_d": "Ziehen Sie an den Rändern oder der unteren rechten Ecke; die Größe wird automatisch gespeichert."
+    "guide_s4_d": "Ziehen Sie an den Rändern oder der unteren rechten Ecke; die Größe wird automatisch gespeichert.",
+    "vault_comment_label": "Kommentar",
+    "vault_comment_placeholder": "Optionale Notiz zu diesem Konto (Tarif, Zweck, Region usw.)",
+    "delete_confirm_title": "Konto löschen?",
+    "delete_confirm_desc": "Dieses Konto und seine lokalen Daten werden aus STORM LIMITS entfernt."
   },
   "en": {
     "subtitle": "Antigravity Gemini Reset Tracker",
@@ -556,7 +560,11 @@
     "guide_s3_t": "Structured Settings Tabs",
     "guide_s3_d": "Switch cleanly between Appearance, System, Backup, and About without horizontal scrolling or window resizing jumps.",
     "guide_s4_t": "Resizable Settings Window",
-    "guide_s4_d": "Drag any edge or the bottom-right corner grip to resize the Settings dialog; your dimensions are saved automatically."
+    "guide_s4_d": "Drag any edge or the bottom-right corner grip to resize the Settings dialog; your dimensions are saved automatically.",
+    "vault_comment_label": "Comment",
+    "vault_comment_placeholder": "Optional note for this account (plan, purpose, region, etc.)",
+    "delete_confirm_title": "Delete Account?",
+    "delete_confirm_desc": "This account and its saved local data will be removed from STORM LIMITS."
   },
   "es": {
     "subtitle": "Monitor de reinicios Gemini en Antigravity",
@@ -792,7 +800,11 @@
     "guide_s3_t": "Pestañas limpias sin desplazamiento",
     "guide_s3_d": "Navega entre Apariencia, Sistema, Respaldo y Acerca de sin barras horizontales ni saltos de tamaño.",
     "guide_s4_t": "Ventana de ajustes redimensionable",
-    "guide_s4_d": "Arrastra los bordes o la esquina inferior derecha; el tamaño elegido se guarda automáticamente."
+    "guide_s4_d": "Arrastra los bordes o la esquina inferior derecha; el tamaño elegido se guarda automáticamente.",
+    "vault_comment_label": "Comentario",
+    "vault_comment_placeholder": "Nota opcional para esta cuenta (plan, uso, región, etc.)",
+    "delete_confirm_title": "¿Eliminar cuenta?",
+    "delete_confirm_desc": "Esta cuenta y sus datos locales guardados se eliminarán de STORM LIMITS."
   },
   "fr": {
     "subtitle": "Suivi des réinitialisations Gemini dans Antigravity",
@@ -1028,7 +1040,11 @@
     "guide_s3_t": "Onglets unifiés sans défilement",
     "guide_s3_d": "Basculez entre Apparence, Système, Sauvegarde et À propos sans barre horizontale ni saut de taille.",
     "guide_s4_t": "Fenêtre redimensionnable",
-    "guide_s4_d": "Tirez n'importe quel bord ou le coin inférieur droit; vos dimensions sont mémorisées automatiquement."
+    "guide_s4_d": "Tirez n'importe quel bord ou le coin inférieur droit; vos dimensions sont mémorisées automatiquement.",
+    "vault_comment_label": "Commentaire",
+    "vault_comment_placeholder": "Note facultative pour ce compte (offre, usage, région, etc.)",
+    "delete_confirm_title": "Supprimer le compte ?",
+    "delete_confirm_desc": "Ce compte et ses données locales enregistrées seront supprimés de STORM LIMITS."
   },
   "it": {
     "subtitle": "Monitor reset Gemini in Antigravity",
@@ -1264,7 +1280,11 @@
     "guide_s3_t": "Schede impostazioni ordinate",
     "guide_s3_d": "Passa tra Aspetto, Sistema, Backup e Info senza scorrimento orizzontale né salti di dimensione.",
     "guide_s4_t": "Finestra ridimensionabile",
-    "guide_s4_d": "Trascina i bordi o l'angolo inferiore destro; le dimensioni vengono salvate automaticamente."
+    "guide_s4_d": "Trascina i bordi o l'angolo inferiore destro; le dimensioni vengono salvate automaticamente.",
+    "vault_comment_label": "Commento",
+    "vault_comment_placeholder": "Nota facoltativa per questo account (piano, scopo, regione, ecc.)",
+    "delete_confirm_title": "Eliminare l'account?",
+    "delete_confirm_desc": "Questo account e i suoi dati locali verranno rimossi da STORM LIMITS."
   },
   "pt-BR": {
     "subtitle": "Rastreador de resets Gemini no Antigravity",
@@ -1500,7 +1520,11 @@
     "guide_s3_t": "Abas unificadas sem rolagem",
     "guide_s3_d": "Navegue por Aparência, Sistema, Backup e Sobre sem barra horizontal nem saltos de janela.",
     "guide_s4_t": "Janela redimensionável",
-    "guide_s4_d": "Arraste as bordas ou o canto inferior direito; as dimensões escolhidas são salvas automaticamente."
+    "guide_s4_d": "Arraste as bordas ou o canto inferior direito; as dimensões escolhidas são salvas automaticamente.",
+    "vault_comment_label": "Comentário",
+    "vault_comment_placeholder": "Nota opcional para esta conta (plano, uso, região, etc.)",
+    "delete_confirm_title": "Excluir conta?",
+    "delete_confirm_desc": "Esta conta e seus dados locais salvos serão removidos do STORM LIMITS."
   },
   "vi": {
     "subtitle": "Theo dõi đặt lại giới hạn Gemini trong Antigravity",
@@ -1736,7 +1760,11 @@
     "guide_s3_t": "Các thẻ cài đặt đồng nhất",
     "guide_s3_d": "Chuyển mượt giữa Giao diện, Hệ thống, Sao lưu và Giới thiệu không cần cuộn ngang.",
     "guide_s4_t": "Thay đổi kích thước cửa sổ cài đặt",
-    "guide_s4_d": "Kéo các cạnh hoặc góc dưới phải để chỉnh kích thước; kích thước mới tự động được lưu."
+    "guide_s4_d": "Kéo các cạnh hoặc góc dưới phải để chỉnh kích thước; kích thước mới tự động được lưu.",
+    "vault_comment_label": "Ghi chú",
+    "vault_comment_placeholder": "Ghi chú tùy chọn cho tài khoản này (gói, mục đích, khu vực...)",
+    "delete_confirm_title": "Xóa tài khoản?",
+    "delete_confirm_desc": "Tài khoản này và dữ liệu cục bộ đã lưu sẽ bị xóa khỏi STORM LIMITS."
   },
   "be": {
     "subtitle": "Трэкер скідаў Gemini у Antigravity",
@@ -1972,7 +2000,11 @@
     "guide_s3_t": "Адзіныя ўкладкі налад",
     "guide_s3_d": "Чыстыя ўкладкі Афармленне, Сістэма, Рэзервовая копія і Аб праграме без гарызантальнай пракруткі.",
     "guide_s4_t": "Змена памеру акна налад",
-    "guide_s4_d": "Пацягніце за край або правы ніжні вугал - выбраны памер захоўваецца аўтаматычна."
+    "guide_s4_d": "Пацягніце за край або правы ніжні вугал - выбраны памер захоўваецца аўтаматычна.",
+    "vault_comment_label": "Каментарый",
+    "vault_comment_placeholder": "Неабавязковая нататка (тарыф, прызначэнне, рэгіён і г.д.)",
+    "delete_confirm_title": "Выдаліць акаўнт?",
+    "delete_confirm_desc": "Акаўнт і яго лакальныя даныя будуць выдалены са STORM LIMITS."
   },
   "ru": {
     "subtitle": "Трекер сбросов Gemini в Antigravity",
@@ -2208,7 +2240,11 @@
     "guide_s3_t": "Единые вкладки настроек",
     "guide_s3_d": "Чистые вкладки «Оформление», «Система», «Резервная копия» и «О программе» без горизонтальной прокрутки и скачков размера.",
     "guide_s4_t": "Изменение размера окна настроек",
-    "guide_s4_d": "Потяните за любой край или правый нижний уголок окна настроек - выбранные габариты автоматически сохраняются."
+    "guide_s4_d": "Потяните за любой край или правый нижний уголок окна настроек - выбранные габариты автоматически сохраняются.",
+    "vault_comment_label": "Комментарий",
+    "vault_comment_placeholder": "Необязательная заметка (тариф, назначение, регион и т.д.)",
+    "delete_confirm_title": "Удалить аккаунт?",
+    "delete_confirm_desc": "Аккаунт и его локальные данные будут удалены из STORM LIMITS."
   },
   "uk": {
     "subtitle": "Трекер скидань Gemini в Antigravity",
@@ -2444,7 +2480,11 @@
     "guide_s3_t": "Єдині вкладки налаштувань",
     "guide_s3_d": "Чисті вкладки Оформлення, Система, Резервна копія та Про програму без горизонтальної прокрутки.",
     "guide_s4_t": "Зміна розміру вікна налаштувань",
-    "guide_s4_d": "Потягніть за будь-який край або правий нижній кут - обрані габарити зберігаються автоматично."
+    "guide_s4_d": "Потягніть за будь-який край або правий нижній кут - обрані габарити зберігаються автоматично.",
+    "vault_comment_label": "Коментар",
+    "vault_comment_placeholder": "Необов'язкова нотатка (тариф, призначення, регіон тощо)",
+    "delete_confirm_title": "Видалити акаунт?",
+    "delete_confirm_desc": "Акаунт і його локальні дані будуть видалені зі STORM LIMITS."
   },
   "ur": {
     "subtitle": "Antigravity میں Gemini کی حدود کا ٹریکر",
@@ -2680,7 +2720,11 @@
     "guide_s3_t": "منظم سیٹنگز ٹیبز",
     "guide_s3_d": "ظاہری شکل، سسٹم، بیک اپ اور تعارف کے درمیان بغیر افقی اسکرول کے جائیں۔",
     "guide_s4_t": "سائز بدلنے والی سیٹنگز ونڈو",
-    "guide_s4_d": "کناروں یا نچلے کونے کو کھینچ کر سائز بدلیں، آپ کا سائز خودکار محفوظ ہو جاتا ہے۔"
+    "guide_s4_d": "کناروں یا نچلے کونے کو کھینچ کر سائز بدلیں، آپ کا سائز خودکار محفوظ ہو جاتا ہے۔",
+    "vault_comment_label": "تبصرہ",
+    "vault_comment_placeholder": "اس اکاؤنٹ کے لیے اختیاری نوٹ (پلان، مقصد، علاقہ وغیرہ)",
+    "delete_confirm_title": "اکاؤنٹ حذف کریں؟",
+    "delete_confirm_desc": "یہ اکاؤنٹ اور اس کا محفوظ مقامی ڈیٹا STORM LIMITS سے حذف کر دیا جائے گا۔"
   },
   "ar": {
     "subtitle": "متتبع إعادة تعيين حدود Gemini في Antigravity",
@@ -2916,7 +2960,11 @@
     "guide_s3_t": "تبويبات إعدادات منظمة",
     "guide_s3_d": "تنقّل بسلاسة بين المظهر والنظام والنسخ الاحتياطي وحول البرنامج دون تمرير أفقي.",
     "guide_s4_t": "نافذة إعدادات قابلة لتغيير الحجم",
-    "guide_s4_d": "اسحب أي حافة أو الزاوية السفلية لتغيير الحجم مع حفظ الأبعاد تلقائياً."
+    "guide_s4_d": "اسحب أي حافة أو الزاوية السفلية لتغيير الحجم مع حفظ الأبعاد تلقائياً.",
+    "vault_comment_label": "تعليق",
+    "vault_comment_placeholder": "ملاحظة اختيارية لهذا الحساب (الخطة، الغرض، المنطقة، إلخ)",
+    "delete_confirm_title": "حذف الحساب؟",
+    "delete_confirm_desc": "ستتم إزالة هذا الحساب وبياناته المحلية المحفوظة من STORM LIMITS."
   },
   "hi": {
     "subtitle": "Antigravity में Gemini सीमा रीसेट ट्रैकर",
@@ -3152,7 +3200,11 @@
     "guide_s3_t": "व्यवस्थित सेटिंग्स टैब",
     "guide_s3_d": "दिखावट, सिस्टम, बैकअप और परिचय के बीच बिना क्षैतिज स्क्रॉल के जाएं।",
     "guide_s4_t": "रीसाइज़ेबल सेटिंग्स विंडो",
-    "guide_s4_d": "किसी भी किनारे या निचले दाएं कोने को खींचें; आपका आकार स्वतः सहेजा जाता है।"
+    "guide_s4_d": "किसी भी किनारे या निचले दाएं कोने को खींचें; आपका आकार स्वतः सहेजा जाता है।",
+    "vault_comment_label": "टिप्पणी",
+    "vault_comment_placeholder": "इस खाते के लिए वैकल्पिक नोट (प्लान, उपयोग, क्षेत्र आदि)",
+    "delete_confirm_title": "खाता हटाएं?",
+    "delete_confirm_desc": "यह खाता और इसका सहेजा गया स्थानीय डेटा STORM LIMITS से हटा दिया जाएगा।"
   },
   "bn": {
     "subtitle": "Antigravity-তে Gemini সীমা রিসেট ট্র্যাকার",
@@ -3388,7 +3440,11 @@
     "guide_s3_t": "সুশৃঙ্খল সেটিংস ট্যাব",
     "guide_s3_d": "চেহারা, সিস্টেম, ব্যাকআপ ও পরিচিতি ট্যাবের মধ্যে আনুভূমিক স্ক্রল ছাড়াই যান।",
     "guide_s4_t": "রিসাইজেবল সেটিংস উইন্ডো",
-    "guide_s4_d": "ধার বা নিচের ডান কোণা টেনে মাপ বদলান; নতুন মাপ স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়।"
+    "guide_s4_d": "ধার বা নিচের ডান কোণা টেনে মাপ বদলান; নতুন মাপ স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়।",
+    "vault_comment_label": "মন্তব্য",
+    "vault_comment_placeholder": "এই অ্যাকাউন্টের জন্য ঐচ্ছিক নোট (প্ল্যান, উদ্দেশ্য, অঞ্চল ইত্যাদি)",
+    "delete_confirm_title": "অ্যাকাউন্ট মুছে ফেলবেন?",
+    "delete_confirm_desc": "এই অ্যাকাউন্ট এবং এর সংরক্ষিত স্থানীয় ডেটা STORM LIMITS থেকে মুছে ফেলা হবে।"
   },
   "ja": {
     "subtitle": "Antigravity Gemini 上限リセットモニター",
@@ -3624,7 +3680,11 @@
     "guide_s3_t": "統一された設定タブ",
     "guide_s3_d": "外観・システム・バックアップ・バージョン情報を横スクロールなしで切り替えられます。",
     "guide_s4_t": "リサイズ可能な設定ウィンドウ",
-    "guide_s4_d": "端や右下グリップをドラッグしてサイズ変更でき、選択した寸法は自動保存されます。"
+    "guide_s4_d": "端や右下グリップをドラッグしてサイズ変更でき、選択した寸法は自動保存されます。",
+    "vault_comment_label": "コメント",
+    "vault_comment_placeholder": "このアカウントの任意メモ (プラン、用途、地域など)",
+    "delete_confirm_title": "アカウントを削除しますか？",
+    "delete_confirm_desc": "このアカウントと保存済みのローカルデータが STORM LIMITS から削除されます。"
   },
   "zh": {
     "subtitle": "Antigravity Gemini 额度重置监控",
@@ -3860,7 +3920,11 @@
     "guide_s3_t": "统一设置标签页",
     "guide_s3_d": "外观、系统、备份与关于页面布局统一，无横向滚动条与窗口跳动。",
     "guide_s4_t": "可调大小的设置窗口",
-    "guide_s4_d": "拖动任意边缘或右下角手柄调整设置窗口大小，尺寸会自动记忆。"
+    "guide_s4_d": "拖动任意边缘或右下角手柄调整设置窗口大小，尺寸会自动记忆。",
+    "vault_comment_label": "备注",
+    "vault_comment_placeholder": "此账号的可选备注 (套餐、用途、地区等)",
+    "delete_confirm_title": "删除账号？",
+    "delete_confirm_desc": "此账号及其本地保存的数据将从 STORM LIMITS 中移除。"
   }
 };
 

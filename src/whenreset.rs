@@ -24,7 +24,7 @@ pub async fn fetch_whenreset(
             .expires_at
             .map(|exp| exp > now)
             .unwrap_or(age_secs < 600);
-        if (!force && still_fresh && age_secs < 600) || (force && age_secs < 60) {
+        if (!force && still_fresh && age_secs < 600) || (force && age_secs < 5) {
             let mut res = c.clone();
             apply_alert_flags(&mut res, last_seen_iso, now);
             return res;
@@ -149,14 +149,15 @@ pub fn apply_alert_flags(
     now: DateTime<Utc>,
 ) {
     if let Some(last) = data.last_reset_at {
-        data.is_recent_alert = (now - last) <= Duration::hours(24);
         let seen_dt = last_seen_iso
             .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
             .map(|d| d.with_timezone(&Utc));
+        let is_acknowledged = seen_dt.map(|seen| last <= seen).unwrap_or(false);
         data.is_new_unseen = match seen_dt {
             Some(seen) => last > seen,
-            None => data.is_recent_alert,
+            None => (now - last) <= Duration::hours(24),
         };
+        data.is_recent_alert = !is_acknowledged && (now - last) <= Duration::hours(24);
     } else {
         data.is_recent_alert = false;
         data.is_new_unseen = false;
@@ -457,5 +458,45 @@ mod tests {
         assert_eq!(data.resets_last_30_days, 2);
         assert_eq!(data.events[0].author, "Varun Mohan");
         assert!(data.median_gap_hours.unwrap() > 100.0);
+    }
+
+    #[test]
+    fn dismissed_recent_reset_stays_hidden_until_newer_reset_arrives() {
+        let now = DateTime::parse_from_rfc3339("2026-12-25T09:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let last = now - Duration::hours(2);
+        let mut data = WhenResetData {
+            fetched_at: now,
+            expires_at: None,
+            source: "whenreset.dev".to_string(),
+            last_reset_at: Some(last),
+            total_resets: 10,
+            resets_last_30_days: 3,
+            median_gap_hours: Some(120.0),
+            estimated_next_at: None,
+            elapsed_days: Some(0.08),
+            is_recent_alert: false,
+            is_new_unseen: false,
+            last_error: None,
+            events: Vec::new(),
+        };
+
+        // Unseen 2-hour-old reset shows alert
+        apply_alert_flags(&mut data, None, now);
+        assert!(data.is_new_unseen);
+        assert!(data.is_recent_alert);
+
+        // Once acknowledged, both flags stay false even within 24h
+        let ack_iso = last.to_rfc3339();
+        apply_alert_flags(&mut data, Some(&ack_iso), now);
+        assert!(!data.is_new_unseen);
+        assert!(!data.is_recent_alert);
+
+        // A strictly newer reset triggers alert again
+        data.last_reset_at = Some(last + Duration::minutes(30));
+        apply_alert_flags(&mut data, Some(&ack_iso), now);
+        assert!(data.is_new_unseen);
+        assert!(data.is_recent_alert);
     }
 }

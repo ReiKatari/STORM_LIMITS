@@ -522,14 +522,23 @@ impl AppController {
         let ctrl = self.clone();
         self.rt.spawn(async move {
             let last_seen = {
-                let st = ctrl.state.lock().unwrap();
+                let mut st = ctrl.state.lock().unwrap();
+                if force {
+                    st.is_refreshing = true;
+                }
                 st.settings.last_seen_global_reset.clone()
             };
+            if force {
+                ctrl.push_state();
+            }
             let wr = whenreset::fetch_whenreset(&ctrl.http, last_seen.as_deref(), force).await;
             {
                 let mut st = ctrl.state.lock().unwrap();
                 st.whenreset = Some(wr);
                 st.last_whenreset_refresh = Some(Instant::now());
+                if force {
+                    st.is_refreshing = false;
+                }
             }
             ctrl.push_state();
         });
@@ -576,6 +585,7 @@ impl AppController {
                             account.password_remind_at = prev.password_remind_at.clone();
                             account.encrypted_totp_secret = prev.encrypted_totp_secret.clone();
                             account.expires_at = prev.expires_at.clone();
+                            account.comment = prev.comment.clone();
                             account.override_5h_reset = prev.override_5h_reset;
                             account.override_5h_remaining = prev.override_5h_remaining;
                             account.override_weekly_reset = prev.override_weekly_reset;
@@ -593,16 +603,16 @@ impl AppController {
                     if let Some(err) = save_err {
                         ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
                     }
-                    let added_msg = match settings.language.as_str() {
+                    let eff_lang = storage::resolve_effective_language(&settings.language);
+                    let added_msg = match eff_lang.as_str() {
                         "ru" => format!("Аккаунт добавлен: {email}"),
                         "de" => format!("Konto hinzugefuegt: {email}"),
                         "fr" => format!("Compte ajoute: {email}"),
                         "es" => format!("Cuenta agregada: {email}"),
                         "it" => format!("Account aggiunto: {email}"),
-                        "pt" => format!("Conta adicionada: {email}"),
+                        "pt-BR" => format!("Conta adicionada: {email}"),
                         "zh" => format!("已添加账号: {email}"),
                         "ja" => format!("アカウントを追加しました: {email}"),
-                        "ko" => format!("계정 추가됨: {email}"),
                         "hi" => format!("खाता जोड़ा गया: {email}"),
                         _ => format!("Account added: {email}"),
                     };
@@ -652,6 +662,9 @@ impl AppController {
                 Some(i) => i,
                 None => {
                     ctrl.send_toast("error", "No update metadata available");
+                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
+                        "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError('No metadata');".to_string(),
+                    ));
                     return;
                 }
             };
@@ -767,11 +780,12 @@ fn main() {
     }
 
     let settings = storage::load_settings();
+    let eff_boot_lang = storage::resolve_effective_language(&settings.language);
     let load_report = storage::load_accounts_with_recovery();
     let mut accounts = load_report.accounts;
     let startup_notice = if let Some(ref src) = load_report.recovered_from {
         let count = accounts.len();
-        let msg = if settings.language == "ru" {
+        let msg = if eff_boot_lang == "ru" {
             format!("Аккаунты автоматически восстановлены из {src} ({count})")
         } else {
             format!("Accounts automatically recovered from {src} ({count})")
@@ -784,7 +798,7 @@ fn main() {
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
             .unwrap_or("accounts.corrupt.json");
-        let msg = if settings.language == "ru" {
+        let msg = if eff_boot_lang == "ru" {
             format!("Поврежденный файл аккаунтов сохранен в {qname} (резервная копия не найдена)")
         } else {
             format!("Corrupted accounts file saved to {qname} (no backup found)")
@@ -804,7 +818,10 @@ fn main() {
             quota::apply_overrides(acc, now);
         }
     }
-    let cached_whenreset = storage::load_whenreset_cache();
+    let mut cached_whenreset = storage::load_whenreset_cache();
+    if let Some(ref mut wr) = cached_whenreset {
+        whenreset::apply_alert_flags(wr, settings.last_seen_global_reset.as_deref(), now);
+    }
     let active_account_id = accounts.first().map(|a| a.id.clone());
     let app_icon_data_uri = format!("data:image/png;base64,{}", B64.encode(ICON_PNG_BYTES));
     let bundled_html = Arc::new(
@@ -1319,6 +1336,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 password_remind_at: None,
                 encrypted_totp_secret: None,
                 expires_at: None,
+                comment: None,
                 last_snapshot: None,
                 last_error: None,
             };
@@ -1378,7 +1396,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         }
                     }
                     let err = storage::save_accounts(&st.accounts).err();
-                    (st.settings.language.clone(), err)
+                    (storage::resolve_effective_language(&st.settings.language), err)
                 };
                 if let Some(err) = save_err {
                     ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
@@ -1389,10 +1407,9 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         "fr" => "Minuteurs enregistres",
                         "es" => "Temporizadores guardados",
                         "it" => "Timer salvati",
-                        "pt" => "Timers salvos",
+                        "pt-BR" => "Timers salvos",
                         "zh" => "账号计时器已保存",
                         "ja" => "タイマーを保存しました",
-                        "ko" => "타이머가 저장되었습니다",
                         "hi" => "खाता टाइमर सहेजे गए",
                         _ => "Account timers saved",
                     };
@@ -1417,6 +1434,13 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             acc.manual_5h_reset = None;
                             acc.manual_weekly_reset = None;
                             quota::refresh_manual_account(acc, Utc::now());
+                        } else if let Some(ref mut snap) = acc.last_snapshot {
+                            if let Some(ref mut w) = snap.five_hour {
+                                w.is_override = false;
+                            }
+                            if let Some(ref mut w) = snap.weekly {
+                                w.is_override = false;
+                            }
                         }
                     }
                     let err = storage::save_accounts(&st.accounts).err();
@@ -1447,13 +1471,18 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let mut st = ctrl.state.lock().unwrap();
             let seen_iso = if let Some(ref mut wr) = st.whenreset {
                 wr.is_new_unseen = false;
-                wr.last_reset_at.map(|last| last.to_rfc3339())
+                wr.is_recent_alert = false;
+                let iso = wr
+                    .last_reset_at
+                    .or_else(|| wr.events.first().map(|e| e.published_at))
+                    .unwrap_or_else(Utc::now)
+                    .to_rfc3339();
+                let _ = storage::save_whenreset_cache(wr);
+                iso
             } else {
-                None
+                Utc::now().to_rfc3339()
             };
-            if let Some(iso) = seen_iso {
-                st.settings.last_seen_global_reset = Some(iso);
-            }
+            st.settings.last_seen_global_reset = Some(seen_iso);
             let _ = storage::save_settings(&st.settings);
             drop(st);
             ctrl.push_state();
@@ -1567,17 +1596,27 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 }
             }
 
-            let data = json!({
-                "id": id,
-                "field": field,
-                "mode": mode,
-                "login": login,
-                "recovery_email": recovery_email,
-                "password": pw,
-                "password_remind_at": pw_remind,
-                "totp_secret": totp_sec,
-                "expires_at": exp
-            });
+            let is_copy_mode = mode == "copy_password" || mode == "copy_totp_secret";
+            let data = if is_copy_mode {
+                json!({
+                    "id": id,
+                    "field": field,
+                    "mode": mode,
+                    "copied": if mode == "copy_password" { pw.is_some() } else { totp_sec.is_some() }
+                })
+            } else {
+                json!({
+                    "id": id,
+                    "field": field,
+                    "mode": mode,
+                    "login": login,
+                    "recovery_email": recovery_email,
+                    "password": pw,
+                    "password_remind_at": pw_remind,
+                    "totp_secret": totp_sec,
+                    "expires_at": exp
+                })
+            };
             let script = format!("window.__stormVaultRevealed && window.__stormVaultRevealed({data});");
             let _ = ctrl.proxy.send_event(UserEvent::EvalJs(script));
         }
@@ -1629,6 +1668,12 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     .and_then(|x| x.as_str())
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
+                let comment = msg
+                    .payload
+                    .get("comment")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim().chars().take(500).collect::<String>())
+                    .filter(|s| !s.is_empty());
 
                 if let Some(ref exp) = expires_raw {
                     if NaiveDate::parse_from_str(exp, "%Y-%m-%d").is_err() {
@@ -1647,7 +1692,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     match totp::extract_totp_secret(totp_raw) {
                         Ok(norm) => Some(norm),
                         Err(err) => {
-                            let lang = ctrl.state.lock().unwrap().settings.language.clone();
+                            let lang = storage::resolve_effective_language(&ctrl.state.lock().unwrap().settings.language);
                             let msg_err = if lang == "ru" {
                                 format!("Некорректный ключ аутентификатора: {err}")
                             } else {
@@ -1702,9 +1747,10 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         }
                         acc.password_remind_at = pw_remind_raw;
                         acc.expires_at = expires_raw;
+                        acc.comment = comment;
                     }
                     let err = storage::save_accounts(&st.accounts).err();
-                    (st.settings.language.clone(), err)
+                    (storage::resolve_effective_language(&st.settings.language), err)
                 };
 
                 if let Some(err) = save_err {
@@ -1716,14 +1762,16 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         "fr" => "Donnees du compte enregistrees (DPAPI)",
                         "es" => "Datos de la cuenta guardados (DPAPI)",
                         "it" => "Dati account salvati (DPAPI)",
-                        "pt" => "Dados da conta salvos (DPAPI)",
+                        "pt-BR" => "Dados da conta salvos (DPAPI)",
                         "zh" => "账号凭据已加密保存 (DPAPI)",
                         "ja" => "アカウント情報を保存しました (DPAPI)",
-                        "ko" => "계정 정보가 저장되었습니다 (DPAPI)",
                         "hi" => "खाता डेटा सहेजा गया (DPAPI)",
                         _ => "Account credentials saved (DPAPI)",
                     };
                     ctrl.send_toast("success", ok_msg);
+                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
+                        "window.__stormVaultSaved && window.__stormVaultSaved({ok:true});".to_string(),
+                    ));
                 }
                 ctrl.push_state();
             }
