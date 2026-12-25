@@ -33,7 +33,7 @@ impl Default for AppSettings {
             accent: "#8B5CF6".to_string(),
             font: "Century Gothic".to_string(),
             scale: "auto".to_string(),
-            language: "ru".to_string(),
+            language: "auto".to_string(),
             refresh_interval_secs: 180,
             compact_mode: false,
             always_on_top: false,
@@ -660,5 +660,13 @@ mod tests {
         let legacy: AppSettings = serde_json::from_str(r#"{"font":"Inter"}"#).expect("legacy settings");
         assert_eq!(legacy.font, "Inter");
         assert!(!legacy.font_default_v2_migrated);
+    }
+
+    #[test]
+    fn settings_default_language_is_auto_os() {
+        let def = AppSettings::default();
+        assert_eq!(def.language, "auto");
+        let parsed: AppSettings = serde_json::from_str(r#"{"theme":"midnight"}"#).expect("parse minimal settings");
+        assert_eq!(parsed.language, "auto");
     }
 }

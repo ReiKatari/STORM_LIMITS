@@ -869,7 +869,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.14";
+        private const string AppVersion = "1.0.15";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1514,18 +1514,25 @@ namespace StormLimits.Installer
             base.Dispose(disposing);
         }
 
-        internal static string DetectOsLanguageCode()
+        internal static string MapCultureToLanguageCode(CultureInfo? ui)
         {
-            var ui = CultureInfo.CurrentUICulture;
-            string name = ui.Name ?? "";
+            if (ui == null || string.IsNullOrWhiteSpace(ui.Name))
+            {
+                ui = CultureInfo.InstalledUICulture;
+            }
+            string name = ui?.Name ?? "";
             if (name.StartsWith("pt", StringComparison.OrdinalIgnoreCase)) return "pt-BR";
-            string two = ui.TwoLetterISOLanguageName.ToLowerInvariant();
+            if (name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return "zh";
+            string two = (ui?.TwoLetterISOLanguageName ?? "").ToLowerInvariant();
             foreach (var lp in Languages)
             {
                 if (lp.Code.Equals(two, StringComparison.OrdinalIgnoreCase)) return lp.Code;
             }
             return "en";
         }
+
+        internal static string DetectOsLanguageCode()
+            => MapCultureToLanguageCode(CultureInfo.CurrentUICulture);
 
         internal static LangPack FindPack(string code)
         {

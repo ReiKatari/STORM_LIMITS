@@ -83,15 +83,20 @@
   let activeMainTab = "home";
   let isWindowMaximized = false;
 
+  function detectOsLangFromState() {
+    const osLang = (appState && appState.os_language) || (navigator.language || "en");
+    const norm = String(osLang).toLowerCase();
+    if (norm.startsWith("pt")) return "pt-BR";
+    if (norm.startsWith("zh")) return "zh";
+    const two = norm.slice(0, 2);
+    if (I18N[two]) return two;
+    return "en";
+  }
+
   function effectiveLang() {
     const raw = (appState && appState.settings && appState.settings.language) || "auto";
     if (raw === "auto") {
-      const osLang = (appState && appState.os_language) || (navigator.language || "en");
-      const norm = String(osLang).toLowerCase();
-      if (norm.startsWith("pt")) return "pt-BR";
-      const two = norm.slice(0, 2);
-      if (I18N[two]) return two;
-      return "en";
+      return detectOsLangFromState();
     }
     return I18N[raw] ? raw : "en";
   }
@@ -340,7 +345,10 @@
   function populateLanguageSelect() {
     const sel = document.getElementById("setLang");
     if (!sel) return;
-    const autoLabel = tr("lang_auto_os");
+    const autoBase = tr("lang_auto_os");
+    const osCode = detectOsLangFromState();
+    const osPack = STORM_LANGS.find((lp) => lp.code === osCode);
+    const autoLabel = osPack ? `${autoBase} - ${osPack.endonym}` : autoBase;
     const opts = [`<option value="auto">${escapeHtml(autoLabel)}</option>`].concat(
       STORM_LANGS.map((lp) => `<option value="${escapeHtml(lp.code)}">${escapeHtml(lp.endonym)}</option>`)
     );
@@ -1258,7 +1266,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.14"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.15"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1310,7 +1318,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.14";
+    const ver = appState.version || "1.0.15";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1530,7 +1538,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.14"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.15"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1734,7 +1742,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.14").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.15").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");

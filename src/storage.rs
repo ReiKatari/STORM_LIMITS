@@ -12,7 +12,7 @@ use chrono::{DateTime, Local, Utc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Foundation::{GetLastError, LocalFree};
-use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::Globalization::{GetSystemDefaultUILanguage, GetUserDefaultUILanguage};
 use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
@@ -119,8 +119,7 @@ pub fn resolve_effective_language(raw: &str) -> String {
     }
 }
 
-pub fn detect_os_language() -> String {
-    let lang_id = unsafe { GetUserDefaultUILanguage() };
+pub fn map_win32_lang_id(lang_id: u16) -> &'static str {
     let primary = lang_id & 0x03FF;
     match primary {
         0x07 => "de",
@@ -140,7 +139,16 @@ pub fn detect_os_language() -> String {
         0x04 => "zh",
         _ => "en",
     }
-    .to_string()
+}
+
+pub fn detect_os_language() -> String {
+    let user_lang = unsafe { GetUserDefaultUILanguage() };
+    let lang_id = if user_lang != 0 {
+        user_lang
+    } else {
+        unsafe { GetSystemDefaultUILanguage() }
+    };
+    map_win32_lang_id(lang_id).to_string()
 }
 
 pub fn load_settings() -> AppSettings {
@@ -220,8 +228,7 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
         }
     }
 
-    let mut def = AppSettings::default();
-    def.language = detect_os_language();
+    let def = AppSettings::default();
     if !existed_corrupt {
         let _ = write_json_atomic(&path, &def);
         let _ = write_json_atomic(&bak, &def);
@@ -1110,5 +1117,42 @@ mod tests {
         let custom_loaded = load_settings_in_dir(&dir_custom.path);
         assert_eq!(custom_loaded.font, "JetBrains Mono");
         assert!(custom_loaded.font_default_v2_migrated);
+    }
+
+    #[test]
+    fn win32_lang_id_maps_all_16_canonical_languages_and_en_fallback() {
+        let cases = [
+            (0x0407u16, "de"),
+            (0x0409u16, "en"),
+            (0x0C0Au16, "es"),
+            (0x040Cu16, "fr"),
+            (0x0410u16, "it"),
+            (0x0416u16, "pt-BR"),
+            (0x0816u16, "pt-BR"),
+            (0x042Au16, "vi"),
+            (0x0423u16, "be"),
+            (0x0419u16, "ru"),
+            (0x0422u16, "uk"),
+            (0x0420u16, "ur"),
+            (0x0401u16, "ar"),
+            (0x0439u16, "hi"),
+            (0x0445u16, "bn"),
+            (0x0411u16, "ja"),
+            (0x0804u16, "zh"),
+            (0x0404u16, "zh"),
+            (0x0412u16, "en"), // Korean -> fallback en
+            (0x0000u16, "en"), // Unknown/zero -> fallback en
+        ];
+        for (lang_id, expected) in cases {
+            assert_eq!(map_win32_lang_id(lang_id), expected, "lang_id=0x{lang_id:04X}");
+        }
+    }
+
+    #[test]
+    fn fresh_load_settings_defaults_to_auto_os_language() {
+        let dir = TempTestDir::new("fresh_auto_lang");
+        let loaded = load_settings_in_dir(&dir.path);
+        assert_eq!(loaded.language, "auto");
+        assert_eq!(resolve_effective_language(&loaded.language), detect_os_language());
     }
 }
