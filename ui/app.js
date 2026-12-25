@@ -183,6 +183,22 @@
     return `${dateStr}, ${timeStr}`;
   }
 
+  function formatLocalizedDate(ymd) {
+    if (!ymd) return "";
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd).trim());
+    if (!m) return String(ymd);
+    const lang = effectiveLang();
+    if (lang === "ru" || lang === "be" || lang === "uk" || lang === "de") {
+      return `${m[3]}.${m[2]}.${m[1]}`;
+    }
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    try {
+      return new Intl.DateTimeFormat(lang, { year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    } catch (_) {
+      return `${m[3]}.${m[2]}.${m[1]}`;
+    }
+  }
+
   function formatElapsedDays(days) {
     if (days == null || Number.isNaN(days)) return "--";
     if (days < 1) {
@@ -482,7 +498,7 @@
           ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span>`
           : "";
         const pwRemindBadge = acc.days_until_password_remind != null && acc.days_until_password_remind <= 7
-          ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}" title="${escapeHtml(tr("vault_pw_remind_label"))}: ${escapeHtml(acc.password_remind_at || "")}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span>`
+          ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}" title="${escapeHtml(tr("vault_pw_remind_label"))}: ${escapeHtml(formatLocalizedDate(acc.password_remind_at) || "")}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span>`
           : "";
         const badgesHtml = expBadge || pwRemindBadge
           ? `<div class="acc-tile-badges">${expBadge}${pwRemindBadge}</div>`
@@ -608,7 +624,7 @@
           <button class="vault-edit-btn" data-vault-acc="${escapeHtml(acc.id)}" type="button">+</button>
         </div>`;
 
-    const expDate = acc.expires_at || tr("vault_not_set");
+    const expDate = acc.expires_at ? formatLocalizedDate(acc.expires_at) : tr("vault_not_set");
     const expBadge = acc.days_until_expiry != null
       ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span>`
       : "";
@@ -617,7 +633,7 @@
       ? `
         <div class="vault-row">
           <span class="vault-lbl">${escapeHtml(tr("vault_pw_remind_short"))}</span>
-          <span class="vault-val tabular">${escapeHtml(acc.password_remind_at)}</span>
+          <span class="vault-val tabular">${escapeHtml(formatLocalizedDate(acc.password_remind_at))}</span>
           <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span>
         </div>`
       : "";
@@ -1173,8 +1189,8 @@
               <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${pw}%;background:${quotaColor(pw / 100, false)};"></div></div>
             </div>
             ${acc.recovery_email ? `<div class="card-sub">${escapeHtml(tr("vault_recovery_email_label"))}: <strong>${escapeHtml(acc.recovery_email)}</strong></div>` : ""}
-            ${acc.password_remind_at ? `<div class="card-sub">${escapeHtml(tr("vault_pw_remind_short"))}: <strong>${escapeHtml(acc.password_remind_at)}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span></div>` : ""}
-            ${acc.expires_at ? `<div class="card-sub">${escapeHtml(tr("vault_expiry_label"))}: <strong>${escapeHtml(acc.expires_at)}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span></div>` : ""}
+            ${acc.password_remind_at ? `<div class="card-sub">${escapeHtml(tr("vault_pw_remind_short"))}: <strong>${escapeHtml(formatLocalizedDate(acc.password_remind_at))}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span></div>` : ""}
+            ${acc.expires_at ? `<div class="card-sub">${escapeHtml(tr("vault_expiry_label"))}: <strong>${escapeHtml(formatLocalizedDate(acc.expires_at))}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span></div>` : ""}
             ${acc.comment ? `<div class="acc-comment-note">${escapeHtml(acc.comment)}</div>` : ""}
             ${acc.last_error ? `<div class="card-sub" style="color:#fb7185;">${escapeHtml(acc.last_error)}</div>` : ""}
             <div class="acc-full-actions">
@@ -1241,7 +1257,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.9"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.10"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1293,7 +1309,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.9";
+    const ver = appState.version || "1.0.10";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1513,7 +1529,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.9"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.10"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1717,7 +1733,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.9").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.10").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");

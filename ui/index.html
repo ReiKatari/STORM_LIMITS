@@ -17,7 +17,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
-        <span class="title-text" id="titleText">STORM LIMITS 1.0.9</span>
+        <span class="title-text" id="titleText">STORM LIMITS 1.0.10</span>
         <span class="live-pill" id="livePill" title="Live">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -35,25 +35,25 @@
 
       <div class="titlebar-actions">
         <button class="tb-icon-btn" id="btnCompact" type="button" title="Compact mode">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 14 10 14 10 20"/>
             <polyline points="20 10 14 10 14 4"/>
-            <line x1="14" y1="10" x2="21" y2="3"/>
-            <line x1="3" y1="21" x2="10" y2="14"/>
+            <line x1="14" y1="10" x2="21" y2="3" stroke="var(--ico-cyan)"/>
+            <line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/>
           </svg>
         </button>
         <button class="tb-icon-btn" id="btnRefreshAll" type="button" title="Refresh all">
-          <svg id="refreshSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg id="refreshSvg" class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
             <path d="M3 3v5h5"/>
-            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
-            <path d="M16 16h5v5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" stroke="var(--ico-cyan)"/>
+            <path d="M16 16h5v5" stroke="var(--ico-cyan)"/>
           </svg>
         </button>
         <button class="tb-icon-btn" id="btnSettings" type="button" title="Settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.20"/>
+            <circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.35" stroke="var(--ico-cyan)"/>
           </svg>
         </button>
 
@@ -93,33 +93,34 @@
 
         <nav class="nav-group" aria-label="Main navigation">
           <button class="nav-pill active" data-tab="home" id="navHome" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="var(--ico-sky)" fill-opacity="0.22"/>
+              <path d="M9 21v-6h6v6" stroke="var(--ico-amber)"/>
             </svg>
             <span data-i18n="nav_home">Главная</span>
           </button>
           <button class="nav-pill" data-tab="accounts" id="navAccounts" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
-              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" fill="var(--ico-violet)" fill-opacity="0.22"/>
+              <circle cx="9" cy="7" r="4" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="var(--ico-indigo)"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" stroke="var(--ico-cyan)"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" stroke="var(--ico-cyan)"/>
             </svg>
             <span data-i18n="nav_accounts">Аккаунты</span>
             <span class="nav-badge" id="accountsCountBadge">0</span>
           </button>
           <button class="nav-pill" data-tab="whenreset" id="navWhenReset" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/>
-              <path d="M12 7v5l3 3"/>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.20"/>
+              <path d="M12 7v5l3 3" stroke="var(--ico-amber)"/>
             </svg>
             <span data-i18n="nav_whenreset">Сбросы WhenReset</span>
             <span class="nav-alert-dot hidden" id="whenResetNavDot"></span>
           </button>
           <button class="nav-pill" data-tab="guide" id="navGuide" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
-              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-amber)" fill-opacity="0.22"/>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/>
             </svg>
             <span data-i18n="nav_guide">Инструкция</span>
           </button>
@@ -258,7 +259,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.9</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.10</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
@@ -375,26 +376,26 @@
 
       <div class="modal-head">
         <h3 class="modal-title modal-title-ico">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.24"/><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.40" stroke="var(--ico-cyan)"/></svg>
           <span data-i18n="settings_title">Настройки STORM LIMITS</span>
         </h3>
       </div>
 
       <div class="modal-tabs" id="settingsTabs">
         <button class="modal-tab active" data-settings-tab="appearance" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
           <span data-i18n="tab_appearance">Оформление</span>
         </button>
         <button class="modal-tab" data-settings-tab="system" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/><line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/><line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/><line x1="14" y1="2" x2="14" y2="6"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="16" y1="18" x2="16" y2="22"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4" stroke="var(--ico-sky)"/><line x1="10" y1="4" x2="3" y2="4" stroke="var(--ico-sky)"/><line x1="14" y1="2" x2="14" y2="6" stroke="var(--ico-sky)"/><line x1="21" y1="12" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="12" x2="3" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="10" x2="8" y2="14" stroke="var(--ico-amber)"/><line x1="21" y1="20" x2="16" y2="20" stroke="var(--ico-emerald)"/><line x1="12" y1="20" x2="3" y2="20" stroke="var(--ico-emerald)"/><line x1="16" y1="18" x2="16" y2="22" stroke="var(--ico-emerald)"/></svg>
           <span data-i18n="tab_system">Система</span>
         </button>
         <button class="modal-tab" data-settings-tab="backup" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" fill="var(--ico-teal)" fill-opacity="0.20"/><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.30"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/></svg>
           <span data-i18n="tab_backup">Резервная копия</span>
         </button>
         <button class="modal-tab" data-settings-tab="about" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-indigo)" stroke-width="2.4"/><circle cx="12" cy="8" r="1.2" fill="var(--ico-cyan)" stroke="none"/></svg>
           <span data-i18n="tab_about">О программе</span>
         </button>
       </div>
@@ -406,14 +407,14 @@
             <div class="settings-grid">
               <div class="form-row">
                 <label class="form-label">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6" stroke="var(--ico-sky)"/><path d="m4 14 6-6 2-3" stroke="var(--ico-sky)"/><path d="M2 5h12" stroke="var(--ico-cyan)"/><path d="M7 2h1" stroke="var(--ico-cyan)"/><path d="m22 22-5-10-5 10" stroke="var(--ico-violet)"/><path d="M14 18h6" stroke="var(--ico-pink)"/></svg>
                   <span data-i18n="setting_language">Язык интерфейса</span>
                 </label>
                 <select class="storm-select" id="setLang"></select>
               </div>
               <div class="form-row">
                 <label class="form-label">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)" stroke-width="2.4"/><line x1="11" y1="8" x2="11" y2="14" stroke="var(--ico-emerald)"/><line x1="8" y1="11" x2="14" y2="11" stroke="var(--ico-emerald)"/></svg>
                   <span data-i18n="setting_scale">Масштаб интерфейса</span>
                 </label>
                 <select class="storm-select" id="setScale">
@@ -434,7 +435,7 @@
           <div class="settings-section-card" id="appearancePreviewWrap">
             <div class="settings-section-head">
               <span class="settings-section-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="preview_title">Предпросмотр интерфейса</span>
               </span>
               <span class="preview-state-badge" id="previewStateBadge">MIDNIGHT - #8B5CF6 - Inter Variable</span>
@@ -477,7 +478,7 @@
           <div class="settings-section-card">
             <div class="form-row">
               <label class="form-label">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M19 3v4" stroke="var(--ico-violet)"/><path d="M21 5h-4" stroke="var(--ico-sky)"/></svg>
                 <span data-i18n="setting_theme">Тема оформления</span>
               </label>
               <div class="theme-chips" id="themeChips"></div>
@@ -487,7 +488,7 @@
           <div class="settings-section-card">
             <div class="form-row">
               <label class="form-label">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-pink)" fill-opacity="0.30" stroke="var(--ico-pink)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-cyan)" stroke-width="1.8"/></svg>
                 <span data-i18n="setting_accent">Акцентный цвет</span>
               </label>
               <div class="accent-dots" id="accentDots"></div>
@@ -495,7 +496,7 @@
 
             <div class="form-row">
               <label class="form-label">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7" stroke="var(--ico-orange)"/><line x1="9" y1="20" x2="15" y2="20" stroke="var(--ico-rose)"/><line x1="12" y1="4" x2="12" y2="20" stroke="var(--ico-amber)"/></svg>
                 <span data-i18n="setting_font">Шрифт</span>
               </label>
               <div class="font-pills" id="fontPills"></div>
@@ -508,7 +509,7 @@
           <div class="settings-section-card">
             <div class="settings-section-head">
               <span class="settings-section-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/><line x1="9" y1="1" x2="9" y2="4" stroke="var(--ico-cyan)"/><line x1="15" y1="1" x2="15" y2="4" stroke="var(--ico-cyan)"/><line x1="9" y1="20" x2="9" y2="23" stroke="var(--ico-cyan)"/><line x1="15" y1="20" x2="15" y2="23" stroke="var(--ico-cyan)"/><line x1="20" y1="9" x2="23" y2="9" stroke="var(--ico-cyan)"/><line x1="20" y1="14" x2="23" y2="14" stroke="var(--ico-cyan)"/><line x1="1" y1="9" x2="4" y2="9" stroke="var(--ico-cyan)"/><line x1="1" y1="14" x2="4" y2="14" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_common_title">Основные параметры системы</span>
               </span>
             </div>
@@ -530,7 +531,7 @@
                 <span data-i18n="check_updates">Проверить обновления</span>
               </button>
               <button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>
                 <span data-i18n="open_data_folder">Открыть папку данных</span>
               </button>
             </div>
@@ -541,14 +542,14 @@
           <div class="settings-section-card">
             <div class="settings-section-head">
               <span class="settings-section-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="sys_app_title">Параметры STORM LIMITS</span>
               </span>
             </div>
 
             <div class="form-row">
               <label class="form-label">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="14" x2="15" y2="11"/><circle cx="12" cy="14" r="8"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="8" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/><line x1="10" y1="2" x2="14" y2="2" stroke="var(--ico-orange)"/><line x1="12" y1="14" x2="15" y2="11" stroke="var(--ico-rose)"/></svg>
                 <span data-i18n="setting_refresh">Интервал автообновления</span>
               </label>
               <select class="storm-select" id="setRefresh">
@@ -568,7 +569,7 @@
 
             <details class="advanced-box">
               <summary class="settings-summary-ico">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" fill="var(--ico-rose)" fill-opacity="0.22" stroke="var(--ico-rose)"/><path d="M7 11V7a5 5 0 0 1 10 0v4" stroke="var(--ico-amber)"/></svg>
                 <span data-i18n="setting_advanced_oauth">Расширенные настройки OAuth (необязательно)</span>
               </summary>
               <div class="form-row-2" style="margin-top: 12px;">
@@ -590,7 +591,7 @@
           <div class="settings-section-card">
             <div class="settings-section-head">
               <span class="settings-section-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-cyan)" stroke-width="2.2"/></svg>
                 <span data-i18n="backup_common_title">Резервное копирование</span>
               </span>
             </div>
@@ -609,7 +610,7 @@
           <div class="settings-section-card">
             <div class="settings-section-head">
               <span class="settings-section-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-sky)" fill-opacity="0.28" stroke="var(--ico-sky)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-violet)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-pink)"/></svg>
                 <span data-i18n="backup_app_title">Состав данных STORM LIMITS</span>
               </span>
             </div>
@@ -623,7 +624,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-              <div class="about-version-line" id="aboutVersion">1.0.9</div>
+              <div class="about-version-line" id="aboutVersion">1.0.10</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
@@ -631,11 +632,11 @@
                   <span data-i18n="check_updates">Проверить обновления</span>
                 </button>
                 <button class="btn-3d btn-ghost btn-sm" data-open-url="https://stormgamesworld.ru" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>
                   <span>STORM GAMES WORLD</span>
                 </button>
                 <button class="btn-3d btn-ghost btn-sm" data-open-url="https://github.com/ReiKatari/STORM_LIMITS" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>
                   <span>GitHub</span>
                 </button>
               </div>
@@ -644,7 +645,7 @@
 
           <div class="about-card about-sys-wrap">
             <div class="about-card-head">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="2" y="14" width="20" height="8" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><circle cx="6" cy="6" r="1.1" fill="var(--ico-emerald)" stroke="none"/><circle cx="6" cy="18" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>
               <span data-i18n="about_sys_title">Параметры системы</span>
             </div>
             <div class="about-sys-card" id="aboutSysCard"></div>
@@ -652,7 +653,7 @@
 
           <div class="about-card about-ack-card">
             <strong class="about-ack-title">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/></svg>
               <span data-i18n="ack_title">Благодарности и экосистема</span>
             </strong>
             <div class="about-ack-line" data-i18n="ack_whenreset">Antigravity и WhenReset (whenreset.dev) - данные квот и радар сбросов</div>
@@ -746,7 +747,7 @@
             </div>
             <div class="form-row">
               <label class="form-label">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 13L2 9z" fill="var(--ico-cyan)" fill-opacity="0.26" stroke="var(--ico-cyan)"/><path d="M11 3 8 9l4 13 4-13-3-6" stroke="var(--ico-indigo)"/><path d="M2 9h20" stroke="var(--ico-violet)"/></svg>
                 <span data-i18n="vault_tier_label">Тариф</span>
               </label>
               <select class="storm-select" id="vTier">
@@ -858,7 +859,7 @@
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
             <span class="storm-upd-kicker" data-i18n="update_current_label">ТЕКУЩАЯ</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.9</strong>
+            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.10</strong>
           </div>
           <div class="storm-upd-arrow">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -868,7 +869,7 @@
           </div>
           <div class="storm-upd-ver-col right">
             <span class="storm-upd-kicker" data-i18n="update_new_label">НОВАЯ</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.10</strong>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.11</strong>
           </div>
         </div>
 
