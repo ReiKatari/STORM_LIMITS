@@ -51,10 +51,173 @@ use crate::models::{
 
 const APP_TITLE: &str = "STORM LIMITS";
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
+const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
+const GUIDE_VAULT_PNG: &[u8] = include_bytes!("../assets/guide/vault.png");
+const GUIDE_WHENRESET_PNG: &[u8] = include_bytes!("../assets/guide/whenreset.png");
+const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
+const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
+
+#[repr(C)]
+struct ProcessMemoryCounters {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+}
+
+#[repr(C)]
+struct ThreadEntry32 {
+    dw_size: u32,
+    cnt_usage: u32,
+    th32_thread_id: u32,
+    th32_owner_process_id: u32,
+    tp_base_pri: i32,
+    tp_delta_pri: i32,
+    dw_flags: u32,
+}
+
+#[repr(C)]
+struct OpenFileNameW {
+    l_struct_size: u32,
+    hwnd_owner: HWND,
+    h_instance: *mut std::ffi::c_void,
+    lpstr_filter: *const u16,
+    lpstr_custom_filter: *mut u16,
+    n_max_cust_filter: u32,
+    n_filter_index: u32,
+    lpstr_file: *mut u16,
+    n_max_file: u32,
+    lpstr_file_title: *mut u16,
+    n_max_file_title: u32,
+    lpstr_initial_dir: *const u16,
+    lpstr_title: *const u16,
+    flags: u32,
+    n_file_offset: u16,
+    n_file_extension: u16,
+    lpstr_def_ext: *const u16,
+    l_cust_data: isize,
+    lpfn_hook: *const std::ffi::c_void,
+    lp_template_name: *const u16,
+    pv_reserved: *mut std::ffi::c_void,
+    dw_reserved: u32,
+    flags_ex: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentProcess() -> *mut std::ffi::c_void;
+    fn GetCurrentProcessId() -> u32;
+    fn K32GetProcessMemoryInfo(
+        process: *mut std::ffi::c_void,
+        ppsmem_counters: *mut ProcessMemoryCounters,
+        cb: u32,
+    ) -> i32;
+    fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut std::ffi::c_void;
+    fn Thread32First(h_snapshot: *mut std::ffi::c_void, lpte: *mut ThreadEntry32) -> i32;
+    fn Thread32Next(h_snapshot: *mut std::ffi::c_void, lpte: *mut ThreadEntry32) -> i32;
+    fn CloseHandle(h_object: *mut std::ffi::c_void) -> i32;
+}
+
+#[link(name = "comdlg32")]
+extern "system" {
+    fn GetSaveFileNameW(lpofn: *mut OpenFileNameW) -> i32;
+    fn GetOpenFileNameW(lpofn: *mut OpenFileNameW) -> i32;
+}
+
+fn process_telemetry() -> (u64, u32) {
+    let ram_mb = unsafe {
+        let mut pmc: ProcessMemoryCounters = std::mem::zeroed();
+        pmc.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+        if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut pmc, pmc.cb) != 0 {
+            ((pmc.working_set_size as u64) + 524_288) / 1_048_576
+        } else {
+            0
+        }
+    };
+    let thread_count = unsafe {
+        const TH32CS_SNAPTHREAD: u32 = 0x0000_0004;
+        let pid = GetCurrentProcessId();
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snap.is_null() || snap as isize == -1 {
+            0
+        } else {
+            let mut count = 0u32;
+            let mut te: ThreadEntry32 = std::mem::zeroed();
+            te.dw_size = std::mem::size_of::<ThreadEntry32>() as u32;
+            if Thread32First(snap, &mut te) != 0 {
+                loop {
+                    if te.th32_owner_process_id == pid {
+                        count += 1;
+                    }
+                    if Thread32Next(snap, &mut te) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            count
+        }
+    };
+    (ram_mb, thread_count)
+}
+
+fn pick_backup_file(save: bool, default_name: &str) -> Option<std::path::PathBuf> {
+    let mut filter: Vec<u16> = "JSON Backup (*.json)\0*.json\0All Files (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let def_ext: Vec<u16> = "json\0".encode_utf16().collect();
+    let mut file_buf = vec![0u16; 1024];
+    if save {
+        for (i, ch) in default_name.encode_utf16().take(file_buf.len() - 1).enumerate() {
+            file_buf[i] = ch;
+        }
+    }
+    const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
+    const OFN_OVERWRITEPROMPT: u32 = 0x0000_0002;
+    const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
+    const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
+
+    let mut ofn: OpenFileNameW = unsafe { std::mem::zeroed() };
+    ofn.l_struct_size = std::mem::size_of::<OpenFileNameW>() as u32;
+    ofn.lpstr_filter = filter.as_mut_ptr();
+    ofn.n_filter_index = 1;
+    ofn.lpstr_file = file_buf.as_mut_ptr();
+    ofn.n_max_file = file_buf.len() as u32;
+    ofn.lpstr_def_ext = def_ext.as_ptr();
+    ofn.flags = if save {
+        OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST
+    } else {
+        OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST
+    };
+
+    let ok = unsafe {
+        if save {
+            GetSaveFileNameW(&mut ofn)
+        } else {
+            GetOpenFileNameW(&mut ofn)
+        }
+    };
+    if ok == 0 {
+        return None;
+    }
+    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let s = String::from_utf16_lossy(&file_buf[..len]);
+    if s.trim().is_empty() {
+        None
+    } else {
+        Some(std::path::PathBuf::from(s))
+    }
+}
 
 struct BackendState {
     settings: AppSettings,
@@ -200,8 +363,14 @@ impl AppController {
             })
             .collect();
 
+        let (ram_mb, thread_count) = process_telemetry();
         AppStatePayload {
             version: env!("CARGO_PKG_VERSION").to_string(),
+            os_language: storage::detect_os_language(),
+            is_portable: storage::is_portable_mode(),
+            data_dir: storage::app_data_dir().to_string_lossy().to_string(),
+            ram_mb,
+            thread_count,
             settings: st.settings.clone(),
             accounts,
             active_account_id: active_id,
@@ -646,7 +815,9 @@ fn main() {
             )
             .replace(
                 "<!--STORM_JS-->",
-                &format!("<script>\n{UI_I18N_JS}\n</script>\n<script>\n{UI_APP_JS}\n</script>"),
+                &format!(
+                    "<script>\n{UI_I18N_JS}\n</script>\n<script>\n{UI_GUIDE_JS}\n</script>\n<script>\n{UI_APP_JS}\n</script>"
+                ),
             )
             .replace("src=\"/icon.png\"", &format!("src=\"{app_icon_data_uri}\"")),
     );
@@ -667,11 +838,12 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
+    let init_eff_lang = storage::resolve_effective_language(&settings.language);
     let tray_handle = tray::spawn_tray(
         proxy.clone(),
         &settings.theme,
         &settings.accent,
-        &settings.language,
+        &init_eff_lang,
     );
 
     let state = Arc::new(Mutex::new(BackendState {
@@ -721,7 +893,8 @@ fn main() {
     let taskbar_ctrl = taskbar::TaskbarController::new();
     {
         let st = state.lock().unwrap();
-        let tray_tip = format_tray_tooltip(&st.accounts, &st.settings.language);
+        let eff_lang = storage::resolve_effective_language(&st.settings.language);
+        let tray_tip = format_tray_tooltip(&st.accounts, &eff_lang);
         tray_handle.update_tooltip(&tray_tip);
         taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
     }
@@ -740,6 +913,10 @@ fn main() {
                     UI_APP_JS.as_bytes().to_vec(),
                 ),
                 "/icon.png" => ("image/png", ICON_PNG_BYTES.to_vec()),
+                "/guide/main.png" => ("image/png", GUIDE_MAIN_PNG.to_vec()),
+                "/guide/vault.png" => ("image/png", GUIDE_VAULT_PNG.to_vec()),
+                "/guide/whenreset.png" => ("image/png", GUIDE_WHENRESET_PNG.to_vec()),
+                "/guide/settings.png" => ("image/png", GUIDE_SETTINGS_PNG.to_vec()),
                 _ => ("text/html; charset=utf-8", html_for_proto.as_bytes().to_vec()),
             };
             Response::builder()
@@ -814,6 +991,15 @@ fn main() {
 
         match event {
             Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                let is_max = window.is_maximized();
+                let _ = webview.evaluate_script(&format!(
+                    "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max}}});"
+                ));
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
@@ -856,7 +1042,11 @@ fn main() {
                     window.set_minimized(true);
                 }
                 UserEvent::ToggleMaximizeWindow => {
-                    window.set_maximized(!window.is_maximized());
+                    let next_max = !window.is_maximized();
+                    window.set_maximized(next_max);
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormWindowState && window.__stormWindowState({{maximized:{next_max}}});"
+                    ));
                 }
                 UserEvent::DragWindow => {
                     let _ = window.drag_window();
@@ -927,21 +1117,23 @@ fn main() {
                 UserEvent::UpdateTooltips => {
                     let tray_tip = {
                         let st = ctrl.state.lock().unwrap();
-                        format_tray_tooltip(&st.accounts, &st.settings.language)
+                        let eff_lang = storage::resolve_effective_language(&st.settings.language);
+                        format_tray_tooltip(&st.accounts, &eff_lang)
                     };
                     tray_handle.update_tooltip(&tray_tip);
                     taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
                     window.set_title(APP_TITLE);
                 }
                 UserEvent::PushState(payload) => {
+                    let eff_lang = storage::resolve_effective_language(&payload.settings.language);
                     tray_handle.update_theme(
                         &payload.settings.theme,
                         &payload.settings.accent,
-                        &payload.settings.language,
+                        &eff_lang,
                     );
                     let tray_tip = {
                         let st = ctrl.state.lock().unwrap();
-                        format_tray_tooltip(&st.accounts, &st.settings.language)
+                        format_tray_tooltip(&st.accounts, &eff_lang)
                     };
                     tray_handle.update_tooltip(&tray_tip);
                     taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
@@ -1573,6 +1765,99 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     let _ = open::that(u);
                 }
             }
+        }
+        "open_data_dir" => {
+            let _ = open::that(storage::app_data_dir());
+        }
+        "export_backup" => {
+            let ctrl_bg = ctrl.clone();
+            std::thread::spawn(move || {
+                let date_str = chrono::Local::now().format("%Y%m%d").to_string();
+                let default_name = format!("STORM_LIMITS_backup_{date_str}.json");
+                let Some(path) = pick_backup_file(true, &default_name) else {
+                    return;
+                };
+                let (json_res, lang) = {
+                    let st = ctrl_bg.state.lock().unwrap();
+                    let eff = storage::resolve_effective_language(&st.settings.language);
+                    (
+                        storage::export_safe_backup_json(&st.accounts, &st.settings),
+                        eff,
+                    )
+                };
+                match json_res.and_then(|json| {
+                    std::fs::write(&path, json.as_bytes()).map_err(|e| format!("{e}"))
+                }) {
+                    Ok(()) => {
+                        let msg = if lang == "ru" {
+                            "Резервная копия сохранена"
+                        } else {
+                            "Backup exported successfully"
+                        };
+                        ctrl_bg.send_toast("success", msg);
+                    }
+                    Err(err) => {
+                        ctrl_bg.send_toast("error", &err);
+                    }
+                }
+            });
+        }
+        "import_backup" => {
+            let ctrl_bg = ctrl.clone();
+            std::thread::spawn(move || {
+                let Some(path) = pick_backup_file(false, "") else {
+                    return;
+                };
+                let raw = match std::fs::read_to_string(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        ctrl_bg.send_toast("error", &format!("{e}"));
+                        return;
+                    }
+                };
+                let res = {
+                    let mut st = ctrl_bg.state.lock().unwrap();
+                    let mut accounts_clone = st.accounts.clone();
+                    let mut settings_clone = st.settings.clone();
+                    match storage::import_safe_backup_json(
+                        &raw,
+                        &mut accounts_clone,
+                        &mut settings_clone,
+                    ) {
+                        Ok(count) => {
+                            let now = Utc::now();
+                            for acc in &mut accounts_clone {
+                                if acc.is_manual {
+                                    quota::refresh_manual_account(acc, now);
+                                } else {
+                                    quota::apply_overrides(acc, now);
+                                }
+                            }
+                            let _ = storage::save_accounts(&accounts_clone);
+                            let _ = storage::save_settings(&settings_clone);
+                            st.accounts = accounts_clone;
+                            st.settings = settings_clone;
+                            let eff = storage::resolve_effective_language(&st.settings.language);
+                            Ok((count, eff))
+                        }
+                        Err(e) => Err(e),
+                    }
+                };
+                match res {
+                    Ok((count, lang)) => {
+                        ctrl_bg.push_state();
+                        let msg = if lang == "ru" {
+                            format!("Резервная копия восстановлена ({count})")
+                        } else {
+                            format!("Backup imported successfully ({count})")
+                        };
+                        ctrl_bg.send_toast("success", &msg);
+                    }
+                    Err(err) => {
+                        ctrl_bg.send_toast("error", &err);
+                    }
+                }
+            });
         }
         _ => {}
     }

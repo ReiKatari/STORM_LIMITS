@@ -26,7 +26,7 @@
     { id: "Outfit", label: "Outfit", family: '"Outfit", "Segoe UI", sans-serif' },
     { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Segoe UI", sans-serif' },
     { id: "Rubik", label: "Rubik", family: '"Rubik", "Segoe UI", sans-serif' },
-    { id: "Orbitron", label: "Orbitron", family: '"Orbitron", "Segoe UI", sans-serif' },
+    { id: "Rajdhani", label: "Rajdhani", family: '"Rajdhani", "Orbitron", "Segoe UI", sans-serif' },
     { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Cascadia Code", monospace' },
     { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "JetBrains Mono", monospace' }
   ];
@@ -36,9 +36,24 @@
   let activeUpdateInfo = null;
   let activeUpdateMirror = "storm";
   let activeSettingsTab = "appearance";
+  let activeMainTab = "home";
+  let isWindowMaximized = false;
+
+  function effectiveLang() {
+    const raw = (appState && appState.settings && appState.settings.language) || "auto";
+    if (raw === "auto") {
+      const osLang = (appState && appState.os_language) || (navigator.language || "en");
+      const norm = String(osLang).toLowerCase();
+      if (norm.startsWith("pt")) return "pt-BR";
+      const two = norm.slice(0, 2);
+      if (I18N[two]) return two;
+      return "en";
+    }
+    return I18N[raw] ? raw : "en";
+  }
 
   function tr(key) {
-    const lang = (appState && appState.settings && appState.settings.language) || "ru";
+    const lang = effectiveLang();
     const dict = I18N[lang] || I18N.en;
     return dict[key] || I18N.en[key] || key;
   }
@@ -146,7 +161,7 @@
     if (settings.sidebar_collapsed) classes.push("sidebar-collapsed");
     document.body.className = classes.join(" ");
 
-    const langCode = settings.language || "ru";
+    const langCode = effectiveLang();
     const lp = STORM_LANGS.find((x) => x.code === langCode) || { code: langCode, rtl: false };
     document.documentElement.lang = lp.code;
     document.documentElement.dir = lp.rtl ? "rtl" : "ltr";
@@ -155,7 +170,8 @@
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
 
-    const fontEntry = FONTS.find((f) => f.id === settings.font) || FONTS[0];
+    const fontId = settings.font === "Orbitron" ? "Rajdhani" : settings.font;
+    const fontEntry = FONTS.find((f) => f.id === fontId) || FONTS[0];
     document.documentElement.style.setProperty("--font-family", fontEntry.family);
 
     const scale = settings.scale === "auto" ? 1 : (parseInt(settings.scale, 10) || 100) / 100;
@@ -163,8 +179,12 @@
 
     const card = document.getElementById("settingsModalCard");
     if (card) {
-      if (settings.settings_modal_w) card.style.width = `${Math.max(520, Math.min(1100, settings.settings_modal_w))}px`;
-      if (settings.settings_modal_h) card.style.height = `${Math.max(440, Math.min(900, settings.settings_modal_h))}px`;
+      const maxW = Math.max(540, window.innerWidth - 32);
+      const maxH = Math.max(420, window.innerHeight - 32);
+      const w = Math.max(540, Math.min(maxW, Number(settings.settings_modal_w) || 780));
+      const h = Math.max(420, Math.min(maxH, Number(settings.settings_modal_h) || 600));
+      card.style.width = `${w}px`;
+      card.style.height = `${h}px`;
     }
 
     document.getElementById("btnCompact").classList.toggle("active", !!settings.compact_mode);
@@ -172,33 +192,50 @@
     if (sbBtn) sbBtn.classList.toggle("active", !!settings.sidebar_collapsed);
   }
 
-  /* Custom Centered Select Dropdown (Laws #50, #55, #57) */
+  /* Custom Centered Select Dropdown (Laws #50, #55, #57 - STORM READER parity) */
   function stormCloseSelectMenu() {
     const existing = document.getElementById("stormSelectPortal");
     if (existing) existing.remove();
+    document.querySelectorAll(".storm-select-trigger.open").forEach((el) => el.classList.remove("open"));
   }
 
-  function stormOpenSelectMenu(selectEl) {
+  function stormOpenSelectMenu(selectEl, triggerEl) {
     stormCloseSelectMenu();
+    if (triggerEl) triggerEl.classList.add("open");
     const portal = document.createElement("div");
     portal.id = "stormSelectPortal";
     portal.className = "ss-portal";
     const menu = document.createElement("div");
     menu.className = "ss-menu";
 
+    const row = selectEl.closest(".form-row");
+    const lblEl = row ? row.querySelector(".form-label") : null;
+    const headTitle = (lblEl && lblEl.textContent) || selectEl.getAttribute("aria-label") || "";
+
+    if (headTitle) {
+      const head = document.createElement("div");
+      head.className = "ss-head";
+      head.innerHTML = `<span class="ss-head-title">${escapeHtml(headTitle)}</span>`;
+      menu.appendChild(head);
+    }
+
+    const list = document.createElement("div");
+    list.className = "ss-list";
+
     Array.from(selectEl.options).forEach((opt) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "ss-item" + (opt.value === selectEl.value ? " selected" : "");
-      btn.innerHTML = `<span class="ss-mark"></span><span>${escapeHtml(opt.textContent)}</span>`;
+      btn.className = "ss-item" + (opt.value === selectEl.value ? " active" : "");
+      btn.innerHTML = `<span class="ss-mark"></span><span class="ss-label">${escapeHtml(opt.textContent)}</span>`;
       btn.addEventListener("click", () => {
         selectEl.value = opt.value;
         selectEl.dispatchEvent(new Event("change", { bubbles: true }));
         stormSyncSelectTrigger(selectEl);
         stormCloseSelectMenu();
       });
-      menu.appendChild(btn);
+      list.appendChild(btn);
     });
+    menu.appendChild(list);
 
     let downOnBackdrop = false;
     portal.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === portal; });
@@ -217,12 +254,12 @@
       trig = document.createElement("button");
       trig.type = "button";
       trig.className = "storm-select-trigger";
-      trig.addEventListener("click", () => stormOpenSelectMenu(selectEl));
+      trig.addEventListener("click", () => stormOpenSelectMenu(selectEl, trig));
       selectEl.insertAdjacentElement("afterend", trig);
     }
     const selOpt = selectEl.options[selectEl.selectedIndex];
     const lbl = selOpt ? selOpt.textContent : "";
-    trig.innerHTML = `<span>${escapeHtml(lbl)}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+    trig.innerHTML = `<span class="ss-trig-label">${escapeHtml(lbl)}</span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
   }
 
   function stormSyncAllSelects() {
@@ -231,10 +268,23 @@
 
   function populateLanguageSelect() {
     const sel = document.getElementById("setLang");
-    if (!sel || sel.options.length === STORM_LANGS.length) return;
-    sel.innerHTML = STORM_LANGS.map(
-      (lp) => `<option value="${escapeHtml(lp.code)}">${escapeHtml(lp.endonym)}</option>`
-    ).join("");
+    if (!sel) return;
+    const autoLabel = tr("lang_auto_os");
+    const opts = [`<option value="auto">${escapeHtml(autoLabel)}</option>`].concat(
+      STORM_LANGS.map((lp) => `<option value="${escapeHtml(lp.code)}">${escapeHtml(lp.endonym)}</option>`)
+    );
+    sel.innerHTML = opts.join("");
+  }
+
+  function syncWindowMaxIcon() {
+    const btn = document.getElementById("btnWinMax");
+    const svg = document.getElementById("winMaxSvg");
+    if (btn) btn.title = tr(isWindowMaximized ? "tip_restore" : "tip_max");
+    if (svg) {
+      svg.innerHTML = isWindowMaximized
+        ? '<rect x="3" y="5" width="7.5" height="7.5" rx="1.2"/><path d="M5.5 5V3.8A1.2 1.2 0 0 1 6.7 2.6h5.5a1.2 1.2 0 0 1 1.2 1.2v5.5a1.2 1.2 0 0 1-1.2 1.2H10.5"/>'
+        : '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>';
+    }
   }
 
   function translateStaticUi() {
@@ -243,7 +293,7 @@
     document.getElementById("btnRefreshAll").title = tr("tip_refresh");
     document.getElementById("btnSettings").title = tr("tip_settings");
     document.getElementById("btnWinMin").title = tr("tip_min");
-    document.getElementById("btnWinMax").title = tr("tip_max");
+    syncWindowMaxIcon();
     document.getElementById("btnWinClose").title = tr("tip_close");
     const sbToggle = document.getElementById("btnToggleSidebar");
     if (sbToggle) sbToggle.title = tr("tip_sidebar");
@@ -251,6 +301,11 @@
       const key = el.getAttribute("data-i18n");
       if (key) el.textContent = tr(key);
     });
+    populateLanguageSelect();
+    if (appState && appState.settings) {
+      const sel = document.getElementById("setLang");
+      if (sel) sel.value = appState.settings.language || "auto";
+    }
     stormSyncAllSelects();
   }
 
@@ -1066,37 +1121,59 @@
   }
 
   function switchSettingsTab(tab) {
-    activeSettingsTab = tab || "appearance";
-    document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-settings-tab") === activeSettingsTab);
+    const valid = ["appearance", "system", "backup", "about"];
+    activeSettingsTab = valid.includes(tab) ? tab : "appearance";
+    document.querySelectorAll("[data-settings-tab]").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-settings-tab") === activeSettingsTab);
     });
     const map = {
       appearance: "spAppearance",
       system: "spSystem",
-      guide: "spGuide",
+      backup: "spBackup",
       about: "spAbout"
     };
-    Object.keys(map).forEach((k) => {
-      const el = document.getElementById(map[k]);
-      if (el) el.classList.toggle("active", k === activeSettingsTab);
+    Object.entries(map).forEach(([k, id]) => {
+      const pane = document.getElementById(id);
+      if (pane) pane.classList.toggle("active", k === activeSettingsTab);
     });
+  }
+
+  function renderSidebarStatusCard() {
+    const el = document.getElementById("sidebarStatusCard");
+    if (!el || !appState) return;
+    const count = (appState.accounts || []).length;
+    const nr = appState.nearest_reset;
+    const nearestHtml = nr && nr.reset_time
+      ? `<span class="sidebar-status-val tabular" data-countdown-iso="${escapeHtml(nr.reset_time)}">${escapeHtml(formatCountdown(nr.reset_time))}</span>`
+      : `<span class="sidebar-status-val">--:--:--</span>`;
+    const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
+    el.innerHTML = `
+      <div class="sidebar-status-row">
+        <span class="sidebar-status-lbl">${escapeHtml(tr("nav_accounts"))}</span>
+        <span class="sidebar-status-val tabular">${count}</span>
+      </div>
+      <div class="sidebar-status-row">
+        <span class="sidebar-status-lbl">${escapeHtml(tr("sb_nearest_label"))}</span>
+        ${nearestHtml}
+      </div>
+      <div class="sidebar-status-row">
+        <span class="sidebar-status-lbl">${escapeHtml(tr("sb_mode_label"))}</span>
+        <span class="sidebar-status-val">${escapeHtml(modeLabel)}</span>
+      </div>`;
   }
 
   function renderStatusBar() {
     if (!appState) return;
-    const ver = appState.version || "1.0.6";
-    const s = appState.settings || {};
     const accounts = appState.accounts || [];
     const sbBrand = document.getElementById("sbBrand");
     const sbDot = document.getElementById("sbDot");
     const sbState = document.getElementById("sbStateText");
     const sbSum = document.getElementById("sbSummary");
-    const sbTheme = document.getElementById("sbThemeBtn");
-    const sbLang = document.getElementById("sbLangBtn");
+    const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${ver}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.7"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
-    if (sbState) sbState.textContent = appState.is_refreshing ? tr("syncing_status") : tr("live_status");
+    if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
     if (sbSum) {
       const nr = appState.nearest_reset;
@@ -1109,49 +1186,76 @@
       }
     }
 
-    const th = THEMES.find((t) => t.id === s.theme) || THEMES[0];
-    if (sbTheme) sbTheme.textContent = th.name;
-    const lp = STORM_LANGS.find((l) => l.code === s.language) || { endonym: "Русский" };
-    if (sbLang) sbLang.textContent = lp.endonym;
+    if (sbTel) {
+      const ram = Number(appState.ram_mb || 0);
+      const threads = Number(appState.thread_count || 0);
+      const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
+      const parts = [];
+      if (ram > 0) {
+        parts.push(`${escapeHtml(tr("ram_label"))}: <strong>${ram} ${escapeHtml(tr("mb_unit"))}</strong>`);
+      }
+      if (threads > 0) {
+        parts.push(`${escapeHtml(tr("threads_label"))}: <strong>${threads}</strong>`);
+      }
+      parts.push(`<strong>${escapeHtml(modeLabel)}</strong>`);
+      sbTel.innerHTML = parts.join(' <span class="sb-sep">|</span> ');
+    }
   }
 
-  function renderGuideAndAbout() {
+  function guideAdapter() {
+    return {
+      t: tr,
+      esc: escapeHtml,
+      switchTab: (tab) => switchTab(tab),
+      openSettings: () => {
+        activeSettingsTab = "appearance";
+        renderSettingsModal();
+        openModalById("settingsModal");
+      }
+    };
+  }
+
+  function renderGuideTab() {
+    if (!window.STORM_GUIDE) return;
+    const root = document.getElementById("guideViewRoot");
+    if (root) window.STORM_GUIDE.render(root, guideAdapter());
+  }
+
+  function renderAboutAndSystem() {
     if (!appState) return;
-    const lang = (appState.settings && appState.settings.language) || "ru";
-    const guides = (window.STORM_GUIDES && (window.STORM_GUIDES[lang] || window.STORM_GUIDES.en)) || [];
-    const gEl = document.getElementById("guideList");
-    if (gEl) {
-      gEl.innerHTML = guides
-        .map(([title, body]) => `
-          <div class="guide-item">
-            <div class="guide-item-title">${escapeHtml(title)}</div>
-            <div class="guide-item-body">${escapeHtml(body)}</div>
-          </div>`)
-        .join("");
-    }
-    const ver = appState.version || "1.0.6";
+    const ver = appState.version || "1.0.7";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
     if (ai && appState.app_icon_data_uri) ai.src = appState.app_icon_data_uri;
-    const ui = document.getElementById("updIcon");
-    if (ui && appState.app_icon_data_uri) ui.src = appState.app_icon_data_uri;
+
+    const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
+    const dataDir = appState.data_dir || "%APPDATA%\\STORM LIMITS";
+
+    const pathLine = document.getElementById("sysDataDirLine");
+    if (pathLine) {
+      pathLine.innerHTML = `${escapeHtml(tr("data_folder"))}: <code>${escapeHtml(dataDir)}</code> (${escapeHtml(modeLabel)})`;
+    }
 
     const sys = document.getElementById("aboutSysCard");
     if (sys) {
       const count = (appState.accounts || []).length;
       sys.innerHTML = `
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_version"))}</span><span class="about-sys-val tabular">${escapeHtml(ver)}</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><span class="about-sys-val">Windows x64</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><span class="about-sys-val">Rust + WebView2</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><span class="about-sys-val">${escapeHtml(modeLabel)}</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><span class="about-sys-val">Windows DPAPI + .bak2</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_accounts"))}</span><span class="about-sys-val">${count}</span></div>`;
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_accounts"))}</span><span class="about-sys-val tabular">${count}</span></div>
+        <div class="about-sys-row span-2"><span class="about-sys-lbl">${escapeHtml(tr("sys_data_dir"))}</span><span class="about-sys-val mono">${escapeHtml(dataDir)}</span></div>`;
     }
   }
 
   function renderSettingsModal() {
+    if (!appState) return;
     const s = appState.settings;
     populateLanguageSelect();
-    document.getElementById("setLang").value = s.language || "ru";
+    document.getElementById("setLang").value = s.language || "auto";
     document.getElementById("setScale").value = s.scale || "auto";
     document.getElementById("setRefresh").value = String(s.refresh_interval_secs || 180);
     document.getElementById("setAlwaysOnTop").checked = !!s.always_on_top;
@@ -1176,14 +1280,15 @@
         data-accent="${hex}" style="background:${hex};" type="button" title="${hex}"></button>`
     ).join("");
 
+    const activeFontId = s.font === "Orbitron" ? "Rajdhani" : (s.font || "Inter");
     const fp = document.getElementById("fontPills");
     if (fp) {
       fp.innerHTML = FONTS.map(
-        (f) => `<button class="font-pill ${(s.font || "Inter") === f.id ? "active" : ""}" data-font="${escapeHtml(f.id)}" style="font-family:${escapeHtml(f.family)};" type="button">${escapeHtml(f.label)}</button>`
+        (f) => `<button class="font-pill ${activeFontId === f.id ? "active" : ""}" data-font="${escapeHtml(f.id)}" style="font-family:${escapeHtml(f.family)};" type="button">${escapeHtml(f.label)}</button>`
       ).join("");
     }
 
-    renderGuideAndAbout();
+    renderAboutAndSystem();
     switchSettingsTab(activeSettingsTab);
     stormSyncAllSelects();
   }
@@ -1247,7 +1352,7 @@
       syncWeekDateFromInputs();
     }
 
-    document.getElementById("timersModal").classList.remove("hidden");
+    openModalById("timersModal");
   }
 
   const EYE_OPEN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
@@ -1283,7 +1388,7 @@
     document.getElementById("vTotpPreviewBox").classList.add("hidden");
     modalTotpWindowEnd = 0;
 
-    document.getElementById("vaultModal").classList.remove("hidden");
+    openModalById("vaultModal");
     if (acc.has_password || acc.has_totp_secret) {
       sendIpc("vault_reveal", { id: acc.id, field: "both", mode: "edit" });
     }
@@ -1291,7 +1396,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.6"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.7"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1305,11 +1410,13 @@
     translateStaticUi();
     renderGlobalAlert();
     renderSidebarAccounts();
+    renderSidebarStatusCard();
     renderHero();
     renderQuickStrip();
     renderActiveAccountDetails();
     renderWhenResetCards();
     renderAccountsTab();
+    renderGuideTab();
     renderSettingsModal();
     renderStatusBar();
   }
@@ -1320,19 +1427,49 @@
     appState.settings = next;
     applyThemeAndSettings(next);
     translateStaticUi();
+    renderSidebarStatusCard();
+    renderGuideTab();
+    renderStatusBar();
     sendIpc("update_settings", next);
   }
 
   function switchTab(tab) {
+    activeMainTab = tab || "home";
     document.querySelectorAll(".nav-pill").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+      b.classList.toggle("active", b.getAttribute("data-tab") === activeMainTab);
     });
-    document.getElementById("tabHome").classList.toggle("active", tab === "home");
-    document.getElementById("tabAccounts").classList.toggle("active", tab === "accounts");
-    document.getElementById("tabWhenReset").classList.toggle("active", tab === "whenreset");
+    document.getElementById("tabHome").classList.toggle("active", activeMainTab === "home");
+    document.getElementById("tabAccounts").classList.toggle("active", activeMainTab === "accounts");
+    document.getElementById("tabWhenReset").classList.toggle("active", activeMainTab === "whenreset");
+    const tg = document.getElementById("tabGuide");
+    if (tg) tg.classList.toggle("active", activeMainTab === "guide");
+    if (activeMainTab === "guide") renderGuideTab();
   }
 
-  const ALL_MODAL_IDS = ["exitConfirmModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
+  const ALL_MODAL_IDS = ["exitConfirmModal", "updateErrorModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
+
+  function openModalById(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove("modal-closing");
+    el.classList.remove("hidden");
+  }
+
+  function closeModalById(id, immediate) {
+    const el = document.getElementById(id);
+    if (!el || el.classList.contains("hidden")) return;
+    stormCloseSelectMenu();
+    if (immediate) {
+      el.classList.remove("modal-closing");
+      el.classList.add("hidden");
+      return;
+    }
+    el.classList.add("modal-closing");
+    setTimeout(() => {
+      el.classList.remove("modal-closing");
+      el.classList.add("hidden");
+    }, 160);
+  }
 
   function closeTopmostModal() {
     if (document.getElementById("stormSelectPortal")) {
@@ -1342,7 +1479,7 @@
     for (const id of ALL_MODAL_IDS) {
       const el = document.getElementById(id);
       if (el && !el.classList.contains("hidden")) {
-        el.classList.add("hidden");
+        closeModalById(id);
         return true;
       }
     }
@@ -1361,6 +1498,46 @@
     return `${n} B`;
   }
 
+  function renderReleaseMd(md) {
+    const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let inList = false;
+    const inline = (txt) => {
+      let outTxt = escapeHtml(txt);
+      outTxt = outTxt.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      outTxt = outTxt.replace(/`([^`]+)`/g, "<code>$1</code>");
+      return outTxt;
+    };
+    const closeList = () => {
+      if (inList) {
+        out.push("</ul>");
+        inList = false;
+      }
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      if (/^#{1,4}\s+/.test(line)) {
+        closeList();
+        out.push(`<h4>${inline(line.replace(/^#{1,4}\s+/, ""))}</h4>`);
+      } else if (/^[-*]\s+/.test(line)) {
+        if (!inList) {
+          out.push("<ul>");
+          inList = true;
+        }
+        out.push(`<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`);
+      } else {
+        closeList();
+        out.push(`<p style="margin:4px 0">${inline(line)}</p>`);
+      }
+    }
+    closeList();
+    return out.join("");
+  }
+
   function renderUpdateModalMirror() {
     if (!activeUpdateInfo) return;
     const info = activeUpdateInfo;
@@ -1376,49 +1553,79 @@
     });
 
     const sz = activeUpdateMirror === "storm" ? (info.sgw_asset_size || info.asset_size) : (info.github_asset_size || info.asset_size);
-    const chips = [];
-    if (info.published_at) chips.push(`<span class="pill-tag">${escapeHtml(info.published_at.slice(0, 10))}</span>`);
-    if (sz > 0) chips.push(`<span class="pill-tag">${escapeHtml(formatBytes(sz))}</span>`);
-    chips.push(`<span class="pill-tag">${activeUpdateMirror === "storm" ? "STORM GAMES WORLD" : "GitHub"}</span>`);
+    const mirName = activeUpdateMirror === "storm" ? "STORM GAMES WORLD" : "GitHub";
+    let dateStr = "";
+    if (info.published_at) {
+      try {
+        const d = new Date(info.published_at);
+        if (!isNaN(d.getTime())) {
+          dateStr = d.toLocaleDateString(effectiveLang(), { day: "2-digit", month: "short", year: "numeric" });
+        }
+      } catch {}
+    }
+
+    const chips = [
+      `<span class="storm-upd-chip active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${escapeHtml(mirName)}</span>`
+    ];
+    if (sz > 0) {
+      chips.push(`<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span class="tabular">${escapeHtml(formatBytes(sz))}</span></span>`);
+    }
+    if (dateStr) {
+      chips.push(`<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${escapeHtml(dateStr)}</span>`);
+    }
     document.getElementById("updMetaChips").innerHTML = chips.join("");
   }
 
   function openUpdateModal(info) {
     activeUpdateInfo = info;
-    activeUpdateMirror = info.sgw_download_url ? "storm" : "github";
-    document.getElementById("updCurVer").textContent = info.current_version || "1.0.6";
-    document.getElementById("updNewVer").textContent = info.latest_version || "";
-    const lang = (appState && appState.settings && appState.settings.language) || "ru";
+    activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.7").replace(/^[vV]/, "");
+    document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
+    const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
-    document.getElementById("updNotesBox").textContent = localized || info.title || "";
+    document.getElementById("updNotesBox").innerHTML = renderReleaseMd(localized || info.title || "") || "-";
     document.getElementById("updProgWrap").classList.add("hidden");
     document.getElementById("updProgFill").style.width = "0%";
     const btn = document.getElementById("btnStartUpdate");
-    btn.disabled = false;
-    btn.textContent = tr("update_now");
+    const btnTxt = document.getElementById("btnStartUpdateText");
+    if (btn) btn.disabled = false;
+    if (btnTxt) btnTxt.textContent = tr("update_now");
     renderUpdateModalMirror();
-    document.getElementById("updateModal").classList.remove("hidden");
+    openModalById("updateModal");
   }
 
   window.__stormOpenAbout = function () {
     activeSettingsTab = "about";
     renderSettingsModal();
-    document.getElementById("settingsModal").classList.remove("hidden");
+    openModalById("settingsModal");
   };
 
   window.__stormRequestExit = function () {
-    document.getElementById("exitConfirmModal").classList.remove("hidden");
+    openModalById("exitConfirmModal");
+  };
+
+  window.__stormWindowState = function (st) {
+    if (!st) return;
+    isWindowMaximized = !!st.maximized;
+    syncWindowMaxIcon();
   };
 
   window.__stormOnUpdateChecked = function (info, manual) {
     if (!info) return;
+    const pill = document.getElementById("btnUpdatePill");
+    const pillTxt = document.getElementById("updatePillText");
     if (info.has_update) {
+      activeUpdateInfo = info;
+      if (pill) pill.classList.remove("hidden");
+      if (pillTxt) pillTxt.textContent = `${tr("update_pill_btn")} ${String(info.latest_version || "").replace(/^[vV]/, "")}`;
       openUpdateModal(info);
-    } else if (manual) {
-      if (info.source === "error") {
-        window.__stormToast("error", tr("update_error_default"));
-      } else {
-        window.__stormToast("success", `${tr("update_uptodate")} (${info.current_version})`);
+    } else {
+      if (pill) pill.classList.add("hidden");
+      // Law #56: Silent when up-to-date (zero "Up-to-date" popup!); only surface network errors on manual check
+      if (manual && info.source === "error") {
+        const errEl = document.getElementById("updErrorText");
+        if (errEl) errEl.textContent = tr("update_error_default");
+        openModalById("updateErrorModal");
       }
     }
   };
@@ -1436,10 +1643,9 @@
 
   window.__stormUpdateDownloadError = function () {
     const btn = document.getElementById("btnStartUpdate");
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = tr("update_now");
-    }
+    const btnTxt = document.getElementById("btnStartUpdateText");
+    if (btn) btn.disabled = false;
+    if (btnTxt) btnTxt.textContent = tr("update_now");
   };
 
   window.__stormTotpPreview = function (info) {
@@ -1578,8 +1784,14 @@
   }, 1000);
 
   document.addEventListener("mousedown", (e) => {
-    if (e.button === 0 && e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
+    if (e.button === 0 && e.detail === 1 && e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
       sendIpc("window_drag");
+    }
+  });
+
+  document.addEventListener("dblclick", (e) => {
+    if (e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
+      sendIpc("window_toggle_maximize");
     }
   });
 
@@ -1588,9 +1800,17 @@
       closeTopmostModal();
     } else if (e.key === "F1") {
       e.preventDefault();
-      activeSettingsTab = "guide";
-      renderSettingsModal();
-      document.getElementById("settingsModal").classList.remove("hidden");
+      closeTopmostModal();
+      switchTab("guide");
+    } else if (activeMainTab === "guide" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+      const anyModalOpen = ALL_MODAL_IDS.some((id) => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains("hidden");
+      });
+      if (!anyModalOpen && window.STORM_GUIDE) {
+        e.preventDefault();
+        window.STORM_GUIDE.step(e.key === "ArrowRight" ? 1 : -1, guideAdapter());
+      }
     }
   });
 
@@ -1605,21 +1825,23 @@
         if (backdrop.id === "oauthModal") {
           sendIpc("oauth_cancel");
         } else {
-          backdrop.classList.add("hidden");
+          closeModalById(backdrop.id);
         }
       }
       startedOutside = false;
     });
   });
 
-  // Resizable Settings modal handles (Law #28)
+  // Resizable Settings modal handles (Law #28, STORM READER parity)
   (function initSettingsModalResize() {
     const card = document.getElementById("settingsModalCard");
     if (!card) return;
     card.querySelectorAll(".m-resize").forEach((handle) => {
       handle.addEventListener("pointerdown", (ev) => {
         ev.preventDefault();
+        ev.stopPropagation();
         const dir = handle.getAttribute("data-resize") || "se";
+        const isRtl = document.documentElement.dir === "rtl";
         const startX = ev.clientX;
         const startY = ev.clientY;
         const rect = card.getBoundingClientRect();
@@ -1628,14 +1850,17 @@
         const onMove = (m) => {
           const dx = m.clientX - startX;
           const dy = m.clientY - startY;
+          const limW = Math.max(540, window.innerWidth - 32);
+          const limH = Math.max(420, window.innerHeight - 32);
           let nw = startW;
           let nh = startH;
-          if (dir.includes("e")) nw = startW + dx * 2;
-          if (dir.includes("w")) nw = startW - dx * 2;
+          if (dir === "se" && isRtl) nw = startW - dx * 2;
+          else if (dir.includes("e")) nw = startW + dx * 2;
+          else if (dir.includes("w")) nw = startW - dx * 2;
           if (dir.includes("s")) nh = startH + dy * 2;
-          if (dir.includes("n")) nh = startH - dy * 2;
-          nw = Math.round(Math.max(520, Math.min(window.innerWidth * 0.94, nw)));
-          nh = Math.round(Math.max(440, Math.min(window.innerHeight * 0.90, nh)));
+          else if (dir.includes("n")) nh = startH - dy * 2;
+          nw = Math.round(Math.max(540, Math.min(limW, nw)));
+          nh = Math.round(Math.max(420, Math.min(limH, nh)));
           card.style.width = `${nw}px`;
           card.style.height = `${nh}px`;
         };
@@ -1842,7 +2067,7 @@
     }
 
     if (e.target.id === "btnHeroManual" || e.target.closest("#btnAddManualSidebar") || e.target.closest("#btnAddManualAccounts")) {
-      document.getElementById("manualModal").classList.remove("hidden");
+      openModalById("manualModal");
       document.getElementById("mLabel").focus();
     }
   });
@@ -1930,7 +2155,7 @@
   document.getElementById("btnRefreshAll").addEventListener("click", () => sendIpc("refresh_all"));
   document.getElementById("btnSettings").addEventListener("click", () => {
     renderSettingsModal();
-    document.getElementById("settingsModal").classList.remove("hidden");
+    openModalById("settingsModal");
   });
   document.getElementById("btnCancelOAuth").addEventListener("click", () => sendIpc("oauth_cancel"));
   document.getElementById("btnBannerRefresh").addEventListener("click", () => sendIpc("refresh_all"));
@@ -1966,24 +2191,30 @@
     if (!appState) return;
     updateLiveSettings({ sidebar_collapsed: !appState.settings.sidebar_collapsed });
   });
-  document.getElementById("sbGuideBtn").addEventListener("click", () => {
-    activeSettingsTab = "guide";
-    renderSettingsModal();
-    document.getElementById("settingsModal").classList.remove("hidden");
-  });
-  document.getElementById("sbThemeBtn").addEventListener("click", () => {
-    activeSettingsTab = "appearance";
-    renderSettingsModal();
-    document.getElementById("settingsModal").classList.remove("hidden");
-  });
-  document.getElementById("sbLangBtn").addEventListener("click", () => {
-    activeSettingsTab = "appearance";
-    renderSettingsModal();
-    document.getElementById("settingsModal").classList.remove("hidden");
-  });
+  const updPillBtn = document.getElementById("btnUpdatePill");
+  if (updPillBtn) {
+    updPillBtn.addEventListener("click", () => {
+      if (activeUpdateInfo && activeUpdateInfo.has_update) openUpdateModal(activeUpdateInfo);
+    });
+  }
+  const btnSetUpd = document.getElementById("btnSetCheckUpd");
+  if (btnSetUpd) btnSetUpd.addEventListener("click", () => sendIpc("check_updates", { manual: true }));
+  const btnOpenDir = document.getElementById("btnOpenDataDir");
+  if (btnOpenDir) btnOpenDir.addEventListener("click", () => sendIpc("open_data_dir"));
+  const btnExpBak = document.getElementById("btnExportBackup");
+  if (btnExpBak) btnExpBak.addEventListener("click", () => sendIpc("export_backup"));
+  const btnImpBak = document.getElementById("btnImportBackup");
+  if (btnImpBak) btnImpBak.addEventListener("click", () => sendIpc("import_backup"));
   document.getElementById("btnCheckUpdatesAbout").addEventListener("click", () => {
     sendIpc("check_updates", { manual: true });
   });
+  const btnRetryUpd = document.getElementById("btnRetryUpdateCheck");
+  if (btnRetryUpd) {
+    btnRetryUpd.addEventListener("click", () => {
+      closeModalById("updateErrorModal", true);
+      sendIpc("check_updates", { manual: true });
+    });
+  }
   document.getElementById("btnStartUpdate").addEventListener("click", () => {
     if (!activeUpdateInfo) return;
     const url = activeUpdateMirror === "storm"
@@ -1993,8 +2224,9 @@
       ? (activeUpdateInfo.sgw_asset_name || activeUpdateInfo.asset_name)
       : (activeUpdateInfo.github_asset_name || activeUpdateInfo.asset_name);
     const btn = document.getElementById("btnStartUpdate");
-    btn.disabled = true;
-    btn.textContent = tr("update_downloading");
+    const btnTxt = document.getElementById("btnStartUpdateText");
+    if (btn) btn.disabled = true;
+    if (btnTxt) btnTxt.textContent = tr("update_downloading");
     document.getElementById("updProgWrap").classList.remove("hidden");
     sendIpc("download_update", { url, asset_name: assetName });
   });
@@ -2002,7 +2234,9 @@
     if (activeUpdateInfo && activeUpdateInfo.latest_version) {
       sendIpc("skip_update_version", { version: activeUpdateInfo.latest_version });
     }
-    document.getElementById("updateModal").classList.add("hidden");
+    const pill = document.getElementById("btnUpdatePill");
+    if (pill) pill.classList.add("hidden");
+    closeModalById("updateModal");
   });
   document.getElementById("btnOpenReleasePage").addEventListener("click", () => {
     if (!activeUpdateInfo) return;
@@ -2012,6 +2246,7 @@
     if (url) sendIpc("open_url", { url });
   });
   document.getElementById("btnConfirmExit").addEventListener("click", () => {
+    closeModalById("exitConfirmModal", true);
     sendIpc("win_quit");
   });
 

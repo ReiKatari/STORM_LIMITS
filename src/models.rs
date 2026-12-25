@@ -345,6 +345,11 @@ pub struct WhenResetData {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppStatePayload {
     pub version: String,
+    pub os_language: String,
+    pub is_portable: bool,
+    pub data_dir: String,
+    pub ram_mb: u64,
+    pub thread_count: u32,
     pub settings: AppSettings,
     pub accounts: Vec<PublicAccountView>,
     pub active_account_id: Option<String>,

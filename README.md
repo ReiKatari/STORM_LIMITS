@@ -33,6 +33,9 @@
 <p align="center">
   <img src="assets/screenshots/04_accounts.png" alt="Все подключенные аккаунты и сортировка" width="900"/>
 </p>
+<p align="center">
+  <img src="assets/screenshots/05_guide.png" alt="Интерактивная визуальная инструкция STORM LIMITS" width="900"/>
+</p>
 
 </details>
 

@@ -8,7 +8,7 @@
 </head>
 <body class="theme-midnight">
   <div class="app-shell" id="appShell">
-    <!-- Custom 38px Titlebar -->
+    <!-- Custom 40px Titlebar -->
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
         <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
@@ -17,11 +17,18 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
-        <span class="title-text" id="titleText">STORM LIMITS 1.0.6</span>
+        <span class="title-text" id="titleText">STORM LIMITS 1.0.7</span>
         <span class="live-pill" id="livePill" title="Live">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
         </span>
+        <button class="update-pill hidden" id="btnUpdatePill" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4"/>
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+          <span id="updatePillText" data-i18n="update_pill_btn">Обновление</span>
+        </button>
       </div>
 
       <div class="titlebar-drag" data-drag-region></div>
@@ -29,8 +36,10 @@
       <div class="titlebar-actions">
         <button class="tb-icon-btn" id="btnCompact" type="button" title="Compact mode">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="3"/>
-            <path d="M9 3v18"/>
+            <polyline points="4 14 10 14 10 20"/>
+            <polyline points="20 10 14 10 14 4"/>
+            <line x1="14" y1="10" x2="21" y2="3"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
           </svg>
         </button>
         <button class="tb-icon-btn" id="btnRefreshAll" type="button" title="Refresh all">
@@ -50,12 +59,12 @@
 
         <div class="win-controls">
           <button class="win-btn" id="btnWinMin" type="button" aria-label="Minimize">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
               <path d="M3 8h10"/>
             </svg>
           </button>
           <button class="win-btn" id="btnWinMax" type="button" aria-label="Maximize">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <svg id="winMaxSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
             </svg>
           </button>
@@ -107,6 +116,13 @@
             <span data-i18n="nav_whenreset">Сбросы WhenReset</span>
             <span class="nav-alert-dot hidden" id="whenResetNavDot"></span>
           </button>
+          <button class="nav-pill" data-tab="guide" id="navGuide" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+            </svg>
+            <span data-i18n="nav_guide">Инструкция</span>
+          </button>
         </nav>
 
         <div class="sidebar-section-head">
@@ -122,6 +138,7 @@
         <div class="sidebar-accounts" id="sidebarAccounts"></div>
 
         <div class="sidebar-footer">
+          <div class="sidebar-status-card" id="sidebarStatusCard"></div>
           <button class="btn-3d btn-primary full-width" id="btnAddGoogleSidebar" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
               <path d="M12 5v14M5 12h14"/>
@@ -152,7 +169,7 @@
             <button class="btn-3d btn-emerald btn-sm" id="btnBannerRefresh" type="button" data-i18n="refresh_all">Обновить все</button>
             <button class="btn-3d btn-ghost btn-sm" id="btnBannerOpenWr" type="button">whenreset.dev</button>
             <button class="btn-icon-sm" id="btnBannerDismiss" type="button" title="OK">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <path d="M4 4l8 8M12 4l-8 8"/>
               </svg>
             </button>
@@ -229,6 +246,11 @@
           </div>
           <div id="whenResetFullView"></div>
         </section>
+
+        <!-- TAB 4: INTERACTIVE VISUAL GUIDE (Law #46, STORM READER parity) -->
+        <section class="tab-view" id="tabGuide">
+          <div id="guideViewRoot"></div>
+        </section>
       </main>
     </div>
 
@@ -236,16 +258,12 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.6</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.7</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
       <div class="sb-zone sb-center" id="sbSummary"></div>
-      <div class="sb-zone sb-right">
-        <button class="sb-btn" id="sbGuideBtn" type="button" title="F1">F1</button>
-        <button class="sb-btn" id="sbThemeBtn" type="button">MIDNIGHT</button>
-        <button class="sb-btn" id="sbLangBtn" type="button">Русский</button>
-      </div>
+      <div class="sb-zone sb-right tabular" id="sbTelemetry"></div>
     </footer>
   </div>
 
@@ -255,10 +273,14 @@
   <!-- OAuth Pending Modal -->
   <div class="modal-backdrop hidden" id="oauthModal">
     <div class="modal-card modal-sm">
-      <div class="oauth-spinner"></div>
-      <h3 class="modal-title" data-i18n="oauth_waiting_title">Вход через Google</h3>
-      <p class="modal-text" data-i18n="oauth_waiting_desc">Завершите авторизацию в открывшемся окне браузера. Токен обновления будет зашифрован локально через Windows DPAPI.</p>
-      <div class="modal-actions center">
+      <div class="modal-head">
+        <h3 class="modal-title" data-i18n="oauth_waiting_title">Вход через Google</h3>
+      </div>
+      <div class="modal-body" style="align-items:center;text-align:center;">
+        <div class="oauth-spinner"></div>
+        <p class="modal-text" data-i18n="oauth_waiting_desc">Завершите авторизацию в открывшемся окне браузера. Токен обновления будет зашифрован локально через Windows DPAPI.</p>
+      </div>
+      <div class="modal-foot">
         <button class="btn-3d btn-ghost" id="btnCancelOAuth" type="button" data-i18n="cancel">Отмена</button>
       </div>
     </div>
@@ -270,46 +292,48 @@
       <div class="modal-head">
         <h3 class="modal-title" data-i18n="manual_modal_title">Добавить ручной таймер</h3>
       </div>
-      <form id="manualForm" class="modal-form">
-        <div class="form-row">
-          <label class="form-label" data-i18n="label_account_name">Название аккаунта</label>
-          <input class="storm-input" id="mLabel" type="text" placeholder="Main Pro" required/>
+      <form id="manualForm" class="modal-form-shell">
+        <div class="modal-body">
+          <div class="form-row">
+            <label class="form-label" data-i18n="label_account_name">Название аккаунта</label>
+            <input class="storm-input" id="mLabel" type="text" placeholder="Main Pro" required/>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_email_opt">Почта (необязательно)</label>
+              <input class="storm-input" id="mEmail" type="email" placeholder="user@gmail.com"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_tier">Тариф</label>
+              <select class="storm-select" id="mTier">
+                <option value="Google AI Pro">Google AI Pro</option>
+                <option value="Google AI Ultra">Google AI Ultra</option>
+                <option value="Free">Free</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_5h_mins">До 5-часового сброса (мин)</label>
+              <input class="storm-input" id="m5hMins" type="number" min="1" max="300" value="180"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_5h_rem">Остаток 5-часового лимита (%)</label>
+              <input class="storm-input" id="m5hRem" type="number" min="0" max="100" value="65"/>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_weekly_hours">До недельного сброса (часов)</label>
+              <input class="storm-input" id="mWeekHours" type="number" min="1" max="168" value="96"/>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_weekly_rem">Остаток недельного лимита (%)</label>
+              <input class="storm-input" id="mWeekRem" type="number" min="0" max="100" value="78"/>
+            </div>
+          </div>
         </div>
-        <div class="form-row-2">
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_email_opt">Почта (необязательно)</label>
-            <input class="storm-input" id="mEmail" type="email" placeholder="user@gmail.com"/>
-          </div>
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_tier">Тариф</label>
-            <select class="storm-select" id="mTier">
-              <option value="Google AI Pro">Google AI Pro</option>
-              <option value="Google AI Ultra">Google AI Ultra</option>
-              <option value="Free">Free</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row-2">
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_5h_mins">До 5-часового сброса (мин)</label>
-            <input class="storm-input" id="m5hMins" type="number" min="1" max="300" value="180"/>
-          </div>
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_5h_rem">Остаток 5-часового лимита (%)</label>
-            <input class="storm-input" id="m5hRem" type="number" min="0" max="100" value="65"/>
-          </div>
-        </div>
-        <div class="form-row-2">
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_weekly_hours">До недельного сброса (часов)</label>
-            <input class="storm-input" id="mWeekHours" type="number" min="1" max="168" value="96"/>
-          </div>
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_weekly_rem">Остаток недельного лимита (%)</label>
-            <input class="storm-input" id="mWeekRem" type="number" min="0" max="100" value="78"/>
-          </div>
-        </div>
-        <div class="modal-actions center">
+        <div class="modal-foot">
           <button class="btn-3d btn-ghost" data-close-modal="manualModal" type="button" data-i18n="cancel">Отмена</button>
           <button class="btn-3d btn-primary" type="submit" data-i18n="save">Сохранить</button>
         </div>
@@ -323,13 +347,15 @@
       <div class="modal-head">
         <h3 class="modal-title" data-i18n="rename_account">Переименовать аккаунт</h3>
       </div>
-      <form id="renameForm" class="modal-form">
-        <input type="hidden" id="renameAccId"/>
-        <div class="form-row">
-          <label class="form-label" data-i18n="label_alias">Псевдоним аккаунта</label>
-          <input class="storm-input" id="renameInput" type="text" placeholder="Work / Personal"/>
+      <form id="renameForm" class="modal-form-shell">
+        <div class="modal-body">
+          <input type="hidden" id="renameAccId"/>
+          <div class="form-row">
+            <label class="form-label" data-i18n="label_alias">Псевдоним аккаунта</label>
+            <input class="storm-input" id="renameInput" type="text" placeholder="Work / Personal"/>
+          </div>
         </div>
-        <div class="modal-actions center">
+        <div class="modal-foot">
           <button class="btn-3d btn-ghost" data-close-modal="renameModal" type="button" data-i18n="cancel">Отмена</button>
           <button class="btn-3d btn-primary" type="submit" data-i18n="save">Сохранить</button>
         </div>
@@ -337,28 +363,28 @@
     </div>
   </div>
 
-  <!-- Unified Tabbed & Resizable Settings Modal -->
+  <!-- Unified Tabbed & Resizable Settings Modal (Laws #28, #51, #57, STORM READER parity) -->
   <div class="modal-backdrop hidden" id="settingsModal">
     <div class="modal-card modal-settings" id="settingsModalCard">
-      <div class="m-resize m-r-n" data-resize="n"></div>
-      <div class="m-resize m-r-s" data-resize="s"></div>
-      <div class="m-resize m-r-w" data-resize="w"></div>
-      <div class="m-resize m-r-e" data-resize="e"></div>
-      <div class="m-resize m-r-se" data-resize="se"></div>
+      <div class="m-resize mrg-n" data-resize="n"></div>
+      <div class="m-resize mrg-s" data-resize="s"></div>
+      <div class="m-resize mrg-w" data-resize="w"></div>
+      <div class="m-resize mrg-e" data-resize="e"></div>
+      <div class="m-resize mrg-se" data-resize="se"></div>
 
       <div class="modal-head">
         <h3 class="modal-title" data-i18n="settings_title">Настройки STORM LIMITS</h3>
       </div>
 
-      <div class="settings-tabs" id="settingsTabs">
-        <button class="settings-tab active" data-settings-tab="appearance" type="button" data-i18n="tab_appearance">Оформление</button>
-        <button class="settings-tab" data-settings-tab="system" type="button" data-i18n="tab_system">Система</button>
-        <button class="settings-tab" data-settings-tab="guide" type="button" data-i18n="tab_guide">Инструкция</button>
-        <button class="settings-tab" data-settings-tab="about" type="button" data-i18n="tab_about">О программе</button>
+      <div class="modal-tabs" id="settingsTabs">
+        <button class="modal-tab active" data-settings-tab="appearance" type="button" data-i18n="tab_appearance">Оформление</button>
+        <button class="modal-tab" data-settings-tab="system" type="button" data-i18n="tab_system">Система</button>
+        <button class="modal-tab" data-settings-tab="backup" type="button" data-i18n="tab_backup">Резервная копия</button>
+        <button class="modal-tab" data-settings-tab="about" type="button" data-i18n="tab_about">О программе</button>
       </div>
 
-      <div class="settings-scroll">
-        <!-- Settings Tab 1: Appearance -->
+      <div class="modal-body settings-body-scroll">
+        <!-- Settings Tab 1: Appearance (100% canonical Law #57) -->
         <div class="settings-pane active" id="spAppearance">
           <div class="settings-grid">
             <div class="form-row">
@@ -411,18 +437,25 @@
 
           <div class="toggle-stack">
             <label class="toggle-label">
-              <input type="checkbox" id="setAlwaysOnTop"/>
-              <span data-i18n="setting_always_on_top">Поверх всех окон</span>
-            </label>
-            <label class="toggle-label">
               <input type="checkbox" id="setCloseToTray"/>
               <span data-i18n="setting_close_to_tray">Сворачивать в трей при закрытии</span>
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="setAlwaysOnTop"/>
+              <span data-i18n="setting_always_on_top">Поверх всех окон</span>
             </label>
             <label class="toggle-label">
               <input type="checkbox" id="setAutoCheckUpdates"/>
               <span data-i18n="setting_auto_updates">Автоматически проверять обновления</span>
             </label>
           </div>
+
+          <div class="sys-btn-row">
+            <button class="btn-3d btn-primary" id="btnSetCheckUpd" type="button" data-i18n="check_updates">Проверить обновления</button>
+            <button class="btn-3d btn-ghost" id="btnOpenDataDir" type="button" data-i18n="open_data_folder">Открыть папку данных</button>
+          </div>
+
+          <div class="sys-path-line" id="sysDataDirLine"></div>
 
           <details class="advanced-box">
             <summary data-i18n="setting_advanced_oauth">Расширенные настройки OAuth (необязательно)</summary>
@@ -439,31 +472,52 @@
           </details>
         </div>
 
-        <!-- Settings Tab 3: Interactive 16-Language Guide -->
-        <div class="settings-pane" id="spGuide">
-          <div class="guide-list" id="guideList"></div>
+        <!-- Settings Tab 3: Backup (STORM READER parity + Law #45 DPAPI safety) -->
+        <div class="settings-pane" id="spBackup">
+          <div class="about-card">
+            <p class="modal-text" data-i18n="backup_desc">Экспорт и импорт метаданных аккаунтов, ручных таймеров, резервных E-mail, сроков действия, напоминаний о смене пароля и настроек. Зашифрованные DPAPI токены OAuth, пароли и ключи 2FA исключены из файла ради безопасности.</p>
+          </div>
+          <div class="sys-btn-row">
+            <button class="btn-3d btn-primary" id="btnExportBackup" type="button" data-i18n="export_backup">Экспорт резервной копии (JSON)</button>
+            <button class="btn-3d btn-emerald" id="btnImportBackup" type="button" data-i18n="import_backup">Импорт резервной копии (JSON)</button>
+          </div>
         </div>
 
-        <!-- Settings Tab 4: About -->
+        <!-- Settings Tab 4: About (100% canonical Law #57 & STORM READER parity) -->
         <div class="settings-pane" id="spAbout">
-          <div class="about-hero">
+          <div class="about-header">
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
-            <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-            <div class="about-version" id="aboutVersion">1.0.6</div>
-            <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA и радаром WhenReset.</p>
+            <div class="about-header-copy">
+              <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
+              <div class="about-version-line" id="aboutVersion">1.0.7</div>
+              <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
+              <div class="about-head-actions">
+                <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
+                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://stormgamesworld.ru" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  <span>STORM GAMES WORLD</span>
+                </button>
+                <button class="btn-3d btn-ghost btn-sm" data-open-url="https://github.com/ReiKatari/STORM_LIMITS" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                  <span>GitHub</span>
+                </button>
+              </div>
+            </div>
           </div>
-          <div class="about-sys-card" id="aboutSysCard"></div>
-          <div class="about-actions">
-            <button class="btn-3d btn-primary" id="btnCheckUpdatesAbout" type="button" data-i18n="check_updates">Проверить обновления</button>
-            <button class="btn-3d btn-ghost" data-open-url="https://github.com/ReiKatari/STORM_LIMITS" type="button">GitHub</button>
-            <button class="btn-3d btn-ghost" data-open-url="https://stormgamesworld.ru" type="button">STORM GAMES WORLD</button>
+
+          <div class="about-card about-sys-card" id="aboutSysCard"></div>
+
+          <div class="about-card about-ack-card">
+            <strong class="about-ack-title" data-i18n="ack_title">Благодарности и экосистема</strong>
+            <div class="about-ack-line" data-i18n="ack_whenreset">Antigravity и WhenReset (whenreset.dev) - данные квот и радар сбросов</div>
+            <div class="about-ack-line" data-i18n="ack_rust">Rust, tao, wry, tokio, reqwest, serde, quick-xml, sha2, Windows DPAPI</div>
+            <div class="about-ack-line" data-i18n="ack_storm">STORM READER, STORM KEYS, STORM TORRENT - STORM AURORA FLUID</div>
           </div>
-          <div class="about-credits">STORM TEAM</div>
         </div>
       </div>
 
-      <div class="modal-actions center">
-        <button class="btn-3d btn-primary" data-close-modal="settingsModal" type="button" data-i18n="done">Готово</button>
+      <div class="modal-foot">
+        <button class="btn-3d btn-primary" data-close-modal="settingsModal" type="button" data-i18n="close">Закрыть</button>
       </div>
     </div>
   </div>
@@ -474,53 +528,54 @@
       <div class="modal-head">
         <h3 class="modal-title" id="timersModalTitle" data-i18n="timers_modal_title">Таймеры сброса аккаунта</h3>
       </div>
-      <form id="timersForm" class="modal-form">
-        <input type="hidden" id="tAccId"/>
-        <div class="timer-section-box">
-          <div class="timer-section-title" data-i18n="five_hour_title">5-часовой лимит</div>
-          <div class="form-row-3">
-            <div class="form-row">
-              <label class="form-label" data-i18n="label_hours">Часы</label>
-              <input class="storm-input" id="t5hHours" type="number" min="0" max="5" value="4"/>
+      <form id="timersForm" class="modal-form-shell">
+        <div class="modal-body">
+          <input type="hidden" id="tAccId"/>
+          <div class="timer-section-box">
+            <div class="timer-section-title" data-i18n="five_hour_title">5-часовой лимит</div>
+            <div class="form-row-3">
+              <div class="form-row">
+                <label class="form-label" data-i18n="label_hours">Часы</label>
+                <input class="storm-input" id="t5hHours" type="number" min="0" max="5" value="4"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="label_minutes">Минуты</label>
+                <input class="storm-input" id="t5hMins" type="number" min="0" max="59" value="59"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="label_5h_rem">Остаток (%)</label>
+                <input class="storm-input" id="t5hRem" type="number" min="0" max="100" value="100"/>
+              </div>
             </div>
             <div class="form-row">
-              <label class="form-label" data-i18n="label_minutes">Минуты</label>
-              <input class="storm-input" id="t5hMins" type="number" min="0" max="59" value="59"/>
-            </div>
-            <div class="form-row">
-              <label class="form-label" data-i18n="label_5h_rem">Остаток (%)</label>
-              <input class="storm-input" id="t5hRem" type="number" min="0" max="100" value="100"/>
+              <label class="form-label" data-i18n="label_exact_reset">Точное время сброса</label>
+              <input class="storm-input" id="t5hDate" type="datetime-local"/>
             </div>
           </div>
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_exact_reset">Точное время сброса</label>
-            <input class="storm-input" id="t5hDate" type="datetime-local"/>
+
+          <div class="timer-section-box">
+            <div class="timer-section-title" data-i18n="weekly_title">Недельный лимит</div>
+            <div class="form-row-3">
+              <div class="form-row">
+                <label class="form-label" data-i18n="label_days">Дни</label>
+                <input class="storm-input" id="tWeekDays" type="number" min="0" max="7" value="6"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="label_hours">Часы</label>
+                <input class="storm-input" id="tWeekHours" type="number" min="0" max="23" value="23"/>
+              </div>
+              <div class="form-row">
+                <label class="form-label" data-i18n="label_weekly_rem">Остаток (%)</label>
+                <input class="storm-input" id="tWeekRem" type="number" min="0" max="100" value="100"/>
+              </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label" data-i18n="label_exact_reset">Точное время сброса</label>
+              <input class="storm-input" id="tWeekDate" type="datetime-local"/>
+            </div>
           </div>
         </div>
-
-        <div class="timer-section-box">
-          <div class="timer-section-title" data-i18n="weekly_title">Недельный лимит</div>
-          <div class="form-row-3">
-            <div class="form-row">
-              <label class="form-label" data-i18n="label_days">Дни</label>
-              <input class="storm-input" id="tWeekDays" type="number" min="0" max="7" value="6"/>
-            </div>
-            <div class="form-row">
-              <label class="form-label" data-i18n="label_hours">Часы</label>
-              <input class="storm-input" id="tWeekHours" type="number" min="0" max="23" value="23"/>
-            </div>
-            <div class="form-row">
-              <label class="form-label" data-i18n="label_weekly_rem">Остаток (%)</label>
-              <input class="storm-input" id="tWeekRem" type="number" min="0" max="100" value="100"/>
-            </div>
-          </div>
-          <div class="form-row">
-            <label class="form-label" data-i18n="label_exact_reset">Точное время сброса</label>
-            <input class="storm-input" id="tWeekDate" type="datetime-local"/>
-          </div>
-        </div>
-
-        <div class="modal-actions center">
+        <div class="modal-foot">
           <button class="btn-3d btn-ghost" id="btnResetTimersApi" type="button" data-i18n="reset_to_api">Авто (API)</button>
           <button class="btn-3d btn-ghost" data-close-modal="timersModal" type="button" data-i18n="cancel">Отмена</button>
           <button class="btn-3d btn-primary" type="submit" data-i18n="save">Сохранить</button>
@@ -535,81 +590,82 @@
       <div class="modal-head">
         <h3 class="modal-title" id="vaultModalTitle" data-i18n="vault_modal_title">Данные и 2FA аккаунта</h3>
       </div>
-      <form id="vaultForm" class="modal-form">
-        <input type="hidden" id="vAccId"/>
-        <div class="form-row">
-          <label class="form-label" data-i18n="vault_login_label">Логин</label>
-          <input class="storm-input" id="vLogin" type="text" placeholder="user@gmail.com"/>
-        </div>
-
-        <div class="form-row">
-          <label class="form-label" data-i18n="vault_recovery_email_label">Резервный E-mail</label>
-          <input class="storm-input" id="vRecoveryEmail" type="text" inputmode="email" autocomplete="off" placeholder="backup@gmail.com"/>
-        </div>
-
-        <div class="form-row">
-          <div class="label-split">
-            <label class="form-label" data-i18n="vault_password_label">Пароль</label>
-            <label class="inline-clear-chk">
-              <input type="checkbox" id="vClearPw"/>
-              <span data-i18n="clear_saved">Очистить</span>
-            </label>
+      <form id="vaultForm" class="modal-form-shell">
+        <div class="modal-body">
+          <input type="hidden" id="vAccId"/>
+          <div class="form-row">
+            <label class="form-label" data-i18n="vault_login_label">Логин</label>
+            <input class="storm-input" id="vLogin" type="text" placeholder="user@gmail.com"/>
           </div>
-          <div class="input-with-btn">
-            <input class="storm-input" id="vPassword" type="password" autocomplete="new-password" placeholder="••••••••"/>
-            <button class="btn-icon-sm" id="btnTogglePwVis" type="button" title="Show">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
+
+          <div class="form-row">
+            <label class="form-label" data-i18n="vault_recovery_email_label">Резервный E-mail</label>
+            <input class="storm-input" id="vRecoveryEmail" type="text" inputmode="email" autocomplete="off" placeholder="backup@gmail.com"/>
           </div>
-          <div class="pw-remind-sub">
-            <label class="form-label form-label-sub" data-i18n="vault_pw_remind_label">Напоминание о смене пароля</label>
-            <input class="storm-input" id="vPasswordRemind" type="date"/>
+
+          <div class="form-row">
+            <div class="label-split">
+              <label class="form-label" data-i18n="vault_password_label">Пароль</label>
+              <label class="inline-clear-chk">
+                <input type="checkbox" id="vClearPw"/>
+                <span data-i18n="clear_saved">Очистить</span>
+              </label>
+            </div>
+            <div class="input-with-btn">
+              <input class="storm-input" id="vPassword" type="password" autocomplete="new-password" placeholder="••••••••"/>
+              <button class="btn-icon-sm" id="btnTogglePwVis" type="button" title="Show">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <div class="pw-remind-sub">
+              <label class="form-label form-label-sub" data-i18n="vault_pw_remind_label">Напоминание о смене пароля</label>
+              <input class="storm-input" id="vPasswordRemind" type="date"/>
+              <div class="preset-chips">
+                <button class="preset-chip" data-pw-remind-days="14" type="button">+14 <span data-i18n="days_short">д</span></button>
+                <button class="preset-chip" data-pw-remind-days="30" type="button">+30 <span data-i18n="days_short">д</span></button>
+                <button class="preset-chip" data-pw-remind-days="60" type="button">+60 <span data-i18n="days_short">д</span></button>
+                <button class="preset-chip" data-pw-remind-days="90" type="button">+90 <span data-i18n="days_short">д</span></button>
+                <button class="preset-chip" id="btnClearPwRemind" type="button" data-i18n="clear_saved">Очистить</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="label-split">
+              <label class="form-label" data-i18n="vault_totp_label">Ключ аутентификатора (Base32 / otpauth://)</label>
+              <label class="inline-clear-chk">
+                <input type="checkbox" id="vClearTotp"/>
+                <span data-i18n="clear_saved">Очистить</span>
+              </label>
+            </div>
+            <div class="input-with-btn">
+              <input class="storm-input" id="vTotpSecret" type="password" autocomplete="off" placeholder="JBSW Y3DP EHPK 3PXP"/>
+              <button class="btn-icon-sm" id="btnToggleTotpVis" type="button" title="Show">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <div class="totp-preview-box hidden" id="vTotpPreviewBox">
+              <div class="totp-preview-top">
+                <span class="totp-preview-code tabular" id="vTotpPreviewCode">--- ---</span>
+                <span class="totp-timer-badge tabular" id="vTotpPreviewSecs">30s</span>
+              </div>
+              <div class="totp-bar-track"><div class="totp-bar-fill" id="vTotpPreviewBar" style="width:100%;"></div></div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label class="form-label" data-i18n="vault_expiry_label">Дата окончания действия аккаунта</label>
+            <input class="storm-input" id="vExpiresAt" type="date"/>
             <div class="preset-chips">
-              <button class="preset-chip" data-pw-remind-days="14" type="button">+14 <span data-i18n="days_short">д</span></button>
-              <button class="preset-chip" data-pw-remind-days="30" type="button">+30 <span data-i18n="days_short">д</span></button>
-              <button class="preset-chip" data-pw-remind-days="60" type="button">+60 <span data-i18n="days_short">д</span></button>
-              <button class="preset-chip" data-pw-remind-days="90" type="button">+90 <span data-i18n="days_short">д</span></button>
-              <button class="preset-chip" id="btnClearPwRemind" type="button" data-i18n="clear_saved">Очистить</button>
+              <button class="preset-chip" data-exp-days="7" type="button">+7 <span data-i18n="days_short">д</span></button>
+              <button class="preset-chip" data-exp-days="30" type="button">+30 <span data-i18n="days_short">д</span></button>
+              <button class="preset-chip" data-exp-days="90" type="button">+90 <span data-i18n="days_short">д</span></button>
+              <button class="preset-chip" data-exp-days="365" type="button">+365 <span data-i18n="days_short">д</span></button>
+              <button class="preset-chip" id="btnClearExpDate" type="button" data-i18n="clear_saved">Очистить</button>
             </div>
           </div>
         </div>
-
-        <div class="form-row">
-          <div class="label-split">
-            <label class="form-label" data-i18n="vault_totp_label">Ключ аутентификатора (Base32 / otpauth://)</label>
-            <label class="inline-clear-chk">
-              <input type="checkbox" id="vClearTotp"/>
-              <span data-i18n="clear_saved">Очистить</span>
-            </label>
-          </div>
-          <div class="input-with-btn">
-            <input class="storm-input" id="vTotpSecret" type="password" autocomplete="off" placeholder="JBSW Y3DP EHPK 3PXP"/>
-            <button class="btn-icon-sm" id="btnToggleTotpVis" type="button" title="Show">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
-          </div>
-          <div class="totp-preview-box hidden" id="vTotpPreviewBox">
-            <div class="totp-preview-top">
-              <span class="totp-preview-code tabular" id="vTotpPreviewCode">--- ---</span>
-              <span class="totp-timer-badge tabular" id="vTotpPreviewSecs">30s</span>
-            </div>
-            <div class="totp-bar-track"><div class="totp-bar-fill" id="vTotpPreviewBar" style="width:100%;"></div></div>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <label class="form-label" data-i18n="vault_expiry_label">Дата окончания действия аккаунта</label>
-          <input class="storm-input" id="vExpiresAt" type="date"/>
-          <div class="preset-chips">
-            <button class="preset-chip" data-exp-days="7" type="button">+7 <span data-i18n="days_short">д</span></button>
-            <button class="preset-chip" data-exp-days="30" type="button">+30 <span data-i18n="days_short">д</span></button>
-            <button class="preset-chip" data-exp-days="90" type="button">+90 <span data-i18n="days_short">д</span></button>
-            <button class="preset-chip" data-exp-days="365" type="button">+365 <span data-i18n="days_short">д</span></button>
-            <button class="preset-chip" id="btnClearExpDate" type="button" data-i18n="clear_saved">Очистить</button>
-          </div>
-        </div>
-
-        <div class="modal-actions center">
+        <div class="modal-foot">
           <button class="btn-3d btn-ghost" data-close-modal="vaultModal" type="button" data-i18n="cancel">Отмена</button>
           <button class="btn-3d btn-primary" type="submit" data-i18n="save">Сохранить</button>
         </div>
@@ -617,57 +673,131 @@
     </div>
   </div>
 
-  <!-- Unified 560px STORM Update Modal (Laws #9, #53, #57) -->
+  <!-- Canonical 560px STORM Update Modal (Laws #9, #53, #57, STORM READER parity) -->
   <div class="modal-backdrop hidden" id="updateModal">
     <div class="modal-card storm-upd-modal">
       <div class="storm-upd-head">
-        <img class="upd-icon" id="updIcon" src="/icon.png" alt="STORM LIMITS" width="42" height="42"/>
-        <div class="upd-head-copy">
-          <h3 class="modal-title" id="updModalTitle" data-i18n="update_available_title">Доступно обновление STORM LIMITS</h3>
-          <div class="upd-meta-chips" id="updMetaChips"></div>
+        <div class="storm-upd-icon-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4"/>
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3 id="updModalTitle" data-i18n="update_available">Доступно обновление</h3>
+          <span class="storm-upd-sub">STORM LIMITS</span>
         </div>
       </div>
 
-      <div class="storm-upd-ver-card">
-        <span class="upd-ver-pill muted" id="updCurVer">1.0.6</span>
-        <span class="upd-ver-arrow">-></span>
-        <span class="upd-ver-pill accent" id="updNewVer">1.0.7</span>
-      </div>
-
-      <div class="upd-md" id="updNotesBox"></div>
-
-      <div class="storm-upd-mirrors" id="updMirrors">
-        <button class="upd-mir-btn active" data-umir="storm" type="button">STORM GAMES WORLD</button>
-        <button class="upd-mir-btn" data-umir="github" type="button">GitHub</button>
-      </div>
-
-      <div class="upd-prog-wrap hidden" id="updProgWrap">
-        <div class="upd-prog-top">
-          <span id="updProgLabel">0%</span>
-          <span class="tabular" id="updProgBytes"></span>
+      <div class="modal-body storm-upd-body">
+        <div class="storm-upd-ver-card">
+          <div class="storm-upd-ver-col">
+            <span class="storm-upd-kicker" data-i18n="update_current_label">ТЕКУЩАЯ</span>
+            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.7</strong>
+          </div>
+          <div class="storm-upd-arrow">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </div>
+          <div class="storm-upd-ver-col right">
+            <span class="storm-upd-kicker" data-i18n="update_new_label">НОВАЯ</span>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.8</strong>
+          </div>
         </div>
-        <div class="mini-track" style="height:8px;"><div class="mini-fill" id="updProgFill" style="width:0%;background:var(--accent);"></div></div>
-      </div>
 
-      <div class="storm-upd-cta">
-        <button class="btn-3d btn-primary full-width" id="btnStartUpdate" type="button" data-i18n="update_now">Обновить</button>
-      </div>
-      <div class="storm-upd-secondary">
-        <button class="btn-3d btn-ghost btn-sm" data-close-modal="updateModal" type="button" data-i18n="update_later">Позже</button>
-        <button class="btn-3d btn-ghost btn-sm" id="btnSkipUpdate" type="button" data-i18n="update_skip">Пропустить</button>
-        <button class="btn-3d btn-ghost btn-sm" id="btnOpenReleasePage" type="button" data-i18n="update_release_page">Страница релиза</button>
+        <div class="upd-meta-chips" id="updMetaChips"></div>
+
+        <div class="storm-upd-kicker" data-i18n="update_whats_new">ЧТО НОВОГО</div>
+        <div class="upd-md" id="updNotesBox"></div>
+
+        <div class="storm-upd-kicker" data-i18n="update_source_label">ИСТОЧНИК ЗАГРУЗКИ</div>
+        <div class="storm-upd-mirrors" id="updMirrors">
+          <button class="storm-upd-mirror" data-umir="github" type="button">GitHub</button>
+          <button class="storm-upd-mirror active" data-umir="storm" type="button">STORM GAMES WORLD</button>
+        </div>
+
+        <div class="storm-upd-prog hidden" id="updProgWrap">
+          <div class="upd-prog-top">
+            <span id="updProgLabel" class="tabular">0%</span>
+            <span class="tabular" id="updProgBytes"></span>
+          </div>
+          <div class="mini-track" style="height:7px;"><div class="mini-fill" id="updProgFill" style="width:0%;background:var(--accent);"></div></div>
+        </div>
+
+        <button class="btn-3d btn-primary full-width storm-upd-cta" id="btnStartUpdate" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span id="btnStartUpdateText" data-i18n="update_now">Обновить</span>
+        </button>
+
+        <div class="storm-upd-secondary">
+          <button class="btn-3d btn-ghost" data-close-modal="updateModal" type="button" data-i18n="update_later">Позже</button>
+          <button class="btn-3d btn-ghost" id="btnSkipUpdate" type="button" data-i18n="update_skip">Пропустить</button>
+        </div>
+
+        <button class="storm-upd-link-btn" id="btnOpenReleasePage" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+            <polyline points="15 3 21 3 21 9"/>
+            <line x1="10" y1="14" x2="21" y2="3"/>
+          </svg>
+          <span data-i18n="update_open_page">Открыть страницу релиза</span>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- Exit Confirmation Modal (shown when close_to_tray is disabled - Law #56) -->
+  <!-- Update Error Modal (only shown on manual check failure - Law #56 keeps up-to-date silent) -->
+  <div class="modal-backdrop hidden" id="updateErrorModal">
+    <div class="modal-card modal-sm">
+      <div class="storm-upd-head">
+        <div class="storm-upd-icon-box err">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3 data-i18n="check_updates">Проверить обновления</h3>
+          <span class="storm-upd-sub">STORM LIMITS</span>
+        </div>
+      </div>
+      <div class="modal-body storm-upd-body">
+        <p class="modal-text" id="updErrorText" style="text-align:center;" data-i18n="update_error_default">Не удалось проверить обновления</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-3d btn-ghost" data-close-modal="updateErrorModal" type="button" data-i18n="close">Закрыть</button>
+        <button class="btn-3d btn-primary" id="btnRetryUpdateCheck" type="button" data-i18n="update_retry">Повторить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Canonical Exit Confirmation Modal (Law #56, STORM READER parity) -->
   <div class="modal-backdrop hidden" id="exitConfirmModal">
     <div class="modal-card modal-sm">
-      <div class="modal-head">
-        <h3 class="modal-title" data-i18n="exit_confirm_title">Выйти из STORM LIMITS?</h3>
+      <div class="storm-upd-head">
+        <div class="storm-upd-icon-box err">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+        </div>
+        <div class="storm-upd-title-col">
+          <h3 data-i18n="exit_confirm_title">Выйти из STORM LIMITS?</h3>
+          <span class="storm-upd-sub">STORM LIMITS</span>
+        </div>
       </div>
-      <p class="modal-text" data-i18n="exit_confirm_desc">Мониторинг таймеров сброса будет остановлен до следующего запуска программы.</p>
-      <div class="modal-actions center">
+      <div class="modal-body storm-upd-body">
+        <p class="modal-text" style="text-align:center;" data-i18n="exit_confirm_desc">Мониторинг таймеров сброса будет остановлен до следующего запуска программы.</p>
+      </div>
+      <div class="modal-foot">
         <button class="btn-3d btn-ghost" data-close-modal="exitConfirmModal" type="button" data-i18n="cancel">Отмена</button>
         <button class="btn-3d btn-danger" id="btnConfirmExit" type="button" data-i18n="exit_btn">Выход</button>
       </div>

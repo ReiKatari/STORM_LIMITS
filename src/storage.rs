@@ -8,9 +8,9 @@ use std::time::{Duration, SystemTime};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use chrono::Local;
+use chrono::{DateTime, Local, Utc};
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Foundation::{GetLastError, LocalFree};
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::Security::Cryptography::{
@@ -44,6 +44,10 @@ fn portable_data_dir() -> Option<PathBuf> {
     } else {
         None
     }
+}
+
+pub fn is_portable_mode() -> bool {
+    portable_data_dir().is_some()
 }
 
 pub fn app_data_dir() -> PathBuf {
@@ -97,11 +101,21 @@ fn path_to_wide(path: &Path) -> Vec<u16> {
 
 pub fn normalize_language_code(raw: &str) -> String {
     match raw.trim() {
+        "auto" => "auto".to_string(),
         "de" | "en" | "es" | "fr" | "it" | "pt-BR" | "vi" | "be" | "ru" | "uk" | "ur" | "ar"
         | "hi" | "bn" | "ja" | "zh" => raw.trim().to_string(),
         "pt" | "pt-PT" | "pt_BR" => "pt-BR".to_string(),
-        "auto" | "" => detect_os_language(),
+        "" => "auto".to_string(),
         _ => "en".to_string(),
+    }
+}
+
+pub fn resolve_effective_language(raw: &str) -> String {
+    let norm = normalize_language_code(raw);
+    if norm == "auto" {
+        detect_os_language()
+    } else {
+        norm
     }
 }
 
@@ -585,6 +599,203 @@ pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
     decrypted
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SafeBackupAccount {
+    id: String,
+    email: String,
+    display_name: String,
+    alias: Option<String>,
+    tier: String,
+    is_manual: bool,
+    manual_5h_reset: Option<DateTime<Utc>>,
+    manual_weekly_reset: Option<DateTime<Utc>>,
+    manual_5h_remaining: Option<f64>,
+    manual_weekly_remaining: Option<f64>,
+    override_5h_reset: Option<DateTime<Utc>>,
+    override_5h_remaining: Option<f64>,
+    override_weekly_reset: Option<DateTime<Utc>>,
+    override_weekly_remaining: Option<f64>,
+    vault_login: Option<String>,
+    recovery_email: Option<String>,
+    password_remind_at: Option<String>,
+    expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SafeBackupSettings {
+    theme: String,
+    accent: String,
+    font: String,
+    scale: String,
+    language: String,
+    refresh_interval_secs: u64,
+    compact_mode: bool,
+    always_on_top: bool,
+    account_sort: String,
+    close_to_tray: bool,
+    auto_check_updates: bool,
+    sidebar_collapsed: bool,
+    settings_modal_w: Option<u32>,
+    settings_modal_h: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SafeBackupPayload {
+    format: String,
+    exported_at: DateTime<Utc>,
+    settings: SafeBackupSettings,
+    accounts: Vec<SafeBackupAccount>,
+}
+
+pub fn export_safe_backup_json(
+    accounts: &[AccountRecord],
+    settings: &AppSettings,
+) -> Result<String, String> {
+    let payload = SafeBackupPayload {
+        format: "storm.limits.backup/1".to_string(),
+        exported_at: Utc::now(),
+        settings: SafeBackupSettings {
+            theme: settings.theme.clone(),
+            accent: settings.accent.clone(),
+            font: settings.font.clone(),
+            scale: settings.scale.clone(),
+            language: normalize_language_code(&settings.language),
+            refresh_interval_secs: settings.refresh_interval_secs,
+            compact_mode: settings.compact_mode,
+            always_on_top: settings.always_on_top,
+            account_sort: settings.account_sort.clone(),
+            close_to_tray: settings.close_to_tray,
+            auto_check_updates: settings.auto_check_updates,
+            sidebar_collapsed: settings.sidebar_collapsed,
+            settings_modal_w: settings.settings_modal_w,
+            settings_modal_h: settings.settings_modal_h,
+        },
+        accounts: accounts
+            .iter()
+            .map(|a| SafeBackupAccount {
+                id: a.id.clone(),
+                email: a.email.clone(),
+                display_name: a.display_name.clone(),
+                alias: a.alias.clone(),
+                tier: a.tier.clone(),
+                is_manual: a.is_manual,
+                manual_5h_reset: a.manual_5h_reset,
+                manual_weekly_reset: a.manual_weekly_reset,
+                manual_5h_remaining: a.manual_5h_remaining,
+                manual_weekly_remaining: a.manual_weekly_remaining,
+                override_5h_reset: a.override_5h_reset,
+                override_5h_remaining: a.override_5h_remaining,
+                override_weekly_reset: a.override_weekly_reset,
+                override_weekly_remaining: a.override_weekly_remaining,
+                vault_login: a.vault_login.clone(),
+                recovery_email: a.recovery_email.clone(),
+                password_remind_at: a.password_remind_at.clone(),
+                expires_at: a.expires_at.clone(),
+            })
+            .collect(),
+    };
+    serde_json::to_string_pretty(&payload).map_err(|e| format!("Backup serialize failed: {e}"))
+}
+
+pub fn import_safe_backup_json(
+    json_str: &str,
+    existing: &mut Vec<AccountRecord>,
+    settings: &mut AppSettings,
+) -> Result<usize, String> {
+    if json_str.len() > 10 * 1024 * 1024 {
+        return Err("Backup file exceeds 10 MB safety limit".to_string());
+    }
+    let parsed: SafeBackupPayload =
+        serde_json::from_str(json_str).map_err(|e| format!("Invalid backup JSON: {e}"))?;
+    if parsed.format != "storm.limits.backup/1" {
+        return Err("Unsupported backup format".to_string());
+    }
+
+    // Apply safe UI settings (never touching custom OAuth secrets)
+    settings.theme = parsed.settings.theme;
+    settings.accent = parsed.settings.accent;
+    settings.font = parsed.settings.font;
+    settings.scale = parsed.settings.scale;
+    settings.language = normalize_language_code(&parsed.settings.language);
+    settings.refresh_interval_secs = parsed.settings.refresh_interval_secs.clamp(30, 3600);
+    settings.compact_mode = parsed.settings.compact_mode;
+    settings.always_on_top = parsed.settings.always_on_top;
+    settings.account_sort = parsed.settings.account_sort;
+    settings.close_to_tray = parsed.settings.close_to_tray;
+    settings.auto_check_updates = parsed.settings.auto_check_updates;
+    settings.sidebar_collapsed = parsed.settings.sidebar_collapsed;
+    settings.settings_modal_w = parsed.settings.settings_modal_w;
+    settings.settings_modal_h = parsed.settings.settings_modal_h;
+
+    let mut touched = 0usize;
+    for item in parsed.accounts {
+        let email_lc = item.email.trim().to_lowercase();
+        let matched = existing.iter_mut().find(|a| {
+            a.id == item.id
+                || (!email_lc.is_empty() && a.email.trim().to_lowercase() == email_lc)
+        });
+        if let Some(acc) = matched {
+            // Merge non-secret metadata while strictly preserving DPAPI tokens/passwords/2FA
+            if item.alias.is_some() {
+                acc.alias = item.alias;
+            }
+            if item.vault_login.is_some() {
+                acc.vault_login = item.vault_login;
+            }
+            if item.recovery_email.is_some() {
+                acc.recovery_email = item.recovery_email;
+            }
+            if item.password_remind_at.is_some() {
+                acc.password_remind_at = item.password_remind_at;
+            }
+            if item.expires_at.is_some() {
+                acc.expires_at = item.expires_at;
+            }
+            if item.override_5h_reset.is_some() {
+                acc.override_5h_reset = item.override_5h_reset;
+                acc.override_5h_remaining = item.override_5h_remaining;
+            }
+            if item.override_weekly_reset.is_some() {
+                acc.override_weekly_reset = item.override_weekly_reset;
+                acc.override_weekly_remaining = item.override_weekly_remaining;
+            }
+            touched += 1;
+        } else {
+            existing.push(AccountRecord {
+                id: item.id,
+                email: item.email,
+                display_name: item.display_name,
+                alias: item.alias,
+                avatar_url: None,
+                tier: item.tier,
+                project_id: None,
+                encrypted_refresh_token: None,
+                is_manual: true,
+                manual_5h_reset: item.manual_5h_reset.or(item.override_5h_reset),
+                manual_weekly_reset: item.manual_weekly_reset.or(item.override_weekly_reset),
+                manual_5h_remaining: item.manual_5h_remaining.or(item.override_5h_remaining),
+                manual_weekly_remaining: item
+                    .manual_weekly_remaining
+                    .or(item.override_weekly_remaining),
+                override_5h_reset: item.override_5h_reset,
+                override_5h_remaining: item.override_5h_remaining,
+                override_weekly_reset: item.override_weekly_reset,
+                override_weekly_remaining: item.override_weekly_remaining,
+                vault_login: item.vault_login,
+                recovery_email: item.recovery_email,
+                encrypted_password: None,
+                password_remind_at: item.password_remind_at,
+                encrypted_totp_secret: None,
+                expires_at: item.expires_at,
+                last_snapshot: None,
+                last_error: None,
+            });
+            touched += 1;
+        }
+    }
+    Ok(touched)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,5 +995,43 @@ mod tests {
         assert_eq!(loaded.theme, "cyberpunk");
         assert_eq!(loaded.accent, "#10B981");
         assert_eq!(loaded.language, "ru");
+    }
+
+    #[test]
+    fn safe_backup_excludes_dpapi_secrets_and_preserves_existing_tokens() {
+        let mut acc = sample_account("acc-sec", "sec@example.com");
+        acc.encrypted_refresh_token = Some("DPAPI_SECRET_REFRESH_TOKEN".to_string());
+        acc.encrypted_password = Some("DPAPI_SECRET_PASSWORD".to_string());
+        acc.encrypted_totp_secret = Some("DPAPI_SECRET_TOTP".to_string());
+        acc.recovery_email = Some("backup@example.com".to_string());
+        acc.expires_at = Some("2027-01-15".to_string());
+
+        let mut settings = AppSettings::default();
+        settings.theme = "storm".to_string();
+        settings.language = "auto".to_string();
+        settings.custom_oauth_client_secret = Some("SUPER_SECRET_OAUTH".to_string());
+
+        let exported = export_safe_backup_json(&[acc.clone()], &settings).expect("export backup");
+        assert!(!exported.contains("DPAPI_SECRET_REFRESH_TOKEN"));
+        assert!(!exported.contains("DPAPI_SECRET_PASSWORD"));
+        assert!(!exported.contains("DPAPI_SECRET_TOTP"));
+        assert!(!exported.contains("SUPER_SECRET_OAUTH"));
+        assert!(exported.contains("backup@example.com"));
+
+        let mut target_accounts = vec![acc];
+        let mut target_settings = AppSettings::default();
+        let count = import_safe_backup_json(&exported, &mut target_accounts, &mut target_settings)
+            .expect("import backup");
+        assert_eq!(count, 1);
+        assert_eq!(
+            target_accounts[0].encrypted_refresh_token.as_deref(),
+            Some("DPAPI_SECRET_REFRESH_TOKEN")
+        );
+        assert_eq!(
+            target_accounts[0].encrypted_password.as_deref(),
+            Some("DPAPI_SECRET_PASSWORD")
+        );
+        assert_eq!(target_settings.theme, "storm");
+        assert_eq!(target_settings.language, "auto");
     }
 }
