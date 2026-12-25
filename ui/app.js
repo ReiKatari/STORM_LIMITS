@@ -1,0 +1,2031 @@
+(() => {
+  "use strict";
+
+  const THEMES = [
+    { id: "midnight", name: "MIDNIGHT", swatch: "#141026" },
+    { id: "night", name: "NIGHT", swatch: "#0F131D" },
+    { id: "dark", name: "DARK", swatch: "#141416" },
+    { id: "day", name: "DAY", swatch: "#F5F7FB" },
+    { id: "fantasy", name: "FANTASY", swatch: "#281936" },
+    { id: "cyberpunk", name: "CYBERPUNK", swatch: "#171029" },
+    { id: "warhammer", name: "WARHAMMER 40K", swatch: "#211E1D" },
+    { id: "elemental", name: "ELEMENTAL", swatch: "#14242B" },
+    { id: "storm", name: "STORM", swatch: "#182342" }
+  ];
+
+  const ACCENTS = [
+    "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981",
+    "#84CC16", "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0"
+  ];
+
+  const FONTS = [
+    { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
+    { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Segoe UI", sans-serif' },
+    { id: "Geist", label: "Geist Sans", family: '"Geist", "Inter", "Segoe UI", sans-serif' },
+    { id: "Manrope", label: "Manrope", family: '"Manrope", "Segoe UI", sans-serif' },
+    { id: "Outfit", label: "Outfit", family: '"Outfit", "Segoe UI", sans-serif' },
+    { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Segoe UI", sans-serif' },
+    { id: "Rubik", label: "Rubik", family: '"Rubik", "Segoe UI", sans-serif' },
+    { id: "Orbitron", label: "Orbitron", family: '"Orbitron", "Segoe UI", sans-serif' },
+    { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Cascadia Code", monospace' },
+    { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "JetBrains Mono", monospace' }
+  ];
+
+  const STORM_LANGS = window.STORM_LANGS || [];
+  const I18N = window.STORM_I18N || { en: {} };
+  let activeUpdateInfo = null;
+  let activeUpdateMirror = "storm";
+  let activeSettingsTab = "appearance";
+
+  function tr(key) {
+    const lang = (appState && appState.settings && appState.settings.language) || "ru";
+    const dict = I18N[lang] || I18N.en;
+    return dict[key] || I18N.en[key] || key;
+  }
+
+  function pluralRu(n, one, few, many) {
+    const abs = Math.abs(n) % 100;
+    const mod10 = abs % 10;
+    if (abs > 10 && abs < 20) return many;
+    if (mod10 > 1 && mod10 < 5) return few;
+    if (mod10 === 1) return one;
+    return many;
+  }
+
+  let appState = null;
+  let uiReadySent = false;
+  let peekPasswords = {};
+  let lastTotpRefreshWindow = 0;
+  let modalTotpWindowEnd = 0;
+
+  function sendIpc(cmd, payload = {}) {
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      window.ipc.postMessage(JSON.stringify({ cmd, payload }));
+    }
+  }
+
+  function hexToRgbTuple(hex) {
+    const s = (hex || "#8B5CF6").replace("#", "");
+    if (s.length !== 6) return "139, 92, 246";
+    const r = parseInt(s.slice(0, 2), 16);
+    const g = parseInt(s.slice(2, 4), 16);
+    const b = parseInt(s.slice(4, 6), 16);
+    return `${r}, ${g}, ${b}`;
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function quotaColor(frac, exhausted) {
+    if (exhausted || frac <= 0.01) return "#f43f5e";
+    if (frac < 0.25) return "#f43f5e";
+    if (frac < 0.55) return "#f59e0b";
+    return "#10b981";
+  }
+
+  function formatCountdown(isoStr) {
+    if (!isoStr) return "--:--:--";
+    const targetMs = Date.parse(isoStr);
+    if (Number.isNaN(targetMs)) return "--:--:--";
+    const diff = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+    const days = Math.floor(diff / 86400);
+    const hours = Math.floor((diff % 86400) / 3600);
+    const mins = Math.floor((diff % 3600) / 60);
+    const secs = diff % 60;
+    const pad = (v) => String(v).padStart(2, "0");
+    if (days > 0) {
+      return `${days}${tr("days_short")} ${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+    }
+    return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  }
+
+  function formatLocalReset(isoStr) {
+    if (!isoStr) return tr("no_timer");
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return tr("no_timer");
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    const tom = new Date(now.getTime() + 86400000);
+    const isTom =
+      d.getFullYear() === tom.getFullYear() &&
+      d.getMonth() === tom.getMonth() &&
+      d.getDate() === tom.getDate();
+    const timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (sameDay) return `${tr("today_at")} ${timeStr}`;
+    if (isTom) return `${tr("tomorrow_at")} ${timeStr}`;
+    const dateStr = d.toLocaleDateString([], { day: "2-digit", month: "short" });
+    return `${dateStr}, ${timeStr}`;
+  }
+
+  function formatElapsedDays(days) {
+    if (days == null || Number.isNaN(days)) return "--";
+    if (days < 1) {
+      const h = Math.max(1, Math.round(days * 24));
+      return `${h} ${tr("hours_short")}`;
+    }
+    return `${days.toFixed(1)} ${tr("days_short")}`;
+  }
+
+  function toDatetimeLocalValue(dateObj) {
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+  }
+
+  function applyThemeAndSettings(settings) {
+    if (!settings) return;
+    const classes = [`theme-${settings.theme || "midnight"}`];
+    if (settings.compact_mode) classes.push("compact-mode");
+    if (settings.sidebar_collapsed) classes.push("sidebar-collapsed");
+    document.body.className = classes.join(" ");
+
+    const langCode = settings.language || "ru";
+    const lp = STORM_LANGS.find((x) => x.code === langCode) || { code: langCode, rtl: false };
+    document.documentElement.lang = lp.code;
+    document.documentElement.dir = lp.rtl ? "rtl" : "ltr";
+
+    const accent = settings.accent || "#8B5CF6";
+    document.documentElement.style.setProperty("--accent", accent);
+    document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(accent));
+
+    const fontEntry = FONTS.find((f) => f.id === settings.font) || FONTS[0];
+    document.documentElement.style.setProperty("--font-family", fontEntry.family);
+
+    const scale = settings.scale === "auto" ? 1 : (parseInt(settings.scale, 10) || 100) / 100;
+    document.documentElement.style.setProperty("--ui-scale", String(scale));
+
+    const card = document.getElementById("settingsModalCard");
+    if (card) {
+      if (settings.settings_modal_w) card.style.width = `${Math.max(520, Math.min(1100, settings.settings_modal_w))}px`;
+      if (settings.settings_modal_h) card.style.height = `${Math.max(440, Math.min(900, settings.settings_modal_h))}px`;
+    }
+
+    document.getElementById("btnCompact").classList.toggle("active", !!settings.compact_mode);
+    const sbBtn = document.getElementById("btnToggleSidebar");
+    if (sbBtn) sbBtn.classList.toggle("active", !!settings.sidebar_collapsed);
+  }
+
+  /* Custom Centered Select Dropdown (Laws #50, #55, #57) */
+  function stormCloseSelectMenu() {
+    const existing = document.getElementById("stormSelectPortal");
+    if (existing) existing.remove();
+  }
+
+  function stormOpenSelectMenu(selectEl) {
+    stormCloseSelectMenu();
+    const portal = document.createElement("div");
+    portal.id = "stormSelectPortal";
+    portal.className = "ss-portal";
+    const menu = document.createElement("div");
+    menu.className = "ss-menu";
+
+    Array.from(selectEl.options).forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ss-item" + (opt.value === selectEl.value ? " selected" : "");
+      btn.innerHTML = `<span class="ss-mark"></span><span>${escapeHtml(opt.textContent)}</span>`;
+      btn.addEventListener("click", () => {
+        selectEl.value = opt.value;
+        selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+        stormSyncSelectTrigger(selectEl);
+        stormCloseSelectMenu();
+      });
+      menu.appendChild(btn);
+    });
+
+    let downOnBackdrop = false;
+    portal.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === portal; });
+    portal.addEventListener("click", (e) => {
+      if (e.target === portal && downOnBackdrop) stormCloseSelectMenu();
+    });
+    portal.appendChild(menu);
+    document.body.appendChild(portal);
+  }
+
+  function stormSyncSelectTrigger(selectEl) {
+    if (!selectEl) return;
+    selectEl.classList.add("storm-select-native");
+    let trig = selectEl.nextElementSibling;
+    if (!trig || !trig.classList.contains("storm-select-trigger")) {
+      trig = document.createElement("button");
+      trig.type = "button";
+      trig.className = "storm-select-trigger";
+      trig.addEventListener("click", () => stormOpenSelectMenu(selectEl));
+      selectEl.insertAdjacentElement("afterend", trig);
+    }
+    const selOpt = selectEl.options[selectEl.selectedIndex];
+    const lbl = selOpt ? selOpt.textContent : "";
+    trig.innerHTML = `<span>${escapeHtml(lbl)}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  }
+
+  function stormSyncAllSelects() {
+    document.querySelectorAll("select.storm-select").forEach(stormSyncSelectTrigger);
+  }
+
+  function populateLanguageSelect() {
+    const sel = document.getElementById("setLang");
+    if (!sel || sel.options.length === STORM_LANGS.length) return;
+    sel.innerHTML = STORM_LANGS.map(
+      (lp) => `<option value="${escapeHtml(lp.code)}">${escapeHtml(lp.endonym)}</option>`
+    ).join("");
+  }
+
+  function translateStaticUi() {
+    document.getElementById("brandSubtitle").textContent = tr("subtitle");
+    document.getElementById("btnCompact").title = tr("tip_compact");
+    document.getElementById("btnRefreshAll").title = tr("tip_refresh");
+    document.getElementById("btnSettings").title = tr("tip_settings");
+    document.getElementById("btnWinMin").title = tr("tip_min");
+    document.getElementById("btnWinMax").title = tr("tip_max");
+    document.getElementById("btnWinClose").title = tr("tip_close");
+    const sbToggle = document.getElementById("btnToggleSidebar");
+    if (sbToggle) sbToggle.title = tr("tip_sidebar");
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.getAttribute("data-i18n");
+      if (key) el.textContent = tr(key);
+    });
+    stormSyncAllSelects();
+  }
+
+  function accountWindowSortMetrics(acc, kind) {
+    const snap = acc.last_snapshot;
+    const w = snap ? (kind === "five_hour" ? snap.five_hour : snap.weekly) : null;
+    const other = snap ? (kind === "five_hour" ? snap.weekly : snap.five_hour) : null;
+    const rem = w ? w.remaining_fraction : 1.0;
+    const otherRem = other ? other.remaining_fraction : 1.0;
+    const blocked = !!(w && w.blocked_by_weekly);
+    let resetTs = Number.POSITIVE_INFINITY;
+    if (w && w.reset_time && !blocked && (!w.not_started || w.is_override)) {
+      const parsed = Date.parse(w.reset_time);
+      if (Number.isFinite(parsed)) resetTs = parsed;
+    } else if (blocked && snap && snap.weekly && snap.weekly.reset_time) {
+      const parsed = Date.parse(snap.weekly.reset_time);
+      if (Number.isFinite(parsed)) resetTs = parsed;
+    }
+    return { rem, otherRem, blocked, resetTs };
+  }
+
+  function getSortedAccounts() {
+    const accounts = (appState && appState.accounts) || [];
+    const mode = (appState && appState.settings && appState.settings.account_sort) || "default";
+    if (mode === "default" || accounts.length < 2) {
+      return accounts;
+    }
+    const is5h = mode.startsWith("five_hour");
+    const is7d = mode.startsWith("weekly");
+    if (!is5h && !is7d) return accounts;
+    const kind = is5h ? "five_hour" : "weekly";
+    const desc = !mode.endsWith("_asc");
+
+    return accounts
+      .map((acc, idx) => ({ acc, idx, m: accountWindowSortMetrics(acc, kind) }))
+      .sort((a, b) => {
+        const diff = desc ? b.m.rem - a.m.rem : a.m.rem - b.m.rem;
+        if (Math.abs(diff) > 0.0005) return diff;
+        if (a.m.blocked !== b.m.blocked) return a.m.blocked ? 1 : -1;
+        if (a.m.resetTs !== b.m.resetTs) return a.m.resetTs - b.m.resetTs;
+        const otherDiff = desc ? b.m.otherRem - a.m.otherRem : a.m.otherRem - b.m.otherRem;
+        if (Math.abs(otherDiff) > 0.0005) return otherDiff;
+        return a.idx - b.idx;
+      })
+      .map((x) => x.acc);
+  }
+
+  function renderSortControls() {
+    const mode = (appState && appState.settings && appState.settings.account_sort) || "default";
+    const arrow5h = mode === "five_hour_desc" ? " ↓" : mode === "five_hour_asc" ? " ↑" : "";
+    const arrow7d = mode === "weekly_desc" ? " ↓" : mode === "weekly_asc" ? " ↑" : "";
+
+    document.querySelectorAll("[data-sort-mode]").forEach((btn) => {
+      const target = btn.getAttribute("data-sort-mode");
+      if (target === "default") {
+        btn.classList.toggle("active", mode === "default");
+        btn.textContent = tr("sort_default");
+        btn.title = tr("sort_default_tip");
+      } else if (target === "five_hour") {
+        btn.classList.toggle("active", mode.startsWith("five_hour"));
+        btn.textContent = `${tr("five_hour_short")}${arrow5h}`;
+        btn.title = tr("sort_5h_tip");
+      } else if (target === "weekly") {
+        btn.classList.toggle("active", mode.startsWith("weekly"));
+        btn.textContent = `${tr("weekly_short")}${arrow7d}`;
+        btn.title = tr("sort_7d_tip");
+      }
+    });
+  }
+
+  function cycleAccountSort(target) {
+    if (!appState) return;
+    const cur = (appState.settings && appState.settings.account_sort) || "default";
+    let next = "default";
+    if (target === "five_hour") {
+      next = cur === "five_hour_desc" ? "five_hour_asc" : "five_hour_desc";
+    } else if (target === "weekly") {
+      next = cur === "weekly_desc" ? "weekly_asc" : "weekly_desc";
+    }
+    updateLiveSettings({ account_sort: next });
+    renderSortControls();
+    renderSidebarAccounts();
+    renderQuickStrip();
+    renderAccountsTab();
+  }
+
+  function renderSidebarAccounts() {
+    const container = document.getElementById("sidebarAccounts");
+    const compactBar = document.getElementById("compactAccountBar");
+    const badge = document.getElementById("accountsCountBadge");
+    const accounts = getSortedAccounts();
+    badge.textContent = String(accounts.length);
+    renderSortControls();
+
+    if (accounts.length === 0) {
+      container.innerHTML = `<div class="card-sub" style="padding: 8px 6px;">${escapeHtml(tr("no_timer"))}</div>`;
+      compactBar.innerHTML = "";
+      return;
+    }
+
+    container.innerHTML = accounts
+      .map((acc) => {
+        const active = acc.id === appState.active_account_id;
+        const snap = acc.last_snapshot;
+        const w5 = snap ? snap.five_hour : null;
+        const ww = snap ? snap.weekly : null;
+        const f5 = w5 ? w5.remaining_fraction : 1.0;
+        const fw = ww ? ww.remaining_fraction : 1.0;
+        const p5 = Math.round(f5 * 100);
+        const pw = Math.round(fw * 100);
+        const c5 = quotaColor(f5, w5 && w5.is_exhausted);
+        const cw = quotaColor(fw, ww && ww.is_exhausted);
+        const t5 = w5 && w5.reset_time && !w5.blocked_by_weekly && (!w5.not_started || w5.is_override) ? w5.reset_time : null;
+        const tw = ww && ww.reset_time && (!ww.not_started || ww.is_override) ? ww.reset_time : null;
+        const initial = escapeHtml((acc.effective_label || acc.email || "G").charAt(0).toUpperCase());
+        const avatarHtml = acc.avatar_url
+          ? `<img src="${escapeHtml(acc.avatar_url)}" alt=""/>`
+          : initial;
+        const expBadge = acc.days_until_expiry != null
+          ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span>`
+          : "";
+        const pwRemindBadge = acc.days_until_password_remind != null && acc.days_until_password_remind <= 7
+          ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}" title="${escapeHtml(tr("vault_pw_remind_label"))}: ${escapeHtml(acc.password_remind_at || "")}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span>`
+          : "";
+        const badgesHtml = expBadge || pwRemindBadge
+          ? `<div class="acc-tile-badges">${expBadge}${pwRemindBadge}</div>`
+          : "";
+
+        return `
+          <div class="acc-tile ${active ? "active" : ""}" data-select-acc="${escapeHtml(acc.id)}">
+            <div class="acc-tile-top">
+              <div class="acc-avatar">${avatarHtml}</div>
+              <div class="acc-tile-meta">
+                <div class="acc-tile-name">${escapeHtml(acc.effective_label)}</div>
+                <div class="acc-tile-tier">${escapeHtml(acc.tier || "Antigravity")}</div>
+              </div>
+              ${badgesHtml}
+            </div>
+            <div class="acc-tile-bars">
+              <div class="mini-bar-wrap">
+                <div class="mini-bar-label"><span>${escapeHtml(tr("five_hour_short"))}</span><span>${p5}%</span></div>
+                <div class="mini-track"><div class="mini-fill" style="width:${p5}%;background:${c5};"></div></div>
+              </div>
+              <div class="mini-bar-wrap">
+                <div class="mini-bar-label"><span>${escapeHtml(tr("weekly_short"))}</span><span>${pw}%</span></div>
+                <div class="mini-track"><div class="mini-fill" style="width:${pw}%;background:${cw};"></div></div>
+              </div>
+            </div>
+            <div class="acc-tile-timers">
+              <span data-countdown-iso="${escapeHtml(t5 || "")}">${t5 ? escapeHtml(formatCountdown(t5)) : "--:--"}</span>
+              <span style="text-align:right;" data-countdown-iso="${escapeHtml(tw || "")}">${tw ? escapeHtml(formatCountdown(tw)) : "--:--"}</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    compactBar.innerHTML = accounts
+      .map((acc) => {
+        const active = acc.id === appState.active_account_id;
+        return `<button class="compact-pill ${active ? "active" : ""}" data-select-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(acc.effective_label)}</button>`;
+      })
+      .join("");
+  }
+
+  function renderGlobalAlert() {
+    const wr = appState.whenreset;
+    const banner = document.getElementById("globalAlertBanner");
+    const navDot = document.getElementById("whenResetNavDot");
+    if (!wr) {
+      banner.classList.add("hidden");
+      navDot.classList.add("hidden");
+      return;
+    }
+
+    const showBanner = wr.is_recent_alert || wr.is_new_unseen;
+    navDot.classList.toggle("hidden", !showBanner);
+    banner.classList.toggle("hidden", !showBanner);
+
+    if (showBanner) {
+      const latest = (wr.events && wr.events[0]) || null;
+      document.getElementById("globalAlertTitle").textContent = tr("wr_global_alert");
+      const whenTxt = wr.last_reset_at ? formatLocalReset(wr.last_reset_at) : "";
+      const snippet = latest && latest.description ? latest.description.split("\n")[0] : "";
+      document.getElementById("globalAlertDesc").textContent = `${whenTxt}${snippet ? " - " + snippet : ""}`;
+    }
+  }
+
+  function formatExpiryShort(days) {
+    if (days == null) return "";
+    if (days < 0) return `${tr("expired_ago")} (${Math.abs(days)} ${tr("days_left_suffix")})`;
+    if (days === 0) return tr("expires_today");
+    return `${days} ${tr("days_left_suffix")}`;
+  }
+
+  function formatPwRemindShort(days) {
+    if (days == null) return "";
+    if (days < 0) return `${tr("pw_remind_overdue")} (${Math.abs(days)} ${tr("days_left_suffix")})`;
+    if (days === 0) return tr("pw_remind_today");
+    return `${days} ${tr("days_left_suffix")}`;
+  }
+
+  function expiryBadgeClass(days) {
+    if (days == null) return "";
+    if (days <= 0) return "crit";
+    if (days <= 7) return "warn";
+    return "";
+  }
+
+  function totpSecsRemaining() {
+    return Math.max(1, 30 - (Math.floor(Date.now() / 1000) % 30));
+  }
+
+  function renderHeroVaultPanel(acc) {
+    if (!acc) return "";
+    const loginTxt = acc.vault_login || acc.email || "";
+    const peekEntry = peekPasswords[acc.id];
+    const pwDisplay = peekEntry
+      ? peekEntry.value
+      : acc.has_password
+      ? tr("vault_saved_mask")
+      : tr("vault_not_set");
+    const secs = totpSecsRemaining();
+    const pct = Math.round((secs / 30) * 100);
+    const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
+    const timerCls = secs <= 5 ? "crit" : secs <= 10 ? "warn" : "";
+
+    const totpHtml = acc.has_totp_secret && acc.totp_code
+      ? `
+        <div class="totp-box" data-totp-acc="${escapeHtml(acc.id)}" data-totp-end="${acc.totp_window_end_unix || 0}">
+          <div class="totp-top">
+            <button class="totp-code-btn" data-copy-totp="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("vault_totp_short"))}">${escapeHtml(acc.totp_code)}</button>
+            <div class="vault-btns">
+              <span class="totp-timer-badge ${timerCls}" data-totp-secs>${secs}${escapeHtml(tr("secs_short"))}</span>
+              <button class="vault-mini-btn" data-copy-totp-key="${escapeHtml(acc.id)}" type="button" title="Key">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="totp-bar-track"><div class="totp-bar-fill" data-totp-bar style="width:${pct}%;background:${barColor};"></div></div>
+        </div>`
+      : `
+        <div class="vault-row">
+          <span class="vault-lbl">${escapeHtml(tr("vault_totp_short"))}</span>
+          <span class="vault-val" style="color:var(--muted);">${escapeHtml(tr("vault_not_set"))}</span>
+          <button class="vault-edit-btn" data-vault-acc="${escapeHtml(acc.id)}" type="button">+</button>
+        </div>`;
+
+    const expDate = acc.expires_at || tr("vault_not_set");
+    const expBadge = acc.days_until_expiry != null
+      ? `<span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span>`
+      : "";
+
+    const pwRemindRow = acc.password_remind_at
+      ? `
+        <div class="vault-row">
+          <span class="vault-lbl">${escapeHtml(tr("vault_pw_remind_short"))}</span>
+          <span class="vault-val tabular">${escapeHtml(acc.password_remind_at)}</span>
+          <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span>
+        </div>`
+      : "";
+
+    const se = appState.soonest_expiry;
+    const soonestHtml = se
+      ? `
+        <div class="soonest-exp-pill ${se.days_remaining <= 0 ? "urgent" : se.days_remaining <= 7 ? "soon" : ""}" data-select-acc="${escapeHtml(se.account_id)}">
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(tr("soonest_expiry_label"))}: <strong>${escapeHtml(se.account_label)}</strong></span>
+          <span class="exp-badge ${expiryBadgeClass(se.days_remaining)}">${escapeHtml(formatExpiryShort(se.days_remaining))}</span>
+        </div>`
+      : "";
+
+    const spr = appState.soonest_password_remind;
+    const soonestPwHtml = spr
+      ? `
+        <div class="soonest-exp-pill ${spr.days_remaining <= 0 ? "urgent" : spr.days_remaining <= 7 ? "soon" : ""}" data-select-acc="${escapeHtml(spr.account_id)}">
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(tr("soonest_pw_remind_label"))}: <strong>${escapeHtml(spr.account_label)}</strong></span>
+          <span class="exp-badge ${expiryBadgeClass(spr.days_remaining)}">${escapeHtml(formatPwRemindShort(spr.days_remaining))}</span>
+        </div>`
+      : "";
+
+    return `
+      <div class="hero-vault">
+        <div class="vault-head">
+          <span class="vault-title">${escapeHtml(tr("vault_panel_title"))} - ${escapeHtml(acc.effective_label)}</span>
+          <button class="vault-edit-btn" data-vault-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("vault_edit_btn"))}</button>
+        </div>
+        <div class="vault-row">
+          <span class="vault-lbl">${escapeHtml(tr("vault_login_label"))}</span>
+          <span class="vault-val mono" title="${escapeHtml(loginTxt)}">${escapeHtml(loginTxt)}</span>
+          <div class="vault-btns">
+            <button class="vault-mini-btn" data-copy-login="${escapeHtml(acc.id)}" type="button" title="Copy">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="vault-row">
+          <span class="vault-lbl">${escapeHtml(tr("vault_recovery_email_label"))}</span>
+          <span class="vault-val mono" style="${acc.recovery_email ? "" : "color:var(--muted);"}" title="${escapeHtml(acc.recovery_email || "")}">${escapeHtml(acc.recovery_email || tr("vault_not_set"))}</span>
+          <div class="vault-btns">
+            ${
+              acc.recovery_email
+                ? `<button class="vault-mini-btn" data-copy-recovery="${escapeHtml(acc.id)}" type="button" title="Copy">
+                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                   </button>`
+                : ""
+            }
+          </div>
+        </div>
+        <div class="vault-row">
+          <span class="vault-lbl">${escapeHtml(tr("vault_password_label"))}</span>
+          <span class="vault-val mono" style="${acc.has_password ? "" : "color:var(--muted);"}">${escapeHtml(pwDisplay)}</span>
+          <div class="vault-btns">
+            ${
+              acc.has_password
+                ? `<button class="vault-mini-btn" data-peek-pw="${escapeHtml(acc.id)}" type="button" title="Peek">
+                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                   </button>
+                   <button class="vault-mini-btn" data-copy-pw="${escapeHtml(acc.id)}" type="button" title="Copy">
+                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                   </button>`
+                : ""
+            }
+          </div>
+        </div>
+        ${pwRemindRow}
+        ${totpHtml}
+        <div class="vault-row">
+          <span class="vault-lbl">${escapeHtml(tr("vault_expiry_label"))}</span>
+          <span class="vault-val tabular" style="${acc.expires_at ? "" : "color:var(--muted);"}">${escapeHtml(expDate)}</span>
+          ${expBadge}
+        </div>
+        ${soonestHtml}
+        ${soonestPwHtml}
+      </div>`;
+  }
+
+  function renderHero() {
+    const card = document.getElementById("heroCard");
+    const accounts = appState.accounts || [];
+    const nr = appState.nearest_reset;
+    const activeAcc = accounts.find((a) => a.id === appState.active_account_id) || accounts[0] || null;
+
+    if (accounts.length === 0) {
+      card.innerHTML = `
+        <div class="onboarding-hero">
+          <div class="onboarding-copy">
+            <h2>${escapeHtml(tr("onboarding_title"))}</h2>
+            <p>${escapeHtml(tr("onboarding_desc"))}</p>
+            <div class="onboarding-actions">
+              <button class="btn-3d btn-primary" id="btnHeroGoogle" type="button">${escapeHtml(tr("add_google_account"))}</button>
+              <button class="btn-3d btn-ghost" id="btnHeroManual" type="button">${escapeHtml(tr("add_manual_timer"))}</button>
+            </div>
+          </div>
+          <div class="hero-ring-wrap">
+            <svg class="hero-ring-svg" viewBox="0 0 180 180">
+              <circle class="ring-track" cx="90" cy="90" r="74" stroke-width="12"/>
+              <circle class="ring-progress" cx="90" cy="90" r="74" stroke-width="12" stroke="var(--accent)"
+                stroke-dasharray="465" stroke-dashoffset="120"/>
+            </svg>
+            <div class="hero-ring-center">
+              <div class="hero-ring-pct">100%</div>
+              <div class="hero-ring-lbl">STORM</div>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const vaultHtml = renderHeroVaultPanel(activeAcc);
+
+    if (!nr) {
+      card.innerHTML = `
+        <div class="hero-layout">
+          <div class="hero-left">
+            <div class="hero-eyebrow"><span class="pulse-dot"></span>${escapeHtml(tr("nearest_reset_eyebrow"))}</div>
+            <div class="hero-timer">${escapeHtml(tr("status_ready"))}</div>
+            <div class="hero-meta-row">
+              <span class="pill-tag pill-emerald">${escapeHtml(activeAcc.effective_label)}</span>
+              <span class="pill-tag">${escapeHtml(activeAcc.tier)}</span>
+              <button class="btn-3d btn-ghost btn-sm" data-timers-acc="${escapeHtml(activeAcc.id)}" type="button">${escapeHtml(tr("configure_timers"))}</button>
+            </div>
+            <div class="hero-subline">${escapeHtml(tr("no_timer"))}</div>
+          </div>
+          ${vaultHtml}
+          <div class="hero-ring-wrap">
+            <svg class="hero-ring-svg" viewBox="0 0 180 180">
+              <circle class="ring-track" cx="90" cy="90" r="74" stroke-width="12"/>
+              <circle class="ring-progress" cx="90" cy="90" r="74" stroke-width="12" stroke="#10b981"
+                stroke-dasharray="465" stroke-dashoffset="0"/>
+            </svg>
+            <div class="hero-ring-center">
+              <div class="hero-ring-pct">100%</div>
+              <div class="hero-ring-lbl">${escapeHtml(tr("remaining_label"))}</div>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const pct = Math.round(nr.remaining_fraction * 100);
+    const col = quotaColor(nr.remaining_fraction, nr.is_exhausted);
+    const circ = 2 * Math.PI * 74;
+    const offset = circ * (1 - nr.remaining_fraction);
+    const kindLabel =
+      nr.window_kind === "five_hour" ? tr("five_hour_title") : tr("weekly_title");
+    const statusPill = nr.is_override
+      ? `<span class="pill-tag">${escapeHtml(tr("manual_override_badge"))}</span>`
+      : nr.is_exhausted
+      ? `<span class="pill-tag pill-rose">${escapeHtml(tr("status_exhausted"))}</span>`
+      : nr.not_started
+      ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("status_not_started"))}</span>`
+      : `<span class="pill-tag pill-emerald">${escapeHtml(tr("status_active"))}</span>`;
+
+    card.innerHTML = `
+      <div class="hero-layout">
+        <div class="hero-left">
+          <div class="hero-eyebrow"><span class="pulse-dot"></span>${escapeHtml(tr("nearest_reset_eyebrow"))}</div>
+          <div class="hero-timer" data-countdown-iso="${escapeHtml(nr.reset_time)}">${escapeHtml(formatCountdown(nr.reset_time))}</div>
+          <div class="hero-meta-row">
+            <span class="pill-tag">${escapeHtml(nr.account_label)}</span>
+            <span class="pill-tag">${escapeHtml(kindLabel)}</span>
+            ${statusPill}
+          </div>
+          <div class="hero-subline">${escapeHtml(tr("reset_at_label"))}: <strong class="tabular">${escapeHtml(formatLocalReset(nr.reset_time))}</strong> (${escapeHtml(nr.email)})</div>
+          <div class="hero-bar-wrap">
+            <div class="progress-track-lg">
+              <div class="progress-fill-lg" style="width:${pct}%;background:linear-gradient(90deg, var(--accent), ${col});"></div>
+            </div>
+          </div>
+        </div>
+        ${vaultHtml}
+        <div class="hero-ring-wrap">
+          <svg class="hero-ring-svg" viewBox="0 0 180 180">
+            <defs>
+              <linearGradient id="heroGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="var(--accent)"/>
+                <stop offset="100%" stop-color="${col}"/>
+              </linearGradient>
+            </defs>
+            <circle class="ring-track" cx="90" cy="90" r="74" stroke-width="12"/>
+            <circle class="ring-progress" cx="90" cy="90" r="74" stroke-width="12" stroke="url(#heroGrad)"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
+          </svg>
+          <div class="hero-ring-center">
+            <div class="hero-ring-pct">${pct}%</div>
+            <div class="hero-ring-lbl">${escapeHtml(tr("remaining_label"))}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderQuickStrip() {
+    const strip = document.getElementById("quickStrip");
+    const accounts = getSortedAccounts();
+    if (accounts.length < 2 || appState.settings.compact_mode) {
+      strip.classList.add("hidden");
+      return;
+    }
+    strip.classList.remove("hidden");
+    strip.innerHTML = accounts
+      .map((acc) => {
+        const active = acc.id === appState.active_account_id;
+        const snap = acc.last_snapshot;
+        const w5 = snap ? snap.five_hour : null;
+        const ww = snap ? snap.weekly : null;
+        const p5 = w5 ? Math.round(w5.remaining_fraction * 100) : 100;
+        const pw = ww ? Math.round(ww.remaining_fraction * 100) : 100;
+        const t5 = w5 && w5.reset_time && !w5.blocked_by_weekly && (!w5.not_started || w5.is_override) ? w5.reset_time : null;
+        const tw = ww && ww.reset_time && (!ww.not_started || ww.is_override) ? ww.reset_time : null;
+        return `
+          <div class="quick-acc-card ${active ? "active" : ""}" data-select-acc="${escapeHtml(acc.id)}">
+            <div class="quick-acc-head">
+              <div class="quick-acc-name">${escapeHtml(acc.effective_label)}</div>
+              <span class="pill-tag" style="height:22px;font-size:10.5px;">${escapeHtml(acc.tier)}</span>
+            </div>
+            <div class="quick-acc-stats">
+              <span>${escapeHtml(tr("five_hour_short"))}: <strong>${p5}%</strong></span>
+              <span data-countdown-iso="${escapeHtml(t5 || "")}">${t5 ? escapeHtml(formatCountdown(t5)) : "--:--"}</span>
+            </div>
+            <div class="quick-acc-stats">
+              <span>${escapeHtml(tr("weekly_short"))}: <strong>${pw}%</strong></span>
+              <span data-countdown-iso="${escapeHtml(tw || "")}">${tw ? escapeHtml(formatCountdown(tw)) : "--:--"}</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function renderGaugeCard(title, win, isWeekly, weeklyWin) {
+    const rem = win ? win.remaining_fraction : 1.0;
+    const pct = Math.round(rem * 100);
+    const usedPct = Math.round((1 - rem) * 100);
+    const exhausted = win ? win.is_exhausted : false;
+    const blocked = !!(win && win.blocked_by_weekly);
+    const capped = !!(win && win.capped_by_weekly);
+    const notStarted = win ? (win.not_started && !win.is_override) : true;
+    const col = quotaColor(rem, exhausted);
+    const circ = 2 * Math.PI * 46;
+    const offset = circ * (1 - rem);
+    const resetIso = win && !blocked && (!notStarted || win.is_override) ? win.reset_time : null;
+
+    let resetLine = `${escapeHtml(tr("reset_at_label"))}: ${escapeHtml(formatLocalReset(resetIso))}`;
+    if (blocked) {
+      const wIso = weeklyWin && weeklyWin.reset_time ? weeklyWin.reset_time : null;
+      resetLine = `${escapeHtml(tr("blocked_weekly_wait"))}${wIso ? `: ${escapeHtml(formatLocalReset(wIso))}` : ""}`;
+    } else if (capped && weeklyWin) {
+      const wPct = Math.round(weeklyWin.remaining_fraction * 100);
+      resetLine += `<div class="gauge-reset-at" style="margin-top:3px;">${escapeHtml(tr("capped_by_weekly"))}: ${wPct}% ${escapeHtml(tr("weekly_word"))} = ${pct}%</div>`;
+    }
+
+    let badge = `<span class="pill-tag pill-emerald">${escapeHtml(tr("status_active"))}</span>`;
+    if (blocked) {
+      badge = `<span class="pill-tag pill-rose">${escapeHtml(tr("status_exhausted"))}</span>`;
+    } else if (win && win.is_override) {
+      badge = `<span class="pill-tag">${escapeHtml(tr("manual_override_badge"))}</span>`;
+    } else if (exhausted) {
+      badge = `<span class="pill-tag pill-rose">${escapeHtml(tr("status_exhausted"))}</span>`;
+    } else if (!win || notStarted) {
+      badge = `<span class="pill-tag">${escapeHtml(tr("status_not_started"))}</span>`;
+    }
+
+    let paceHtml = "";
+    if (isWeekly && resetIso) {
+      const remMs = Math.max(0, Date.parse(resetIso) - Date.now());
+      const weekMs = 7 * 86400 * 1000;
+      const elapsedPct = Math.min(100, Math.max(0, Math.round(((weekMs - remMs) / weekMs) * 100)));
+      paceHtml = `
+        <div class="pace-box">
+          <div class="pace-labels">
+            <span>${escapeHtml(tr("used_label"))}: <strong>${usedPct}%</strong></span>
+            <span>${escapeHtml(tr("week_elapsed_label"))}: <strong>${elapsedPct}%</strong></span>
+          </div>
+          <div class="pace-track" title="${escapeHtml(tr("pace_label"))}">
+            <div class="pace-fill" style="width:${usedPct}%;background:${col};"></div>
+            <div class="pace-marker" style="left:${elapsedPct}%;"></div>
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="card gauge-card">
+        <div class="card-head" style="margin-bottom:0;">
+          <h3 class="card-title">${escapeHtml(title)}</h3>
+          ${badge}
+        </div>
+        <div class="gauge-body">
+          <div class="gauge-ring-box">
+            <svg viewBox="0 0 112 112">
+              <circle class="ring-track" cx="56" cy="56" r="46" stroke-width="10"/>
+              <circle class="ring-progress" cx="56" cy="56" r="46" stroke-width="10" stroke="${col}"
+                stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
+            </svg>
+            <div class="gauge-ring-text">
+              <div class="gauge-pct">${pct}%</div>
+              <div class="gauge-sub">${escapeHtml(tr("remaining_label"))}</div>
+            </div>
+          </div>
+          <div class="gauge-info">
+            <div class="gauge-timer" data-countdown-iso="${escapeHtml(resetIso || "")}">${resetIso ? escapeHtml(formatCountdown(resetIso)) : "--:--:--"}</div>
+            <div class="gauge-reset-at">${resetLine}</div>
+          </div>
+        </div>
+        ${paceHtml}
+      </div>`;
+  }
+
+  function renderActiveAccountDetails() {
+    const activeBar = document.getElementById("activeAccBar");
+    const dual = document.getElementById("dualGrid");
+    const claudeStrip = document.getElementById("claudeStrip");
+    const modelsCard = document.getElementById("modelsCard");
+    const modelsGrid = document.getElementById("modelsGrid");
+    const modelsCountPill = document.getElementById("modelsCountPill");
+    const modelsSub = document.getElementById("modelsSub");
+
+    const accounts = appState.accounts || [];
+    const acc = accounts.find((a) => a.id === appState.active_account_id) || accounts[0];
+
+    if (!acc) {
+      activeBar.classList.add("hidden");
+      dual.innerHTML = "";
+      claudeStrip.classList.add("hidden");
+      modelsCard.classList.add("hidden");
+      return;
+    }
+
+    activeBar.classList.remove("hidden");
+    const initial = escapeHtml((acc.effective_label || "G").charAt(0).toUpperCase());
+    const avatarHtml = acc.avatar_url ? `<img src="${escapeHtml(acc.avatar_url)}" alt=""/>` : initial;
+    activeBar.innerHTML = `
+      <div class="active-acc-info">
+        <div class="acc-avatar" style="width:34px;height:34px;font-size:13px;">${avatarHtml}</div>
+        <div style="min-width:0;">
+          <div class="card-title">${escapeHtml(acc.effective_label)}</div>
+          <div class="card-sub">${escapeHtml(acc.email)} - ${escapeHtml(acc.tier || "Antigravity")}</div>
+        </div>
+      </div>
+      <div class="active-acc-actions">
+        <button class="btn-3d btn-ghost btn-sm" data-vault-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("vault_edit_btn"))}</button>
+        <button class="btn-3d btn-ghost btn-sm" data-refresh-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("refresh_btn"))}</button>
+        <button class="btn-3d btn-primary btn-sm" data-timers-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("configure_timers"))}</button>
+      </div>`;
+
+    const snap = acc.last_snapshot;
+    dual.innerHTML =
+      renderGaugeCard(tr("five_hour_title"), snap ? snap.five_hour : null, false, snap ? snap.weekly : null) +
+      renderGaugeCard(tr("weekly_title"), snap ? snap.weekly : null, true, null);
+
+    const c5 = snap ? snap.claude_five_hour : null;
+    const cw = snap ? snap.claude_weekly : null;
+    if ((c5 || cw) && !appState.settings.compact_mode) {
+      claudeStrip.classList.remove("hidden");
+      const buildClaudeCard = (label, win) => {
+        if (!win) return "";
+        const pct = Math.round(win.remaining_fraction * 100);
+        const col = quotaColor(win.remaining_fraction, win.is_exhausted);
+        const rt = win.reset_time && !win.not_started && !win.blocked_by_weekly ? win.reset_time : null;
+        return `
+          <div class="card claude-mini-card">
+            <div>
+              <div class="card-title" style="font-size:13px;">${escapeHtml(tr("claude_pool_title"))} - ${escapeHtml(label)}</div>
+              <div class="card-sub">${rt ? escapeHtml(formatLocalReset(rt)) : escapeHtml(tr("status_not_started"))}</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="model-pct" style="color:${col};font-size:15px;">${pct}%</div>
+              <div class="card-sub tabular" data-countdown-iso="${escapeHtml(rt || "")}">${rt ? escapeHtml(formatCountdown(rt)) : "--:--"}</div>
+            </div>
+          </div>`;
+      };
+      claudeStrip.innerHTML =
+        buildClaudeCard(tr("five_hour_short"), c5) +
+        buildClaudeCard(tr("weekly_short"), cw);
+    } else {
+      claudeStrip.classList.add("hidden");
+    }
+
+    const models = (snap && snap.models) || [];
+    if (models.length === 0 || appState.settings.compact_mode) {
+      modelsCard.classList.add("hidden");
+      return;
+    }
+
+    modelsCard.classList.remove("hidden");
+    modelsSub.textContent = `${acc.effective_label} (${acc.email})`;
+    const lang = appState.settings.language || "ru";
+    const word =
+      lang === "ru"
+        ? pluralRu(models.length, tr("models_count_one"), tr("models_count_few"), tr("models_count_many"))
+        : tr("models_count_many");
+    modelsCountPill.textContent = `${models.length} ${word}`;
+
+    modelsGrid.innerHTML = models
+      .map((m) => {
+        const pct = Math.round(m.remaining_fraction * 100);
+        const col = quotaColor(m.remaining_fraction, m.is_exhausted);
+        const winLbl = m.window_kind === "weekly" ? tr("weekly_title") : tr("five_hour_title");
+        const timerHtml = m.not_started || !m.reset_time
+          ? `<span>${escapeHtml(tr("status_not_started"))}</span>`
+          : `<span data-countdown-iso="${escapeHtml(m.reset_time)}">${escapeHtml(formatCountdown(m.reset_time))}</span>`;
+        return `
+          <div class="model-item">
+            <div class="model-top">
+              <span class="model-name" title="${escapeHtml(m.model_id)}">${escapeHtml(m.display_name)}</span>
+              <span class="model-group-tag">${escapeHtml(m.group)}</span>
+              <span class="model-pct" style="color:${col};">${pct}%</span>
+            </div>
+            <div class="mini-track"><div class="mini-fill" style="width:${pct}%;background:${col};"></div></div>
+            <div class="model-foot">
+              <span>${escapeHtml(winLbl)}</span>
+              ${timerHtml}
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function renderWhenResetCards() {
+    const wr = appState.whenreset;
+    const compactCard = document.getElementById("wrCompactCard");
+    const fullView = document.getElementById("whenResetFullView");
+
+    if (!wr) {
+      const loadingHtml = `<div class="card-sub">whenreset.dev/ru/gemini...</div>`;
+      compactCard.innerHTML = `<div class="card-head"><h2 class="card-title">${escapeHtml(tr("wr_title"))}</h2></div>${loadingHtml}`;
+      fullView.innerHTML = `<div class="card">${loadingHtml}</div>`;
+      return;
+    }
+
+    const statsHtml = `
+      <div class="wr-stats-row">
+        <div class="wr-stat-box">
+          <div class="wr-stat-val">${escapeHtml(formatElapsedDays(wr.elapsed_days))}</div>
+          <div class="wr-stat-lbl">${escapeHtml(tr("wr_since_last"))}</div>
+        </div>
+        <div class="wr-stat-box">
+          <div class="wr-stat-val">${wr.resets_last_30_days || 0}</div>
+          <div class="wr-stat-lbl">${escapeHtml(tr("wr_30d"))}</div>
+        </div>
+        <div class="wr-stat-box">
+          <div class="wr-stat-val">${wr.median_gap_hours ? `${Math.round(wr.median_gap_hours)} ${tr("hours_short")}` : "--"}</div>
+          <div class="wr-stat-lbl">${escapeHtml(tr("wr_median"))}</div>
+        </div>
+        <div class="wr-stat-box">
+          <div class="wr-stat-val">${wr.estimated_next_at ? escapeHtml(formatLocalReset(wr.estimated_next_at)) : "--"}</div>
+          <div class="wr-stat-lbl">${escapeHtml(tr("wr_est_next"))}</div>
+        </div>
+      </div>`;
+
+    const latest = (wr.events && wr.events[0]) || null;
+    compactCard.innerHTML = `
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">${escapeHtml(tr("wr_title"))}</h2>
+          <p class="card-sub">${wr.last_reset_at ? `${escapeHtml(tr("reset_at_label"))}: ${escapeHtml(formatLocalReset(wr.last_reset_at))}` : ""}</p>
+        </div>
+        <button class="btn-3d btn-ghost btn-sm" data-open-url="https://whenreset.dev/ru/gemini" type="button">whenreset.dev</button>
+      </div>
+      ${statsHtml}
+      ${
+        latest
+          ? `<div class="wr-event-item">
+               <div class="wr-event-top">
+                 <span class="wr-event-author">${escapeHtml(latest.author || "Varun Mohan")}</span>
+                 <span class="wr-event-date">${escapeHtml(formatLocalReset(latest.published_at))}</span>
+               </div>
+               <div class="wr-event-desc">${escapeHtml(latest.description)}</div>
+             </div>`
+          : ""
+      }`;
+
+    const eventsHtml = (wr.events || [])
+      .map(
+        (ev) => `
+        <div class="wr-event-item">
+          <div class="wr-event-top">
+            <span class="wr-event-author">${escapeHtml(ev.title || ev.author)}</span>
+            <span class="wr-event-date">${escapeHtml(formatLocalReset(ev.published_at))}</span>
+          </div>
+          <div class="wr-event-desc">${escapeHtml(ev.description)}</div>
+          <button class="wr-link-btn" data-open-url="${escapeHtml(ev.url || "https://whenreset.dev/ru/gemini")}" type="button">${escapeHtml(ev.url || "whenreset.dev")}</button>
+        </div>`
+      )
+      .join("");
+
+    fullView.innerHTML = `
+      <div class="card">
+        ${statsHtml}
+        <div class="wr-events-list">${eventsHtml || `<div class="card-sub">${escapeHtml(wr.last_error || "")}</div>`}</div>
+      </div>`;
+  }
+
+  function renderAccountsTab() {
+    const grid = document.getElementById("accountsGrid");
+    const accounts = getSortedAccounts();
+    if (accounts.length === 0) {
+      grid.innerHTML = `<div class="card"><p class="card-sub">${escapeHtml(tr("onboarding_desc"))}</p></div>`;
+      return;
+    }
+
+    grid.innerHTML = accounts
+      .map((acc) => {
+        const active = acc.id === appState.active_account_id;
+        const snap = acc.last_snapshot;
+        const w5 = snap ? snap.five_hour : null;
+        const ww = snap ? snap.weekly : null;
+        const p5 = w5 ? Math.round(w5.remaining_fraction * 100) : 100;
+        const pw = ww ? Math.round(ww.remaining_fraction * 100) : 100;
+        const t5 = w5 && w5.reset_time && !w5.blocked_by_weekly && (!w5.not_started || w5.is_override) ? w5.reset_time : null;
+        const tw = ww && ww.reset_time && (!ww.not_started || ww.is_override) ? ww.reset_time : null;
+        const initial = escapeHtml((acc.effective_label || "G").charAt(0).toUpperCase());
+        const avatarHtml = acc.avatar_url
+          ? `<img src="${escapeHtml(acc.avatar_url)}" alt=""/>`
+          : initial;
+
+        return `
+          <div class="card acc-full-card">
+            <div class="acc-full-head">
+              <div class="acc-avatar" style="width:40px;height:40px;font-size:15px;">${avatarHtml}</div>
+              <div style="min-width:0;flex:1;">
+                <div class="card-title">${escapeHtml(acc.effective_label)}</div>
+                <div class="card-sub">${escapeHtml(acc.email)}</div>
+              </div>
+              ${active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>` : `<span class="pill-tag">${escapeHtml(acc.tier)}</span>`}
+            </div>
+            <div class="mini-bar-wrap">
+              <div class="mini-bar-label">
+                <span>${escapeHtml(tr("five_hour_title"))} (${p5}%)</span>
+                <span data-countdown-iso="${escapeHtml(t5 || "")}">${t5 ? escapeHtml(formatCountdown(t5)) : "--:--:--"}</span>
+              </div>
+              <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${p5}%;background:${quotaColor(p5 / 100, false)};"></div></div>
+            </div>
+            <div class="mini-bar-wrap">
+              <div class="mini-bar-label">
+                <span>${escapeHtml(tr("weekly_title"))} (${pw}%)</span>
+                <span data-countdown-iso="${escapeHtml(tw || "")}">${tw ? escapeHtml(formatCountdown(tw)) : "--:--:--"}</span>
+              </div>
+              <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${pw}%;background:${quotaColor(pw / 100, false)};"></div></div>
+            </div>
+            ${acc.recovery_email ? `<div class="card-sub">${escapeHtml(tr("vault_recovery_email_label"))}: <strong>${escapeHtml(acc.recovery_email)}</strong></div>` : ""}
+            ${acc.password_remind_at ? `<div class="card-sub">${escapeHtml(tr("vault_pw_remind_short"))}: <strong>${escapeHtml(acc.password_remind_at)}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span></div>` : ""}
+            ${acc.expires_at ? `<div class="card-sub">${escapeHtml(tr("vault_expiry_label"))}: <strong>${escapeHtml(acc.expires_at)}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span></div>` : ""}
+            ${acc.last_error ? `<div class="card-sub" style="color:#fb7185;">${escapeHtml(acc.last_error)}</div>` : ""}
+            <div class="acc-full-actions">
+              ${!active ? `<button class="btn-3d btn-primary btn-sm" data-select-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("switch_account"))}</button>` : ""}
+              <button class="btn-3d btn-ghost btn-sm" data-vault-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("vault_edit_btn"))}</button>
+              <button class="btn-3d btn-ghost btn-sm" data-timers-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("configure_timers"))}</button>
+              <button class="btn-3d btn-ghost btn-sm" data-refresh-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("refresh_btn"))}</button>
+              <button class="btn-3d btn-ghost btn-sm" data-rename-acc="${escapeHtml(acc.id)}" data-alias="${escapeHtml(acc.alias || "")}" type="button">${escapeHtml(tr("rename_btn"))}</button>
+              <button class="btn-3d btn-danger btn-sm" data-delete-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("delete_btn"))}</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function switchSettingsTab(tab) {
+    activeSettingsTab = tab || "appearance";
+    document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-settings-tab") === activeSettingsTab);
+    });
+    const map = {
+      appearance: "spAppearance",
+      system: "spSystem",
+      guide: "spGuide",
+      about: "spAbout"
+    };
+    Object.keys(map).forEach((k) => {
+      const el = document.getElementById(map[k]);
+      if (el) el.classList.toggle("active", k === activeSettingsTab);
+    });
+  }
+
+  function renderStatusBar() {
+    if (!appState) return;
+    const ver = appState.version || "1.0.6";
+    const s = appState.settings || {};
+    const accounts = appState.accounts || [];
+    const sbBrand = document.getElementById("sbBrand");
+    const sbDot = document.getElementById("sbDot");
+    const sbState = document.getElementById("sbStateText");
+    const sbSum = document.getElementById("sbSummary");
+    const sbTheme = document.getElementById("sbThemeBtn");
+    const sbLang = document.getElementById("sbLangBtn");
+
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${ver}`;
+    if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
+    if (sbState) sbState.textContent = appState.is_refreshing ? tr("syncing_status") : tr("live_status");
+
+    if (sbSum) {
+      const nr = appState.nearest_reset;
+      const accPart = `${tr("nav_accounts")}: ${accounts.length}`;
+      if (nr && nr.reset_time) {
+        const kind = nr.window_kind === "five_hour" ? tr("five_hour_short") : tr("weekly_short");
+        sbSum.innerHTML = `${escapeHtml(accPart)} - ${escapeHtml(nr.account_label)} (${escapeHtml(kind)}): <strong class="tabular" data-countdown-iso="${escapeHtml(nr.reset_time)}">${escapeHtml(formatCountdown(nr.reset_time))}</strong>`;
+      } else {
+        sbSum.textContent = `${accPart} - ${tr("no_timer")}`;
+      }
+    }
+
+    const th = THEMES.find((t) => t.id === s.theme) || THEMES[0];
+    if (sbTheme) sbTheme.textContent = th.name;
+    const lp = STORM_LANGS.find((l) => l.code === s.language) || { endonym: "Русский" };
+    if (sbLang) sbLang.textContent = lp.endonym;
+  }
+
+  function renderGuideAndAbout() {
+    if (!appState) return;
+    const lang = (appState.settings && appState.settings.language) || "ru";
+    const guides = (window.STORM_GUIDES && (window.STORM_GUIDES[lang] || window.STORM_GUIDES.en)) || [];
+    const gEl = document.getElementById("guideList");
+    if (gEl) {
+      gEl.innerHTML = guides
+        .map(([title, body]) => `
+          <div class="guide-item">
+            <div class="guide-item-title">${escapeHtml(title)}</div>
+            <div class="guide-item-body">${escapeHtml(body)}</div>
+          </div>`)
+        .join("");
+    }
+    const ver = appState.version || "1.0.6";
+    const av = document.getElementById("aboutVersion");
+    if (av) av.textContent = ver;
+    const ai = document.getElementById("aboutIcon");
+    if (ai && appState.app_icon_data_uri) ai.src = appState.app_icon_data_uri;
+    const ui = document.getElementById("updIcon");
+    if (ui && appState.app_icon_data_uri) ui.src = appState.app_icon_data_uri;
+
+    const sys = document.getElementById("aboutSysCard");
+    if (sys) {
+      const count = (appState.accounts || []).length;
+      sys.innerHTML = `
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><span class="about-sys-val">Windows x64</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><span class="about-sys-val">Rust + WebView2</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><span class="about-sys-val">Windows DPAPI + .bak2</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_accounts"))}</span><span class="about-sys-val">${count}</span></div>`;
+    }
+  }
+
+  function renderSettingsModal() {
+    const s = appState.settings;
+    populateLanguageSelect();
+    document.getElementById("setLang").value = s.language || "ru";
+    document.getElementById("setScale").value = s.scale || "auto";
+    document.getElementById("setRefresh").value = String(s.refresh_interval_secs || 180);
+    document.getElementById("setAlwaysOnTop").checked = !!s.always_on_top;
+    const ctt = document.getElementById("setCloseToTray");
+    if (ctt) ctt.checked = s.close_to_tray !== false;
+    const acu = document.getElementById("setAutoCheckUpdates");
+    if (acu) acu.checked = s.auto_check_updates !== false;
+    document.getElementById("setClientId").value = s.custom_oauth_client_id || "";
+    document.getElementById("setClientSecret").value = s.custom_oauth_client_secret || "";
+
+    document.getElementById("themeChips").innerHTML = THEMES.map(
+      (t) => `
+      <button class="theme-chip ${s.theme === t.id ? "active" : ""}" data-theme="${t.id}" type="button">
+        <span class="theme-swatch" style="background:${t.swatch};"></span>
+        <span>${t.name}</span>
+      </button>`
+    ).join("");
+
+    document.getElementById("accentDots").innerHTML = ACCENTS.map(
+      (hex) => `
+      <button class="accent-dot ${(s.accent || "").toUpperCase() === hex ? "active" : ""}"
+        data-accent="${hex}" style="background:${hex};" type="button" title="${hex}"></button>`
+    ).join("");
+
+    const fp = document.getElementById("fontPills");
+    if (fp) {
+      fp.innerHTML = FONTS.map(
+        (f) => `<button class="font-pill ${(s.font || "Inter") === f.id ? "active" : ""}" data-font="${escapeHtml(f.id)}" style="font-family:${escapeHtml(f.family)};" type="button">${escapeHtml(f.label)}</button>`
+      ).join("");
+    }
+
+    renderGuideAndAbout();
+    switchSettingsTab(activeSettingsTab);
+    stormSyncAllSelects();
+  }
+
+  function sync5hDateFromInputs() {
+    const h = parseInt(document.getElementById("t5hHours").value, 10) || 0;
+    const m = parseInt(document.getElementById("t5hMins").value, 10) || 0;
+    const target = new Date(Date.now() + (h * 60 + m) * 60000);
+    document.getElementById("t5hDate").value = toDatetimeLocalValue(target);
+  }
+
+  function syncWeekDateFromInputs() {
+    const d = parseInt(document.getElementById("tWeekDays").value, 10) || 0;
+    const h = parseInt(document.getElementById("tWeekHours").value, 10) || 0;
+    const target = new Date(Date.now() + (d * 24 + h) * 3600000);
+    document.getElementById("tWeekDate").value = toDatetimeLocalValue(target);
+  }
+
+  function openTimersModal(accId) {
+    const acc = (appState.accounts || []).find((a) => a.id === accId);
+    if (!acc) return;
+    document.getElementById("tAccId").value = acc.id;
+    document.getElementById("timersModalTitle").textContent = `${tr("timers_modal_title")} - ${acc.effective_label}`;
+
+    const snap = acc.last_snapshot;
+    const r5Iso = acc.override_5h_reset || (snap && snap.five_hour && snap.five_hour.reset_time) || null;
+    const rwIso = acc.override_weekly_reset || (snap && snap.weekly && snap.weekly.reset_time) || null;
+    const rem5 = acc.override_5h_remaining != null
+      ? acc.override_5h_remaining
+      : snap && snap.five_hour
+      ? snap.five_hour.remaining_fraction
+      : 1.0;
+    const remW = acc.override_weekly_remaining != null
+      ? acc.override_weekly_remaining
+      : snap && snap.weekly
+      ? snap.weekly.remaining_fraction
+      : 1.0;
+
+    document.getElementById("t5hRem").value = String(Math.round(rem5 * 100));
+    document.getElementById("tWeekRem").value = String(Math.round(remW * 100));
+
+    if (r5Iso && Date.parse(r5Iso) > Date.now()) {
+      const diffMin = Math.max(1, Math.round((Date.parse(r5Iso) - Date.now()) / 60000));
+      document.getElementById("t5hHours").value = String(Math.floor(diffMin / 60));
+      document.getElementById("t5hMins").value = String(diffMin % 60);
+      document.getElementById("t5hDate").value = toDatetimeLocalValue(new Date(r5Iso));
+    } else {
+      document.getElementById("t5hHours").value = "4";
+      document.getElementById("t5hMins").value = "59";
+      sync5hDateFromInputs();
+    }
+
+    if (rwIso && Date.parse(rwIso) > Date.now()) {
+      const diffHr = Math.max(1, Math.round((Date.parse(rwIso) - Date.now()) / 3600000));
+      document.getElementById("tWeekDays").value = String(Math.floor(diffHr / 24));
+      document.getElementById("tWeekHours").value = String(diffHr % 24);
+      document.getElementById("tWeekDate").value = toDatetimeLocalValue(new Date(rwIso));
+    } else {
+      document.getElementById("tWeekDays").value = "6";
+      document.getElementById("tWeekHours").value = "23";
+      syncWeekDateFromInputs();
+    }
+
+    document.getElementById("timersModal").classList.remove("hidden");
+  }
+
+  const EYE_OPEN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const EYE_OFF_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+  function setSecretToggleState(inputEl, btnEl, visible) {
+    inputEl.type = visible ? "text" : "password";
+    btnEl.classList.toggle("active", visible);
+    btnEl.innerHTML = visible ? EYE_OFF_SVG : EYE_OPEN_SVG;
+  }
+
+  function openVaultModal(accId) {
+    const acc = (appState.accounts || []).find((a) => a.id === accId);
+    if (!acc) return;
+    document.getElementById("vAccId").value = acc.id;
+    document.getElementById("vaultModalTitle").textContent = `${tr("vault_modal_title")} - ${acc.effective_label}`;
+    document.getElementById("vLogin").value = acc.vault_login || acc.email || "";
+    document.getElementById("vRecoveryEmail").value = acc.recovery_email || "";
+    const pwEl = document.getElementById("vPassword");
+    const pwBtn = document.getElementById("btnTogglePwVis");
+    pwEl.value = "";
+    setSecretToggleState(pwEl, pwBtn, false);
+    pwEl.placeholder = acc.has_password ? tr("vault_saved_mask") : "••••••••";
+    document.getElementById("vClearPw").checked = false;
+    document.getElementById("vPasswordRemind").value = acc.password_remind_at || "";
+    const totpEl = document.getElementById("vTotpSecret");
+    const totpBtn = document.getElementById("btnToggleTotpVis");
+    totpEl.value = "";
+    setSecretToggleState(totpEl, totpBtn, false);
+    totpEl.placeholder = acc.has_totp_secret ? tr("vault_saved_mask") : "JBSW Y3DP EHPK 3PXP";
+    document.getElementById("vClearTotp").checked = false;
+    document.getElementById("vExpiresAt").value = acc.expires_at || "";
+    document.getElementById("vTotpPreviewBox").classList.add("hidden");
+    modalTotpWindowEnd = 0;
+
+    document.getElementById("vaultModal").classList.remove("hidden");
+    if (acc.has_password || acc.has_totp_secret) {
+      sendIpc("vault_reveal", { id: acc.id, field: "both", mode: "edit" });
+    }
+  }
+
+  function renderAll() {
+    if (!appState) return;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.6"}`;
+    if (appState.app_icon_data_uri) {
+      document.getElementById("titleIcon").src = appState.app_icon_data_uri;
+      document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
+    }
+
+    document.getElementById("syncDot").classList.toggle("syncing", !!appState.is_refreshing);
+    document.getElementById("refreshSvg").classList.toggle("spinning", !!appState.is_refreshing);
+    document.getElementById("oauthModal").classList.toggle("hidden", !appState.oauth_in_progress);
+
+    applyThemeAndSettings(appState.settings);
+    translateStaticUi();
+    renderGlobalAlert();
+    renderSidebarAccounts();
+    renderHero();
+    renderQuickStrip();
+    renderActiveAccountDetails();
+    renderWhenResetCards();
+    renderAccountsTab();
+    renderSettingsModal();
+    renderStatusBar();
+  }
+
+  function updateLiveSettings(patch) {
+    if (!appState) return;
+    const next = Object.assign({}, appState.settings, patch);
+    appState.settings = next;
+    applyThemeAndSettings(next);
+    translateStaticUi();
+    sendIpc("update_settings", next);
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll(".nav-pill").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+    });
+    document.getElementById("tabHome").classList.toggle("active", tab === "home");
+    document.getElementById("tabAccounts").classList.toggle("active", tab === "accounts");
+    document.getElementById("tabWhenReset").classList.toggle("active", tab === "whenreset");
+  }
+
+  const ALL_MODAL_IDS = ["exitConfirmModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
+
+  function closeTopmostModal() {
+    if (document.getElementById("stormSelectPortal")) {
+      stormCloseSelectMenu();
+      return true;
+    }
+    for (const id of ALL_MODAL_IDS) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains("hidden")) {
+        el.classList.add("hidden");
+        return true;
+      }
+    }
+    const om = document.getElementById("oauthModal");
+    if (om && !om.classList.contains("hidden")) {
+      sendIpc("oauth_cancel");
+      return true;
+    }
+    return false;
+  }
+
+  function formatBytes(n) {
+    if (!n || n <= 0) return "";
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+    return `${n} B`;
+  }
+
+  function renderUpdateModalMirror() {
+    if (!activeUpdateInfo) return;
+    const info = activeUpdateInfo;
+    const hasSgw = !!info.sgw_download_url;
+    const hasGh = !!info.github_download_url;
+    if (activeUpdateMirror === "storm" && !hasSgw && hasGh) activeUpdateMirror = "github";
+    if (activeUpdateMirror === "github" && !hasGh && hasSgw) activeUpdateMirror = "storm";
+
+    document.querySelectorAll("[data-umir]").forEach((btn) => {
+      const m = btn.getAttribute("data-umir");
+      btn.classList.toggle("active", m === activeUpdateMirror);
+      btn.disabled = (m === "storm" && !hasSgw) || (m === "github" && !hasGh);
+    });
+
+    const sz = activeUpdateMirror === "storm" ? (info.sgw_asset_size || info.asset_size) : (info.github_asset_size || info.asset_size);
+    const chips = [];
+    if (info.published_at) chips.push(`<span class="pill-tag">${escapeHtml(info.published_at.slice(0, 10))}</span>`);
+    if (sz > 0) chips.push(`<span class="pill-tag">${escapeHtml(formatBytes(sz))}</span>`);
+    chips.push(`<span class="pill-tag">${activeUpdateMirror === "storm" ? "STORM GAMES WORLD" : "GitHub"}</span>`);
+    document.getElementById("updMetaChips").innerHTML = chips.join("");
+  }
+
+  function openUpdateModal(info) {
+    activeUpdateInfo = info;
+    activeUpdateMirror = info.sgw_download_url ? "storm" : "github";
+    document.getElementById("updCurVer").textContent = info.current_version || "1.0.6";
+    document.getElementById("updNewVer").textContent = info.latest_version || "";
+    const lang = (appState && appState.settings && appState.settings.language) || "ru";
+    const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
+    document.getElementById("updNotesBox").textContent = localized || info.title || "";
+    document.getElementById("updProgWrap").classList.add("hidden");
+    document.getElementById("updProgFill").style.width = "0%";
+    const btn = document.getElementById("btnStartUpdate");
+    btn.disabled = false;
+    btn.textContent = tr("update_now");
+    renderUpdateModalMirror();
+    document.getElementById("updateModal").classList.remove("hidden");
+  }
+
+  window.__stormOpenAbout = function () {
+    activeSettingsTab = "about";
+    renderSettingsModal();
+    document.getElementById("settingsModal").classList.remove("hidden");
+  };
+
+  window.__stormRequestExit = function () {
+    document.getElementById("exitConfirmModal").classList.remove("hidden");
+  };
+
+  window.__stormOnUpdateChecked = function (info, manual) {
+    if (!info) return;
+    if (info.has_update) {
+      openUpdateModal(info);
+    } else if (manual) {
+      if (info.source === "error") {
+        window.__stormToast("error", tr("update_error_default"));
+      } else {
+        window.__stormToast("success", `${tr("update_uptodate")} (${info.current_version})`);
+      }
+    }
+  };
+
+  window.__stormOnUpdateProgress = function (downloaded, total, pct) {
+    const wrap = document.getElementById("updProgWrap");
+    if (wrap) wrap.classList.remove("hidden");
+    const lbl = document.getElementById("updProgLabel");
+    if (lbl) lbl.textContent = `${pct}%`;
+    const bytes = document.getElementById("updProgBytes");
+    if (bytes) bytes.textContent = total > 0 ? `${formatBytes(downloaded)} / ${formatBytes(total)}` : formatBytes(downloaded);
+    const fill = document.getElementById("updProgFill");
+    if (fill) fill.style.width = `${pct}%`;
+  };
+
+  window.__stormUpdateDownloadError = function () {
+    const btn = document.getElementById("btnStartUpdate");
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = tr("update_now");
+    }
+  };
+
+  window.__stormTotpPreview = function (info) {
+    const box = document.getElementById("vTotpPreviewBox");
+    if (!info || !info.ok) {
+      box.classList.add("hidden");
+      modalTotpWindowEnd = 0;
+      return;
+    }
+    box.classList.remove("hidden");
+    document.getElementById("vTotpPreviewCode").textContent = info.code || "--- ---";
+    modalTotpWindowEnd = info.window_end_unix || 0;
+    updateTotpPreviewBar();
+  };
+
+  function updateTotpPreviewBar() {
+    const secs = totpSecsRemaining();
+    const pct = Math.round((secs / 30) * 100);
+    const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
+    const badge = document.getElementById("vTotpPreviewSecs");
+    const bar = document.getElementById("vTotpPreviewBar");
+    if (badge) {
+      badge.textContent = `${secs}${tr("secs_short")}`;
+      badge.className = `totp-timer-badge tabular${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+    }
+    if (bar) {
+      bar.style.width = `${pct}%`;
+      bar.style.backgroundColor = barColor;
+    }
+  }
+
+  window.__stormVaultRevealed = function (data) {
+    if (!data || !data.id) return;
+    if (data.mode === "peek" && data.password) {
+      if (peekPasswords[data.id] && peekPasswords[data.id].timer) {
+        clearTimeout(peekPasswords[data.id].timer);
+      }
+      const timer = setTimeout(() => {
+        delete peekPasswords[data.id];
+        renderHero();
+      }, 5000);
+      peekPasswords[data.id] = { value: data.password, timer };
+      renderHero();
+      return;
+    }
+    if (data.mode === "copy_password") {
+      if (data.password) window.__stormToast("success", tr("vault_copied"));
+      return;
+    }
+    if (data.mode === "copy_totp_secret") {
+      if (data.totp_secret) window.__stormToast("success", tr("vault_copied"));
+      return;
+    }
+    if (data.mode === "edit" && document.getElementById("vAccId").value === data.id) {
+      if (data.password) document.getElementById("vPassword").value = data.password;
+      if (data.totp_secret) {
+        document.getElementById("vTotpSecret").value = data.totp_secret;
+        sendIpc("totp_preview", { secret: data.totp_secret });
+      }
+    }
+  };
+
+  window.__stormReceiveState = function (payload) {
+    appState = payload;
+    renderAll();
+    if (!uiReadySent) {
+      uiReadySent = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => sendIpc("ui_ready")));
+    }
+  };
+
+  window.__stormToast = function (kind, text) {
+    const stack = document.getElementById("toastStack");
+    const el = document.createElement("div");
+    el.className = `toast ${kind || "info"}`;
+    el.textContent = text;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 4500);
+  };
+
+  setInterval(() => {
+    document.querySelectorAll("[data-countdown-iso]").forEach((el) => {
+      const iso = el.getAttribute("data-countdown-iso");
+      if (iso) {
+        el.textContent = formatCountdown(iso);
+      }
+    });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const secs = totpSecsRemaining();
+    const pct = Math.round((secs / 30) * 100);
+    const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
+    let needRefresh = false;
+
+    document.querySelectorAll("[data-totp-acc]").forEach((box) => {
+      const endSec = parseInt(box.getAttribute("data-totp-end"), 10) || 0;
+      if (endSec > 0 && nowSec >= endSec && lastTotpRefreshWindow !== endSec) {
+        lastTotpRefreshWindow = endSec;
+        needRefresh = true;
+        const accId = box.getAttribute("data-totp-acc");
+        const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+        if (acc && acc.totp_next_code) {
+          const btn = box.querySelector(".totp-code-btn");
+          if (btn) btn.textContent = acc.totp_next_code;
+        }
+      }
+      const badge = box.querySelector("[data-totp-secs]");
+      const bar = box.querySelector("[data-totp-bar]");
+      if (badge) {
+        badge.textContent = `${secs}${tr("secs_short")}`;
+        badge.className = `totp-timer-badge${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+      }
+      if (bar) {
+        bar.style.width = `${pct}%`;
+        bar.style.backgroundColor = barColor;
+      }
+    });
+
+    if (needRefresh) {
+      sendIpc("totp_refresh");
+    }
+
+    const vModal = document.getElementById("vaultModal");
+    if (vModal && !vModal.classList.contains("hidden")) {
+      const secVal = document.getElementById("vTotpSecret").value.trim();
+      if (secVal) {
+        if (modalTotpWindowEnd > 0 && nowSec >= modalTotpWindowEnd) {
+          sendIpc("totp_preview", { secret: secVal });
+        } else {
+          updateTotpPreviewBar();
+        }
+      }
+    }
+  }, 1000);
+
+  document.addEventListener("mousedown", (e) => {
+    if (e.button === 0 && e.target.closest("[data-drag-region]") && !e.target.closest("button")) {
+      sendIpc("window_drag");
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeTopmostModal();
+    } else if (e.key === "F1") {
+      e.preventDefault();
+      activeSettingsTab = "guide";
+      renderSettingsModal();
+      document.getElementById("settingsModal").classList.remove("hidden");
+    }
+  });
+
+  // Click-outside closes modals safely (pointerdown + click on backdrop itself - Law #55)
+  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+    let startedOutside = false;
+    backdrop.addEventListener("pointerdown", (e) => {
+      startedOutside = e.target === backdrop;
+    });
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop && startedOutside) {
+        if (backdrop.id === "oauthModal") {
+          sendIpc("oauth_cancel");
+        } else {
+          backdrop.classList.add("hidden");
+        }
+      }
+      startedOutside = false;
+    });
+  });
+
+  // Resizable Settings modal handles (Law #28)
+  (function initSettingsModalResize() {
+    const card = document.getElementById("settingsModalCard");
+    if (!card) return;
+    card.querySelectorAll(".m-resize").forEach((handle) => {
+      handle.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        const dir = handle.getAttribute("data-resize") || "se";
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const rect = card.getBoundingClientRect();
+        const startW = rect.width;
+        const startH = rect.height;
+        const onMove = (m) => {
+          const dx = m.clientX - startX;
+          const dy = m.clientY - startY;
+          let nw = startW;
+          let nh = startH;
+          if (dir.includes("e")) nw = startW + dx * 2;
+          if (dir.includes("w")) nw = startW - dx * 2;
+          if (dir.includes("s")) nh = startH + dy * 2;
+          if (dir.includes("n")) nh = startH - dy * 2;
+          nw = Math.round(Math.max(520, Math.min(window.innerWidth * 0.94, nw)));
+          nh = Math.round(Math.max(440, Math.min(window.innerHeight * 0.90, nh)));
+          card.style.width = `${nw}px`;
+          card.style.height = `${nh}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          const finalRect = card.getBoundingClientRect();
+          updateLiveSettings({
+            settings_modal_w: Math.round(finalRect.width),
+            settings_modal_h: Math.round(finalRect.height)
+          });
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    });
+  })();
+
+  document.addEventListener("click", (e) => {
+    const navBtn = e.target.closest("[data-tab]");
+    if (navBtn) {
+      switchTab(navBtn.getAttribute("data-tab"));
+      return;
+    }
+
+    const selAcc = e.target.closest("[data-select-acc]");
+    if (selAcc) {
+      sendIpc("select_account", { id: selAcc.getAttribute("data-select-acc") });
+      switchTab("home");
+      return;
+    }
+
+    const timersBtn = e.target.closest("[data-timers-acc]");
+    if (timersBtn) {
+      openTimersModal(timersBtn.getAttribute("data-timers-acc"));
+      return;
+    }
+
+    const vaultBtn = e.target.closest("[data-vault-acc]");
+    if (vaultBtn) {
+      openVaultModal(vaultBtn.getAttribute("data-vault-acc"));
+      return;
+    }
+
+    const copyLoginBtn = e.target.closest("[data-copy-login]");
+    if (copyLoginBtn) {
+      const accId = copyLoginBtn.getAttribute("data-copy-login");
+      const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+      if (acc) {
+        sendIpc("copy_text", { text: acc.vault_login || acc.email || "" });
+        window.__stormToast("success", tr("vault_copied"));
+      }
+      return;
+    }
+
+    const copyRecoveryBtn = e.target.closest("[data-copy-recovery]");
+    if (copyRecoveryBtn) {
+      const accId = copyRecoveryBtn.getAttribute("data-copy-recovery");
+      const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+      if (acc && acc.recovery_email) {
+        sendIpc("copy_text", { text: acc.recovery_email });
+        window.__stormToast("success", tr("vault_copied"));
+      }
+      return;
+    }
+
+    const peekBtn = e.target.closest("[data-peek-pw]");
+    if (peekBtn) {
+      const accId = peekBtn.getAttribute("data-peek-pw");
+      if (peekPasswords[accId]) {
+        clearTimeout(peekPasswords[accId].timer);
+        delete peekPasswords[accId];
+        renderHero();
+      } else {
+        sendIpc("vault_reveal", { id: accId, field: "password", mode: "peek" });
+      }
+      return;
+    }
+
+    const copyPwBtn = e.target.closest("[data-copy-pw]");
+    if (copyPwBtn) {
+      sendIpc("vault_reveal", { id: copyPwBtn.getAttribute("data-copy-pw"), field: "password", mode: "copy_password" });
+      return;
+    }
+
+    const copyTotpBtn = e.target.closest("[data-copy-totp]");
+    if (copyTotpBtn) {
+      const accId = copyTotpBtn.getAttribute("data-copy-totp");
+      const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+      if (acc && acc.totp_code) {
+        const secs = totpSecsRemaining();
+        if (secs <= 2 && acc.totp_next_code) {
+          const nextRaw = acc.totp_next_code.replace(/\s+/g, "");
+          setTimeout(() => {
+            sendIpc("copy_text", { text: nextRaw });
+            window.__stormToast("success", tr("vault_smart_wait"));
+          }, secs * 1000 + 150);
+        } else {
+          sendIpc("copy_text", { text: acc.totp_code.replace(/\s+/g, "") });
+          window.__stormToast("success", tr("vault_copied"));
+        }
+      }
+      return;
+    }
+
+    const copyKeyBtn = e.target.closest("[data-copy-totp-key]");
+    if (copyKeyBtn) {
+      sendIpc("vault_reveal", { id: copyKeyBtn.getAttribute("data-copy-totp-key"), field: "totp_secret", mode: "copy_totp_secret" });
+      return;
+    }
+
+    const sortBtn = e.target.closest("[data-sort-mode]");
+    if (sortBtn) {
+      cycleAccountSort(sortBtn.getAttribute("data-sort-mode"));
+      return;
+    }
+
+    const expPresetBtn = e.target.closest("[data-exp-days]");
+    if (expPresetBtn) {
+      const days = parseInt(expPresetBtn.getAttribute("data-exp-days"), 10) || 0;
+      const d = new Date(Date.now() + days * 86400000);
+      const pad = (v) => String(v).padStart(2, "0");
+      document.getElementById("vExpiresAt").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      return;
+    }
+
+    const pwRemindPresetBtn = e.target.closest("[data-pw-remind-days]");
+    if (pwRemindPresetBtn) {
+      const days = parseInt(pwRemindPresetBtn.getAttribute("data-pw-remind-days"), 10) || 0;
+      const d = new Date(Date.now() + days * 86400000);
+      const pad = (v) => String(v).padStart(2, "0");
+      document.getElementById("vPasswordRemind").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      return;
+    }
+
+    const refAcc = e.target.closest("[data-refresh-acc]");
+    if (refAcc) {
+      sendIpc("refresh_account", { id: refAcc.getAttribute("data-refresh-acc") });
+      return;
+    }
+
+    const delAcc = e.target.closest("[data-delete-acc]");
+    if (delAcc) {
+      sendIpc("delete_account", { id: delAcc.getAttribute("data-delete-acc") });
+      return;
+    }
+
+    const renAcc = e.target.closest("[data-rename-acc]");
+    if (renAcc) {
+      document.getElementById("renameAccId").value = renAcc.getAttribute("data-rename-acc");
+      document.getElementById("renameInput").value = renAcc.getAttribute("data-alias") || "";
+      document.getElementById("renameModal").classList.remove("hidden");
+      document.getElementById("renameInput").focus();
+      return;
+    }
+
+    const openUrlBtn = e.target.closest("[data-open-url]");
+    if (openUrlBtn) {
+      sendIpc("open_url", { url: openUrlBtn.getAttribute("data-open-url") });
+      return;
+    }
+
+    const closeMod = e.target.closest("[data-close-modal]");
+    if (closeMod) {
+      document.getElementById(closeMod.getAttribute("data-close-modal")).classList.add("hidden");
+      return;
+    }
+
+    const themeBtn = e.target.closest("[data-theme]");
+    if (themeBtn) {
+      updateLiveSettings({ theme: themeBtn.getAttribute("data-theme") });
+      return;
+    }
+
+    const accentBtn = e.target.closest("[data-accent]");
+    if (accentBtn) {
+      updateLiveSettings({ accent: accentBtn.getAttribute("data-accent") });
+      return;
+    }
+
+    const fontBtn = e.target.closest("[data-font]");
+    if (fontBtn) {
+      updateLiveSettings({ font: fontBtn.getAttribute("data-font") });
+      renderSettingsModal();
+      return;
+    }
+
+    const stTabBtn = e.target.closest("[data-settings-tab]");
+    if (stTabBtn) {
+      switchSettingsTab(stTabBtn.getAttribute("data-settings-tab"));
+      return;
+    }
+
+    const mirBtn = e.target.closest("[data-umir]");
+    if (mirBtn && !mirBtn.disabled) {
+      activeUpdateMirror = mirBtn.getAttribute("data-umir") || "storm";
+      renderUpdateModalMirror();
+      return;
+    }
+
+    if (e.target.id === "btnHeroGoogle" || e.target.closest("#btnAddGoogleSidebar") || e.target.closest("#btnAddGoogleAccounts")) {
+      sendIpc("oauth_start");
+      return;
+    }
+
+    if (e.target.id === "btnHeroManual" || e.target.closest("#btnAddManualSidebar") || e.target.closest("#btnAddManualAccounts")) {
+      document.getElementById("manualModal").classList.remove("hidden");
+      document.getElementById("mLabel").focus();
+    }
+  });
+
+  document.getElementById("t5hHours").addEventListener("input", sync5hDateFromInputs);
+  document.getElementById("t5hMins").addEventListener("input", sync5hDateFromInputs);
+  document.getElementById("tWeekDays").addEventListener("input", syncWeekDateFromInputs);
+  document.getElementById("tWeekHours").addEventListener("input", syncWeekDateFromInputs);
+
+  document.getElementById("timersForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const accId = document.getElementById("tAccId").value;
+    const d5Val = document.getElementById("t5hDate").value;
+    const dwVal = document.getElementById("tWeekDate").value;
+    const r5Iso = d5Val ? new Date(d5Val).toISOString() : null;
+    const rwIso = dwVal ? new Date(dwVal).toISOString() : null;
+    sendIpc("set_account_timers", {
+      id: accId,
+      five_hour_reset_iso: r5Iso,
+      five_hour_percent: parseFloat(document.getElementById("t5hRem").value) || 0,
+      weekly_reset_iso: rwIso,
+      weekly_percent: parseFloat(document.getElementById("tWeekRem").value) || 0
+    });
+    document.getElementById("timersModal").classList.add("hidden");
+  });
+
+  document.getElementById("btnResetTimersApi").addEventListener("click", () => {
+    const accId = document.getElementById("tAccId").value;
+    if (accId) {
+      sendIpc("clear_account_timers", { id: accId });
+    }
+    document.getElementById("timersModal").classList.add("hidden");
+  });
+
+  document.getElementById("btnTogglePwVis").addEventListener("click", () => {
+    const el = document.getElementById("vPassword");
+    const btn = document.getElementById("btnTogglePwVis");
+    setSecretToggleState(el, btn, el.type === "password");
+  });
+
+  document.getElementById("btnToggleTotpVis").addEventListener("click", () => {
+    const el = document.getElementById("vTotpSecret");
+    const btn = document.getElementById("btnToggleTotpVis");
+    setSecretToggleState(el, btn, el.type === "password");
+  });
+
+  document.getElementById("btnClearPwRemind").addEventListener("click", () => {
+    document.getElementById("vPasswordRemind").value = "";
+  });
+
+  document.getElementById("btnClearExpDate").addEventListener("click", () => {
+    document.getElementById("vExpiresAt").value = "";
+  });
+
+  document.getElementById("vTotpSecret").addEventListener("input", (e) => {
+    const val = e.target.value.trim();
+    if (!val) {
+      document.getElementById("vTotpPreviewBox").classList.add("hidden");
+      modalTotpWindowEnd = 0;
+      return;
+    }
+    sendIpc("totp_preview", { secret: val });
+  });
+
+  document.getElementById("vaultForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendIpc("save_account_vault", {
+      id: document.getElementById("vAccId").value,
+      login: document.getElementById("vLogin").value,
+      recovery_email: document.getElementById("vRecoveryEmail").value,
+      password: document.getElementById("vPassword").value,
+      clear_password: document.getElementById("vClearPw").checked,
+      password_remind_at: document.getElementById("vPasswordRemind").value,
+      totp_secret: document.getElementById("vTotpSecret").value,
+      clear_totp: document.getElementById("vClearTotp").checked,
+      expires_at: document.getElementById("vExpiresAt").value
+    });
+    document.getElementById("vaultModal").classList.add("hidden");
+  });
+
+  document.getElementById("btnWinMin").addEventListener("click", () => sendIpc("window_minimize"));
+  document.getElementById("btnWinMax").addEventListener("click", () => sendIpc("window_toggle_maximize"));
+  document.getElementById("btnWinClose").addEventListener("click", () => sendIpc("window_hide_to_tray"));
+  document.getElementById("btnCompact").addEventListener("click", () => sendIpc("window_toggle_compact"));
+  document.getElementById("btnRefreshAll").addEventListener("click", () => sendIpc("refresh_all"));
+  document.getElementById("btnSettings").addEventListener("click", () => {
+    renderSettingsModal();
+    document.getElementById("settingsModal").classList.remove("hidden");
+  });
+  document.getElementById("btnCancelOAuth").addEventListener("click", () => sendIpc("oauth_cancel"));
+  document.getElementById("btnBannerRefresh").addEventListener("click", () => sendIpc("refresh_all"));
+  document.getElementById("btnBannerOpenWr").addEventListener("click", () => sendIpc("open_url", { url: "https://whenreset.dev/ru/gemini" }));
+  document.getElementById("btnBannerDismiss").addEventListener("click", () => sendIpc("ack_global_reset"));
+  document.getElementById("btnWrOpenSite").addEventListener("click", () => sendIpc("open_url", { url: "https://whenreset.dev/ru/gemini" }));
+  document.getElementById("btnWrForceRefresh").addEventListener("click", () => sendIpc("refresh_whenreset"));
+
+  document.getElementById("manualForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendIpc("add_manual_account", {
+      label: document.getElementById("mLabel").value,
+      email: document.getElementById("mEmail").value,
+      tier: document.getElementById("mTier").value,
+      five_hour_minutes: parseInt(document.getElementById("m5hMins").value, 10) || 180,
+      five_hour_percent: parseFloat(document.getElementById("m5hRem").value) || 0,
+      weekly_hours: parseInt(document.getElementById("mWeekHours").value, 10) || 96,
+      weekly_percent: parseFloat(document.getElementById("mWeekRem").value) || 0
+    });
+    document.getElementById("manualModal").classList.add("hidden");
+  });
+
+  document.getElementById("renameForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendIpc("rename_account", {
+      id: document.getElementById("renameAccId").value,
+      alias: document.getElementById("renameInput").value
+    });
+    document.getElementById("renameModal").classList.add("hidden");
+  });
+
+  document.getElementById("btnToggleSidebar").addEventListener("click", () => {
+    if (!appState) return;
+    updateLiveSettings({ sidebar_collapsed: !appState.settings.sidebar_collapsed });
+  });
+  document.getElementById("sbGuideBtn").addEventListener("click", () => {
+    activeSettingsTab = "guide";
+    renderSettingsModal();
+    document.getElementById("settingsModal").classList.remove("hidden");
+  });
+  document.getElementById("sbThemeBtn").addEventListener("click", () => {
+    activeSettingsTab = "appearance";
+    renderSettingsModal();
+    document.getElementById("settingsModal").classList.remove("hidden");
+  });
+  document.getElementById("sbLangBtn").addEventListener("click", () => {
+    activeSettingsTab = "appearance";
+    renderSettingsModal();
+    document.getElementById("settingsModal").classList.remove("hidden");
+  });
+  document.getElementById("btnCheckUpdatesAbout").addEventListener("click", () => {
+    sendIpc("check_updates", { manual: true });
+  });
+  document.getElementById("btnStartUpdate").addEventListener("click", () => {
+    if (!activeUpdateInfo) return;
+    const url = activeUpdateMirror === "storm"
+      ? (activeUpdateInfo.sgw_download_url || activeUpdateInfo.download_url)
+      : (activeUpdateInfo.github_download_url || activeUpdateInfo.download_url);
+    const assetName = activeUpdateMirror === "storm"
+      ? (activeUpdateInfo.sgw_asset_name || activeUpdateInfo.asset_name)
+      : (activeUpdateInfo.github_asset_name || activeUpdateInfo.asset_name);
+    const btn = document.getElementById("btnStartUpdate");
+    btn.disabled = true;
+    btn.textContent = tr("update_downloading");
+    document.getElementById("updProgWrap").classList.remove("hidden");
+    sendIpc("download_update", { url, asset_name: assetName });
+  });
+  document.getElementById("btnSkipUpdate").addEventListener("click", () => {
+    if (activeUpdateInfo && activeUpdateInfo.latest_version) {
+      sendIpc("skip_update_version", { version: activeUpdateInfo.latest_version });
+    }
+    document.getElementById("updateModal").classList.add("hidden");
+  });
+  document.getElementById("btnOpenReleasePage").addEventListener("click", () => {
+    if (!activeUpdateInfo) return;
+    const url = activeUpdateMirror === "storm"
+      ? (activeUpdateInfo.sgw_release_url || activeUpdateInfo.release_url)
+      : (activeUpdateInfo.github_release_url || activeUpdateInfo.release_url);
+    if (url) sendIpc("open_url", { url });
+  });
+  document.getElementById("btnConfirmExit").addEventListener("click", () => {
+    sendIpc("win_quit");
+  });
+
+  document.getElementById("setLang").addEventListener("change", (e) => {
+    updateLiveSettings({ language: e.target.value });
+    renderAll();
+  });
+  document.getElementById("setScale").addEventListener("change", (e) => updateLiveSettings({ scale: e.target.value }));
+  document.getElementById("setRefresh").addEventListener("change", (e) => updateLiveSettings({ refresh_interval_secs: parseInt(e.target.value, 10) || 180 }));
+  document.getElementById("setAlwaysOnTop").addEventListener("change", (e) => updateLiveSettings({ always_on_top: e.target.checked }));
+  document.getElementById("setCloseToTray").addEventListener("change", (e) => updateLiveSettings({ close_to_tray: e.target.checked }));
+  document.getElementById("setAutoCheckUpdates").addEventListener("change", (e) => updateLiveSettings({ auto_check_updates: e.target.checked }));
+  document.getElementById("setClientId").addEventListener("change", (e) => updateLiveSettings({ custom_oauth_client_id: e.target.value || null }));
+  document.getElementById("setClientSecret").addEventListener("change", (e) => updateLiveSettings({ custom_oauth_client_secret: e.target.value || null }));
+
+  sendIpc("init");
+})();

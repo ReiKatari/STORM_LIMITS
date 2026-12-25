@@ -1,0 +1,14 @@
+/target
+Files/
+WORK/
+.storm-secrets/
+*storm_git_token*
+**/*.rs.bk
+*.pdb
+*.log
+*.bak
+*.bak2
+*.tmp
+installer/Payload.zip
+installer/bin/
+installer/obj/

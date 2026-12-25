@@ -1,0 +1,1626 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod models;
+mod oauth;
+mod quota;
+mod storage;
+mod taskbar;
+mod totp;
+mod tray;
+mod updater;
+mod whenreset;
+
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use std::ptr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::windows::WindowExtWindows;
+use tao::window::{Icon, Window, WindowBuilder};
+use tokio::sync::watch;
+use windows_sys::core::BOOL;
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM};
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowTextW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+};
+use wry::http::{header::CONTENT_TYPE, Response};
+use wry::{WebContext, WebViewBuilder};
+
+use crate::models::{
+    AccountRecord, AppSettings, AppStatePayload, UpdateInfo, UserEvent, WhenResetData, WindowKind,
+};
+
+const APP_TITLE: &str = "STORM LIMITS";
+const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
+const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
+const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
+const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
+const UI_APP_JS: &str = include_str!("../ui/app.js");
+
+struct BackendState {
+    settings: AppSettings,
+    accounts: Vec<AccountRecord>,
+    active_account_id: Option<String>,
+    whenreset: Option<WhenResetData>,
+    is_refreshing: bool,
+    oauth_in_progress: bool,
+    oauth_cancel_tx: Option<watch::Sender<bool>>,
+    app_icon_data_uri: String,
+    last_accounts_refresh: Option<Instant>,
+    last_whenreset_refresh: Option<Instant>,
+    last_update_info: Option<UpdateInfo>,
+    startup_notice: Option<(String, String)>,
+}
+
+#[derive(Clone)]
+struct AppController {
+    state: Arc<Mutex<BackendState>>,
+    http: reqwest::Client,
+    rt: Arc<tokio::runtime::Runtime>,
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+#[derive(Debug, Deserialize)]
+struct IpcMessage {
+    cmd: String,
+    #[serde(default)]
+    payload: Value,
+}
+
+fn to_wide(s: &str) -> Vec<u16> {
+    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn activate_existing_instance() -> bool {
+    unsafe {
+        let name = to_wide("Local\\STORM_LIMITS_SINGLE_INSTANCE_V1");
+        let _mutex = CreateMutexW(ptr::null(), 1, name.as_ptr());
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
+                let mut buf = [0u16; 128];
+                let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+                if len > 0 {
+                    let title = String::from_utf16_lossy(&buf[..len as usize]);
+                    if title.starts_with("STORM LIMITS") {
+                        if IsIconic(hwnd) != 0 {
+                            ShowWindow(hwnd, SW_RESTORE);
+                        } else {
+                            ShowWindow(hwnd, SW_SHOW);
+                        }
+                        SetForegroundWindow(hwnd);
+                        return 0;
+                    }
+                }
+                1
+            }
+            EnumWindows(Some(enum_proc), 0);
+            return true;
+        }
+    }
+    false
+}
+
+fn load_window_icon() -> Option<Icon> {
+    let img = image::load_from_memory(ICON_PNG_BYTES).ok()?.into_rgba8();
+    let (w, h) = img.dimensions();
+    Icon::from_rgba(img.into_raw(), w, h).ok()
+}
+
+fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<LogicalPosition<f64>>) {
+    let monitor = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor());
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let phys = m.size();
+        let lw = phys.width as f64 / scale;
+        let lh = phys.height as f64 / scale;
+        let max_w = (lw - 40.0).max(1140.0);
+        let max_h = (lh - 60.0).max(680.0);
+        let w = (lw * 0.86).clamp(1280.0, 1360.0).min(max_w);
+        let h = (lh * 0.86).clamp(800.0, 880.0).min(max_h);
+        let pos = m.position();
+        let x = (pos.x as f64 / scale) + (lw - w) / 2.0;
+        let y = (pos.y as f64 / scale) + (lh - h) / 2.0;
+        return (
+            LogicalSize::new(w, h),
+            Some(LogicalPosition::new(x.max(0.0), y.max(0.0))),
+        );
+    }
+    (LogicalSize::new(1280.0, 800.0), None)
+}
+
+fn apply_window_mode(window: &Window, compact: bool, always_on_top: bool) {
+    window.set_always_on_top(always_on_top || compact);
+    if compact {
+        let _ = window.set_maximized(false);
+        window.set_min_inner_size(Some(LogicalSize::new(380.0, 520.0)));
+        window.set_inner_size(LogicalSize::new(440.0, 640.0));
+    } else {
+        window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
+        let (sz, pos) = compute_normal_geometry(window);
+        window.set_inner_size(sz);
+        if let Some(p) = pos {
+            window.set_outer_position(p);
+        }
+    }
+}
+
+impl AppController {
+    fn snapshot_payload(&self) -> AppStatePayload {
+        let st = self.state.lock().unwrap();
+        let now = Utc::now();
+        let today = chrono::Local::now().date_naive();
+        let now_unix = now.timestamp().max(0) as u64;
+        let nearest_reset = quota::compute_nearest_reset(&st.accounts, now);
+        let soonest_expiry = models::compute_soonest_expiry(&st.accounts, today);
+        let soonest_password_remind = models::compute_soonest_password_remind(&st.accounts, today);
+        let active_id = st
+            .active_account_id
+            .clone()
+            .filter(|id| st.accounts.iter().any(|a| &a.id == id))
+            .or_else(|| st.accounts.first().map(|a| a.id.clone()));
+
+        let accounts = st
+            .accounts
+            .iter()
+            .map(|a| {
+                let mut view = a.to_public_view(today);
+                if let Some(ref enc_totp) = a.encrypted_totp_secret {
+                    if !enc_totp.is_empty() {
+                        if let Ok(sec) = storage::dpapi_decrypt(enc_totp) {
+                            if let Ok(snap) = totp::generate_totp(&sec, now_unix) {
+                                view.totp_code = Some(snap.code_formatted);
+                                view.totp_next_code = Some(snap.next_code_formatted);
+                                view.totp_window_end_unix = Some(snap.window_end_unix);
+                            }
+                        }
+                    }
+                }
+                view
+            })
+            .collect();
+
+        AppStatePayload {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            settings: st.settings.clone(),
+            accounts,
+            active_account_id: active_id,
+            nearest_reset,
+            soonest_expiry,
+            soonest_password_remind,
+            whenreset: st.whenreset.clone(),
+            is_refreshing: st.is_refreshing,
+            oauth_in_progress: st.oauth_in_progress,
+            app_icon_data_uri: st.app_icon_data_uri.clone(),
+        }
+    }
+
+    fn push_state(&self) {
+        let payload = self.snapshot_payload();
+        let _ = self.proxy.send_event(UserEvent::PushState(Box::new(payload)));
+    }
+
+    fn send_toast(&self, kind: &str, text: &str) {
+        let _ = self.proxy.send_event(UserEvent::ToastMessage {
+            kind: kind.to_string(),
+            text: text.to_string(),
+        });
+    }
+
+    fn spawn_refresh_all(&self, force_whenreset: bool) {
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.is_refreshing {
+                return;
+            }
+            st.is_refreshing = true;
+            st.last_accounts_refresh = Some(Instant::now());
+            if force_whenreset {
+                st.last_whenreset_refresh = Some(Instant::now());
+            }
+        }
+        self.push_state();
+
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            let (mut accounts, settings, last_seen) = {
+                let st = ctrl.state.lock().unwrap();
+                (
+                    st.accounts.clone(),
+                    st.settings.clone(),
+                    st.settings.last_seen_global_reset.clone(),
+                )
+            };
+
+            let mut tasks = Vec::new();
+            for mut acc in accounts.drain(..) {
+                let http = ctrl.http.clone();
+                let sets = settings.clone();
+                tasks.push(tokio::spawn(async move {
+                    let _ = quota::refresh_account(&http, &mut acc, &sets).await;
+                    acc
+                }));
+            }
+
+            let wr_fut = whenreset::fetch_whenreset(
+                &ctrl.http,
+                last_seen.as_deref(),
+                force_whenreset,
+            );
+
+            let mut updated_accounts = Vec::with_capacity(tasks.len());
+            for t in tasks {
+                if let Ok(acc) = t.await {
+                    updated_accounts.push(acc);
+                }
+            }
+            let wr = wr_fut.await;
+
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                // Preserve any newly added/renamed accounts while merging refreshed snapshots
+                let mut any_updated = false;
+                for u in updated_accounts {
+                    if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == u.id) {
+                        existing.tier = u.tier;
+                        existing.project_id = u.project_id;
+                        existing.last_snapshot = u.last_snapshot;
+                        existing.last_error = u.last_error;
+                        existing.manual_5h_reset = u.manual_5h_reset;
+                        existing.manual_weekly_reset = u.manual_weekly_reset;
+                        existing.manual_5h_remaining = u.manual_5h_remaining;
+                        existing.manual_weekly_remaining = u.manual_weekly_remaining;
+                        existing.override_5h_reset = u.override_5h_reset;
+                        existing.override_5h_remaining = u.override_5h_remaining;
+                        existing.override_weekly_reset = u.override_weekly_reset;
+                        existing.override_weekly_remaining = u.override_weekly_remaining;
+                        any_updated = true;
+                    }
+                }
+                if any_updated && !st.accounts.is_empty() {
+                    let _ = storage::save_accounts(&st.accounts);
+                }
+                st.whenreset = Some(wr);
+                st.is_refreshing = false;
+                st.last_whenreset_refresh = Some(Instant::now());
+            }
+            ctrl.push_state();
+        });
+    }
+
+    fn spawn_refresh_single(&self, account_id: String) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.is_refreshing = true;
+        }
+        self.push_state();
+
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            let (acc_opt, settings) = {
+                let st = ctrl.state.lock().unwrap();
+                (
+                    st.accounts.iter().find(|a| a.id == account_id).cloned(),
+                    st.settings.clone(),
+                )
+            };
+
+            if let Some(mut acc) = acc_opt {
+                let res = quota::refresh_account(&ctrl.http, &mut acc, &settings).await;
+                if let Err(ref e) = res {
+                    ctrl.send_toast("error", e);
+                }
+                let mut st = ctrl.state.lock().unwrap();
+                let mut found = false;
+                if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == acc.id) {
+                    *existing = acc;
+                    found = true;
+                }
+                if found && !st.accounts.is_empty() {
+                    let _ = storage::save_accounts(&st.accounts);
+                }
+            }
+
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                st.is_refreshing = false;
+            }
+            ctrl.push_state();
+        });
+    }
+
+    fn spawn_refresh_whenreset(&self, force: bool) {
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            let last_seen = {
+                let st = ctrl.state.lock().unwrap();
+                st.settings.last_seen_global_reset.clone()
+            };
+            let wr = whenreset::fetch_whenreset(&ctrl.http, last_seen.as_deref(), force).await;
+            {
+                let mut st = ctrl.state.lock().unwrap();
+                st.whenreset = Some(wr);
+                st.last_whenreset_refresh = Some(Instant::now());
+            }
+            ctrl.push_state();
+        });
+    }
+
+    fn spawn_oauth_login(&self) {
+        let (settings, rx) = {
+            let mut st = self.state.lock().unwrap();
+            if st.oauth_in_progress {
+                return;
+            }
+            let (tx, rx) = watch::channel(false);
+            st.oauth_in_progress = true;
+            st.oauth_cancel_tx = Some(tx);
+            (st.settings.clone(), rx)
+        };
+        self.push_state();
+
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            match oauth::start_google_login(&ctrl.http, &settings, rx).await {
+                Ok((mut account, access_token)) => {
+                    let _ = quota::refresh_account_with_token(
+                        &ctrl.http,
+                        &mut account,
+                        &access_token,
+                    )
+                    .await;
+                    let email = account.email.clone();
+                    let acc_id = account.id.clone();
+                    let save_err = {
+                        let mut st = ctrl.state.lock().unwrap();
+                        if let Some(pos) = st
+                            .accounts
+                            .iter()
+                            .position(|a| a.id == acc_id || a.email.eq_ignore_ascii_case(&email))
+                        {
+                            // Keep custom alias, vault credentials, and overrides if re-authenticating same account
+                            let prev = &st.accounts[pos];
+                            account.alias = prev.alias.clone();
+                            account.vault_login = prev.vault_login.clone();
+                            account.recovery_email = prev.recovery_email.clone();
+                            account.encrypted_password = prev.encrypted_password.clone();
+                            account.password_remind_at = prev.password_remind_at.clone();
+                            account.encrypted_totp_secret = prev.encrypted_totp_secret.clone();
+                            account.expires_at = prev.expires_at.clone();
+                            account.override_5h_reset = prev.override_5h_reset;
+                            account.override_5h_remaining = prev.override_5h_remaining;
+                            account.override_weekly_reset = prev.override_weekly_reset;
+                            account.override_weekly_remaining = prev.override_weekly_remaining;
+                            quota::apply_overrides(&mut account, Utc::now());
+                            st.accounts[pos] = account;
+                        } else {
+                            st.accounts.push(account);
+                        }
+                        st.active_account_id = Some(acc_id);
+                        st.oauth_in_progress = false;
+                        st.oauth_cancel_tx = None;
+                        storage::save_accounts(&st.accounts).err()
+                    };
+                    if let Some(err) = save_err {
+                        ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+                    }
+                    let added_msg = match settings.language.as_str() {
+                        "ru" => format!("Аккаунт добавлен: {email}"),
+                        "de" => format!("Konto hinzugefuegt: {email}"),
+                        "fr" => format!("Compte ajoute: {email}"),
+                        "es" => format!("Cuenta agregada: {email}"),
+                        "it" => format!("Account aggiunto: {email}"),
+                        "pt" => format!("Conta adicionada: {email}"),
+                        "zh" => format!("已添加账号: {email}"),
+                        "ja" => format!("アカウントを追加しました: {email}"),
+                        "ko" => format!("계정 추가됨: {email}"),
+                        "hi" => format!("खाता जोड़ा गया: {email}"),
+                        _ => format!("Account added: {email}"),
+                    };
+                    ctrl.send_toast("success", &added_msg);
+                    ctrl.push_state();
+                }
+                Err(e) => {
+                    {
+                        let mut st = ctrl.state.lock().unwrap();
+                        st.oauth_in_progress = false;
+                        st.oauth_cancel_tx = None;
+                    }
+                    ctrl.send_toast("error", &e);
+                    ctrl.push_state();
+                }
+            }
+        });
+    }
+    fn spawn_check_updates(&self, manual: bool) {
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            let info = updater::check_for_updates(&ctrl.http).await;
+            let skipped = {
+                let mut st = ctrl.state.lock().unwrap();
+                st.last_update_info = Some(info.clone());
+                st.settings.skipped_update_version.clone()
+            };
+            if !manual {
+                if !info.has_update {
+                    return;
+                }
+                if skipped.as_deref() == Some(info.latest_version.as_str()) {
+                    return;
+                }
+            }
+            let _ = ctrl.proxy.send_event(UserEvent::UpdateCheckDone {
+                info: Box::new(info),
+                manual,
+            });
+        });
+    }
+
+    fn spawn_download_update(&self, url_override: Option<String>, asset_override: Option<String>) {
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            let mut info = match ctrl.state.lock().unwrap().last_update_info.clone() {
+                Some(i) => i,
+                None => {
+                    ctrl.send_toast("error", "No update metadata available");
+                    return;
+                }
+            };
+            if let Some(u) = url_override.filter(|s| !s.trim().is_empty()) {
+                info.download_url = u;
+            }
+            if let Some(a) = asset_override.filter(|s| !s.trim().is_empty()) {
+                info.asset_name = a;
+            }
+            let proxy_prog = ctrl.proxy.clone();
+            match updater::download_installer(&ctrl.http, &info, move |downloaded, total, pct| {
+                let _ = proxy_prog.send_event(UserEvent::UpdateProgress {
+                    downloaded,
+                    total,
+                    pct,
+                });
+            })
+            .await
+            {
+                Ok(installer_path) => {
+                    if let Err(e) = open::that(&installer_path) {
+                        ctrl.send_toast("error", &format!("Failed to launch installer: {e}"));
+                        let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
+                            "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError('Launch failed');".to_string(),
+                        ));
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(600)).await;
+                        let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
+                    }
+                }
+                Err(e) => {
+                    ctrl.send_toast("error", &e);
+                    let e_json = serde_json::to_string(&e).unwrap_or_else(|_| "\"Error\"".into());
+                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(format!(
+                        "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError({e_json});"
+                    )));
+                }
+            }
+        });
+    }
+}
+
+fn format_short_duration(secs: i64, lang: &str) -> String {
+    let s = secs.max(0);
+    let d = s / 86400;
+    let h = (s % 86400) / 3600;
+    let m = (s % 3600) / 60;
+    let sec = s % 60;
+    let (d_lbl, h_lbl, m_lbl) = match lang {
+        "ru" | "uk" | "be" => ("д", "ч", "м"),
+        "de" => ("T", "Std", "Min"),
+        "fr" => ("j", "h", "m"),
+        "zh" => ("天", "时", "分"),
+        "ja" => ("日", "時", "分"),
+        _ => ("d", "h", "m"),
+    };
+    if d > 0 {
+        format!("{d}{d_lbl} {h:02}{h_lbl} {m:02}{m_lbl}")
+    } else if h > 0 {
+        format!("{h:02}:{m:02}:{sec:02}")
+    } else {
+        format!("00:{m:02}:{sec:02}")
+    }
+}
+
+fn format_window_tag(kind: WindowKind, lang: &str) -> &'static str {
+    match (kind, lang) {
+        (WindowKind::FiveHour, "ru" | "uk" | "be") => "5ч",
+        (WindowKind::Weekly, "ru" | "uk" | "be") => "7д",
+        (WindowKind::FiveHour, "de") => "5Std",
+        (WindowKind::Weekly, "de") => "7T",
+        (WindowKind::FiveHour, _) => "5h",
+        (WindowKind::Weekly, _) => "7d",
+        (WindowKind::Other, _) => "Q",
+    }
+}
+
+fn format_tray_tooltip(accounts: &[AccountRecord], lang: &str) -> String {
+    let now = Utc::now();
+    if let Some(nr) = quota::compute_nearest_reset(accounts, now) {
+        let secs = (nr.reset_time - now).num_seconds().max(0);
+        let timer = format_short_duration(secs, lang);
+        let kind = format_window_tag(nr.window_kind, lang);
+        let pct = (nr.remaining_fraction * 100.0).round() as i32;
+        let prefix = match lang {
+            "ru" => "Ближайший",
+            "uk" => "Найближчий",
+            "be" => "Бліжэйшы",
+            _ => "Next",
+        };
+        format!(
+            "{APP_TITLE}\n{prefix}: {timer} ({kind}, {pct}%) - {}",
+            nr.account_label
+        )
+    } else {
+        APP_TITLE.to_string()
+    }
+}
+
+fn format_taskbar_tooltip() -> &'static str {
+    APP_TITLE
+}
+
+fn main() {
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let app_id = to_wide("STORM.LIMITS");
+        let _ = SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr());
+    }
+
+    if activate_existing_instance() {
+        return;
+    }
+
+    let settings = storage::load_settings();
+    let load_report = storage::load_accounts_with_recovery();
+    let mut accounts = load_report.accounts;
+    let startup_notice = if let Some(ref src) = load_report.recovered_from {
+        let count = accounts.len();
+        let msg = if settings.language == "ru" {
+            format!("Аккаунты автоматически восстановлены из {src} ({count})")
+        } else {
+            format!("Accounts automatically recovered from {src} ({count})")
+        };
+        Some(("success".to_string(), msg))
+    } else if load_report.load_error.is_some() {
+        let qname = load_report
+            .quarantined_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("accounts.corrupt.json");
+        let msg = if settings.language == "ru" {
+            format!("Поврежденный файл аккаунтов сохранен в {qname} (резервная копия не найдена)")
+        } else {
+            format!("Corrupted accounts file saved to {qname} (no backup found)")
+        };
+        Some(("error".to_string(), msg))
+    } else {
+        None
+    };
+    let now = Utc::now();
+    for acc in &mut accounts {
+        if acc.is_manual {
+            quota::refresh_manual_account(acc, now);
+        } else {
+            if let Some(ref mut snap) = acc.last_snapshot {
+                quota::reconcile_snapshot(snap);
+            }
+            quota::apply_overrides(acc, now);
+        }
+    }
+    let cached_whenreset = storage::load_whenreset_cache();
+    let active_account_id = accounts.first().map(|a| a.id.clone());
+    let app_icon_data_uri = format!("data:image/png;base64,{}", B64.encode(ICON_PNG_BYTES));
+    let bundled_html = Arc::new(
+        UI_INDEX_HTML
+            .replace(
+                "<!--STORM_CSS-->",
+                &format!("<style>\n{UI_STYLES_CSS}\n</style>"),
+            )
+            .replace(
+                "<!--STORM_JS-->",
+                &format!("<script>\n{UI_I18N_JS}\n</script>\n<script>\n{UI_APP_JS}\n</script>"),
+            )
+            .replace("src=\"/icon.png\"", &format!("src=\"{app_icon_data_uri}\"")),
+    );
+
+    let rt = Arc::new(
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .build()
+            .expect("Failed to start Tokio runtime"),
+    );
+
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("Failed to build HTTP client");
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let tray_handle = tray::spawn_tray(
+        proxy.clone(),
+        &settings.theme,
+        &settings.accent,
+        &settings.language,
+    );
+
+    let state = Arc::new(Mutex::new(BackendState {
+        settings: settings.clone(),
+        accounts,
+        active_account_id,
+        whenreset: cached_whenreset,
+        is_refreshing: false,
+        oauth_in_progress: false,
+        oauth_cancel_tx: None,
+        app_icon_data_uri,
+        last_accounts_refresh: None,
+        last_whenreset_refresh: None,
+        last_update_info: None,
+        startup_notice,
+    }));
+
+    let ctrl = AppController {
+        state: Arc::clone(&state),
+        http,
+        rt: Arc::clone(&rt),
+        proxy: proxy.clone(),
+    };
+
+    let mut wb = WindowBuilder::new()
+        .with_title(APP_TITLE)
+        .with_decorations(false)
+        .with_transparent(false)
+        .with_visible(false);
+    if let Some(icon) = load_window_icon() {
+        wb = wb.with_window_icon(Some(icon));
+    }
+    let window = wb.build(&event_loop).expect("Failed to create main window");
+    let win_hwnd = window.hwnd();
+    unsafe {
+        // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        let dark: i32 = if settings.theme == "day" { 0 } else { 1 };
+        let _ = DwmSetWindowAttribute(
+            win_hwnd as HWND,
+            20,
+            &dark as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+    apply_window_mode(&window, settings.compact_mode, settings.always_on_top);
+
+    let taskbar_ctrl = taskbar::TaskbarController::new();
+    {
+        let st = state.lock().unwrap();
+        let tray_tip = format_tray_tooltip(&st.accounts, &st.settings.language);
+        tray_handle.update_tooltip(&tray_tip);
+        taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
+    }
+
+    let ipc_ctrl = ctrl.clone();
+    let html_for_proto = Arc::clone(&bundled_html);
+    let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
+    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+        .with_background_color(models::theme_bg_rgba(&settings.theme))
+        .with_custom_protocol("storm".to_string(), move |_id, request| {
+            let path = request.uri().path();
+            let (mime, body): (&str, Vec<u8>) = match path {
+                "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
+                "/app.js" => (
+                    "application/javascript; charset=utf-8",
+                    UI_APP_JS.as_bytes().to_vec(),
+                ),
+                "/icon.png" => ("image/png", ICON_PNG_BYTES.to_vec()),
+                _ => ("text/html; charset=utf-8", html_for_proto.as_bytes().to_vec()),
+            };
+            Response::builder()
+                .status(200)
+                .header(CONTENT_TYPE, mime)
+                .body(body.into())
+                .unwrap()
+        })
+        .with_url("http://storm.localhost/index.html")
+        .with_ipc_handler(move |req| {
+            let body = req.body();
+            let Ok(msg) = serde_json::from_str::<IpcMessage>(body) else {
+                return;
+            };
+            handle_ipc(&ipc_ctrl, msg);
+        })
+        .build(&window)
+        .expect("Failed to build WebView2");
+
+    // Safety fallback to reveal window even if WebView2 init takes longer than usual
+    let show_proxy = proxy.clone();
+    rt.spawn(async move {
+        tokio::time::sleep(Duration::from_millis(2400)).await;
+        let _ = show_proxy.send_event(UserEvent::UiReady);
+    });
+
+    // Silent background update check 2s after startup (if enabled)
+    if settings.auto_check_updates {
+        let upd_ctrl = ctrl.clone();
+        rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            upd_ctrl.spawn_check_updates(false);
+        });
+    }
+
+    // Periodic background refresh & tooltip loop
+    let bg_ctrl = ctrl.clone();
+    rt.spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        bg_ctrl.spawn_refresh_all(false);
+
+        let mut ticker = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            ticker.tick().await;
+            let (should_acc, should_wr) = {
+                let st = bg_ctrl.state.lock().unwrap();
+                let iv = st.settings.refresh_interval_secs.max(60);
+                let acc_due = st
+                    .last_accounts_refresh
+                    .map(|t| t.elapsed() >= Duration::from_secs(iv))
+                    .unwrap_or(true);
+                let wr_due = st
+                    .last_whenreset_refresh
+                    .map(|t| t.elapsed() >= Duration::from_secs(900))
+                    .unwrap_or(true);
+                (acc_due, wr_due)
+            };
+            if should_acc {
+                bg_ctrl.spawn_refresh_all(false);
+            } else if should_wr {
+                bg_ctrl.spawn_refresh_whenreset(false);
+            } else {
+                let _ = bg_ctrl.proxy.send_event(UserEvent::UpdateTooltips);
+            }
+        }
+    });
+
+    let mut shown_once = false;
+    event_loop.run(move |event, _, control_flow| {
+        let _ = &web_context;
+        *control_flow = ControlFlow::Wait;
+
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                let close_to_tray = ctrl.state.lock().unwrap().settings.close_to_tray;
+                if close_to_tray {
+                    window.set_visible(false);
+                } else {
+                    let _ = webview.evaluate_script(
+                        "window.__stormRequestExit && window.__stormRequestExit();",
+                    );
+                }
+            }
+            Event::UserEvent(ue) => match ue {
+                UserEvent::UiReady => {
+                    if !shown_once {
+                        shown_once = true;
+                        window.set_visible(true);
+                        window.set_focus();
+                    }
+                }
+                UserEvent::ShowWindow => {
+                    shown_once = true;
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_title(APP_TITLE);
+                    window.set_focus();
+                }
+                UserEvent::HideToTray => {
+                    let close_to_tray = ctrl.state.lock().unwrap().settings.close_to_tray;
+                    if close_to_tray {
+                        window.set_visible(false);
+                    } else {
+                        let _ = webview.evaluate_script(
+                            "window.__stormRequestExit && window.__stormRequestExit();",
+                        );
+                    }
+                }
+                UserEvent::MinimizeWindow => {
+                    window.set_title(APP_TITLE);
+                    window.set_minimized(true);
+                }
+                UserEvent::ToggleMaximizeWindow => {
+                    window.set_maximized(!window.is_maximized());
+                }
+                UserEvent::DragWindow => {
+                    let _ = window.drag_window();
+                }
+                UserEvent::ApplyWindowMode {
+                    compact,
+                    always_on_top,
+                } => {
+                    apply_window_mode(&window, compact, always_on_top);
+                }
+                UserEvent::ToggleCompact => {
+                    let (compact, top) = {
+                        let mut st = ctrl.state.lock().unwrap();
+                        st.settings.compact_mode = !st.settings.compact_mode;
+                        let _ = storage::save_settings(&st.settings);
+                        (st.settings.compact_mode, st.settings.always_on_top)
+                    };
+                    apply_window_mode(&window, compact, top);
+                    shown_once = true;
+                    window.set_visible(true);
+                    window.set_focus();
+                    ctrl.push_state();
+                }
+                UserEvent::RefreshAll => {
+                    ctrl.spawn_refresh_all(true);
+                }
+                UserEvent::OpenAbout => {
+                    shown_once = true;
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_title(APP_TITLE);
+                    window.set_focus();
+                    let _ = webview.evaluate_script(
+                        "window.__stormOpenAbout && window.__stormOpenAbout();",
+                    );
+                }
+                UserEvent::CheckUpdates => {
+                    shown_once = true;
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_title(APP_TITLE);
+                    window.set_focus();
+                    ctrl.spawn_check_updates(true);
+                }
+                UserEvent::UpdateCheckDone { info, manual } => {
+                    if let Ok(json) = serde_json::to_string(&*info) {
+                        let m = if manual { "true" } else { "false" };
+                        let script = format!(
+                            "window.__stormOnUpdateChecked && window.__stormOnUpdateChecked({json}, {m});"
+                        );
+                        let _ = webview.evaluate_script(&script);
+                    }
+                }
+                UserEvent::UpdateProgress {
+                    downloaded,
+                    total,
+                    pct,
+                } => {
+                    let script = format!(
+                        "window.__stormOnUpdateProgress && window.__stormOnUpdateProgress({downloaded}, {total}, {pct});"
+                    );
+                    let _ = webview.evaluate_script(&script);
+                }
+                UserEvent::ExitApp => {
+                    tray_handle.shutdown();
+                    *control_flow = ControlFlow::Exit;
+                }
+                UserEvent::UpdateTooltips => {
+                    let tray_tip = {
+                        let st = ctrl.state.lock().unwrap();
+                        format_tray_tooltip(&st.accounts, &st.settings.language)
+                    };
+                    tray_handle.update_tooltip(&tray_tip);
+                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
+                    window.set_title(APP_TITLE);
+                }
+                UserEvent::PushState(payload) => {
+                    tray_handle.update_theme(
+                        &payload.settings.theme,
+                        &payload.settings.accent,
+                        &payload.settings.language,
+                    );
+                    let tray_tip = {
+                        let st = ctrl.state.lock().unwrap();
+                        format_tray_tooltip(&st.accounts, &st.settings.language)
+                    };
+                    tray_handle.update_tooltip(&tray_tip);
+                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
+                    window.set_title(APP_TITLE);
+
+                    let compact = payload.settings.compact_mode;
+                    let top = payload.settings.always_on_top;
+                    window.set_always_on_top(top || compact);
+
+                    if let Ok(json) = serde_json::to_string(&*payload) {
+                        let script = format!("window.__stormReceiveState && window.__stormReceiveState({json});");
+                        let _ = webview.evaluate_script(&script);
+                    }
+                }
+                UserEvent::EvalJs(script) => {
+                    let _ = webview.evaluate_script(&script);
+                }
+                UserEvent::ToastMessage { kind, text } => {
+                    let k_json = serde_json::to_string(&kind).unwrap_or_else(|_| "\"info\"".into());
+                    let t_json = serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into());
+                    let script = format!(
+                        "window.__stormToast && window.__stormToast({k_json}, {t_json});"
+                    );
+                    let _ = webview.evaluate_script(&script);
+                }
+            },
+            _ => {}
+        }
+    });
+}
+
+fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
+    match msg.cmd.as_str() {
+        "init" => {
+            ctrl.push_state();
+        }
+        "ui_ready" => {
+            let _ = ctrl.proxy.send_event(UserEvent::UiReady);
+            let notice = {
+                let mut st = ctrl.state.lock().unwrap();
+                st.startup_notice.take()
+            };
+            if let Some((kind, text)) = notice {
+                ctrl.send_toast(&kind, &text);
+            }
+        }
+        "window_minimize" => {
+            let _ = ctrl.proxy.send_event(UserEvent::MinimizeWindow);
+        }
+        "window_toggle_maximize" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ToggleMaximizeWindow);
+        }
+        "window_hide_to_tray" => {
+            let _ = ctrl.proxy.send_event(UserEvent::HideToTray);
+        }
+        "window_drag" => {
+            let _ = ctrl.proxy.send_event(UserEvent::DragWindow);
+        }
+        "window_toggle_compact" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ToggleCompact);
+        }
+        "oauth_start" => {
+            ctrl.spawn_oauth_login();
+        }
+        "oauth_cancel" => {
+            let mut st = ctrl.state.lock().unwrap();
+            if let Some(tx) = st.oauth_cancel_tx.take() {
+                let _ = tx.send(true);
+            }
+            st.oauth_in_progress = false;
+            drop(st);
+            ctrl.push_state();
+        }
+        "select_account" => {
+            if let Some(id) = msg.payload.get("id").and_then(|x| x.as_str()) {
+                let mut st = ctrl.state.lock().unwrap();
+                st.active_account_id = Some(id.to_string());
+                drop(st);
+                ctrl.push_state();
+            }
+        }
+        "rename_account" => {
+            let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            let alias = msg.payload.get("alias").and_then(|x| x.as_str()).map(|s| s.trim().to_string());
+            if !id.is_empty() {
+                let save_err = {
+                    let mut st = ctrl.state.lock().unwrap();
+                    if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
+                        acc.alias = alias.filter(|s| !s.is_empty());
+                    }
+                    storage::save_accounts(&st.accounts).err()
+                };
+                if let Some(err) = save_err {
+                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+                }
+                ctrl.push_state();
+            }
+        }
+        "delete_account" => {
+            let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            if !id.is_empty() {
+                let save_err = {
+                    let mut st = ctrl.state.lock().unwrap();
+                    st.accounts.retain(|a| a.id != id);
+                    if st.active_account_id.as_deref() == Some(id) {
+                        st.active_account_id = st.accounts.first().map(|a| a.id.clone());
+                    }
+                    storage::save_accounts_allow_empty(&st.accounts).err()
+                };
+                if let Some(err) = save_err {
+                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+                }
+                ctrl.push_state();
+            }
+        }
+        "add_manual_account" => {
+            let label = msg
+                .payload
+                .get("label")
+                .and_then(|x| x.as_str())
+                .unwrap_or("Manual Account")
+                .trim()
+                .to_string();
+            let email = msg
+                .payload
+                .get("email")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let tier = msg
+                .payload
+                .get("tier")
+                .and_then(|x| x.as_str())
+                .unwrap_or("Google AI Pro")
+                .trim()
+                .to_string();
+            let rem_5h = msg
+                .payload
+                .get("five_hour_percent")
+                .and_then(|x| x.as_f64())
+                .map(|p| (p / 100.0).clamp(0.0, 1.0));
+            let rem_w = msg
+                .payload
+                .get("weekly_percent")
+                .and_then(|x| x.as_f64())
+                .map(|p| (p / 100.0).clamp(0.0, 1.0));
+            let mins_5h = msg.payload.get("five_hour_minutes").and_then(|x| x.as_i64());
+            let hours_w = msg.payload.get("weekly_hours").and_then(|x| x.as_i64());
+
+            let now = Utc::now();
+            let r5: Option<DateTime<Utc>> =
+                mins_5h.filter(|m| *m > 0).map(|m| now + chrono::Duration::minutes(m));
+            let rw: Option<DateTime<Utc>> =
+                hours_w.filter(|h| *h > 0).map(|h| now + chrono::Duration::hours(h));
+
+            let id = format!("manual-{}", now.timestamp_millis());
+            let mut acc = AccountRecord {
+                id: id.clone(),
+                email: if email.is_empty() {
+                    format!("{label} (manual)")
+                } else {
+                    email
+                },
+                display_name: label.clone(),
+                alias: Some(label),
+                avatar_url: None,
+                tier,
+                project_id: None,
+                encrypted_refresh_token: None,
+                is_manual: true,
+                manual_5h_reset: r5,
+                manual_weekly_reset: rw,
+                manual_5h_remaining: rem_5h,
+                manual_weekly_remaining: rem_w,
+                override_5h_reset: None,
+                override_5h_remaining: None,
+                override_weekly_reset: None,
+                override_weekly_remaining: None,
+                vault_login: None,
+                recovery_email: None,
+                encrypted_password: None,
+                password_remind_at: None,
+                encrypted_totp_secret: None,
+                expires_at: None,
+                last_snapshot: None,
+                last_error: None,
+            };
+            quota::refresh_manual_account(&mut acc, now);
+
+            let save_err = {
+                let mut st = ctrl.state.lock().unwrap();
+                st.accounts.push(acc);
+                st.active_account_id = Some(id);
+                storage::save_accounts(&st.accounts).err()
+            };
+            if let Some(err) = save_err {
+                ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+            }
+            ctrl.push_state();
+        }
+        "set_account_timers" => {
+            let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            if !id.is_empty() {
+                let parse_dt = |key: &str| -> Option<DateTime<Utc>> {
+                    msg.payload
+                        .get(key)
+                        .and_then(|x| x.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                        .map(|d| d.with_timezone(&Utc))
+                };
+                let r5 = parse_dt("five_hour_reset_iso");
+                let rw = parse_dt("weekly_reset_iso");
+                let p5 = msg
+                    .payload
+                    .get("five_hour_percent")
+                    .and_then(|x| x.as_f64())
+                    .map(|p| (p / 100.0).clamp(0.0, 1.0));
+                let pw = msg
+                    .payload
+                    .get("weekly_percent")
+                    .and_then(|x| x.as_f64())
+                    .map(|p| (p / 100.0).clamp(0.0, 1.0));
+
+                let now = Utc::now();
+                let (lang, save_err) = {
+                    let mut st = ctrl.state.lock().unwrap();
+                    if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
+                        if acc.is_manual {
+                            acc.manual_5h_reset = r5;
+                            acc.manual_5h_remaining = p5;
+                            acc.manual_weekly_reset = rw;
+                            acc.manual_weekly_remaining = pw;
+                            quota::refresh_manual_account(acc, now);
+                        } else {
+                            acc.override_5h_reset = r5;
+                            acc.override_5h_remaining = p5;
+                            acc.override_weekly_reset = rw;
+                            acc.override_weekly_remaining = pw;
+                            quota::apply_overrides(acc, now);
+                        }
+                    }
+                    let err = storage::save_accounts(&st.accounts).err();
+                    (st.settings.language.clone(), err)
+                };
+                if let Some(err) = save_err {
+                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+                } else {
+                    let msg_txt = match lang.as_str() {
+                        "ru" => "Таймеры аккаунта сохранены",
+                        "de" => "Konto-Timer gespeichert",
+                        "fr" => "Minuteurs enregistres",
+                        "es" => "Temporizadores guardados",
+                        "it" => "Timer salvati",
+                        "pt" => "Timers salvos",
+                        "zh" => "账号计时器已保存",
+                        "ja" => "タイマーを保存しました",
+                        "ko" => "타이머가 저장되었습니다",
+                        "hi" => "खाता टाइमर सहेजे गए",
+                        _ => "Account timers saved",
+                    };
+                    ctrl.send_toast("success", msg_txt);
+                }
+                ctrl.push_state();
+            }
+        }
+        "clear_account_timers" => {
+            let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            if !id.is_empty() {
+                let (is_manual, save_err) = {
+                    let mut st = ctrl.state.lock().unwrap();
+                    let mut manual = false;
+                    if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
+                        manual = acc.is_manual;
+                        acc.override_5h_reset = None;
+                        acc.override_5h_remaining = None;
+                        acc.override_weekly_reset = None;
+                        acc.override_weekly_remaining = None;
+                        if acc.is_manual {
+                            acc.manual_5h_reset = None;
+                            acc.manual_weekly_reset = None;
+                            quota::refresh_manual_account(acc, Utc::now());
+                        }
+                    }
+                    let err = storage::save_accounts(&st.accounts).err();
+                    (manual, err)
+                };
+                if let Some(err) = save_err {
+                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+                }
+                if is_manual {
+                    ctrl.push_state();
+                } else {
+                    ctrl.spawn_refresh_single(id.to_string());
+                }
+            }
+        }
+        "refresh_account" => {
+            if let Some(id) = msg.payload.get("id").and_then(|x| x.as_str()) {
+                ctrl.spawn_refresh_single(id.to_string());
+            }
+        }
+        "refresh_all" => {
+            ctrl.spawn_refresh_all(true);
+        }
+        "refresh_whenreset" => {
+            ctrl.spawn_refresh_whenreset(true);
+        }
+        "ack_global_reset" => {
+            let mut st = ctrl.state.lock().unwrap();
+            let seen_iso = if let Some(ref mut wr) = st.whenreset {
+                wr.is_new_unseen = false;
+                wr.last_reset_at.map(|last| last.to_rfc3339())
+            } else {
+                None
+            };
+            if let Some(iso) = seen_iso {
+                st.settings.last_seen_global_reset = Some(iso);
+            }
+            let _ = storage::save_settings(&st.settings);
+            drop(st);
+            ctrl.push_state();
+        }
+        "update_settings" => {
+            if let Ok(new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
+                let mode_changed;
+                let (compact, top);
+                {
+                    let mut st = ctrl.state.lock().unwrap();
+                    mode_changed = st.settings.compact_mode != new_settings.compact_mode
+                        || st.settings.always_on_top != new_settings.always_on_top;
+                    compact = new_settings.compact_mode;
+                    top = new_settings.always_on_top;
+                    st.settings = new_settings;
+                    let _ = storage::save_settings(&st.settings);
+                }
+                if mode_changed {
+                    let _ = ctrl.proxy.send_event(UserEvent::ApplyWindowMode {
+                        compact,
+                        always_on_top: top,
+                    });
+                }
+                ctrl.push_state();
+            }
+        }
+        "totp_refresh" => {
+            ctrl.push_state();
+        }
+        "copy_text" => {
+            if let Some(txt) = msg.payload.get("text").and_then(|x| x.as_str()) {
+                let _ = copy_text_to_clipboard(txt);
+            }
+        }
+        "totp_preview" => {
+            let secret = msg
+                .payload
+                .get("secret")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let now_unix = Utc::now().timestamp().max(0) as u64;
+            let payload_json = match totp::generate_totp(secret, now_unix) {
+                Ok(snap) => json!({
+                    "ok": true,
+                    "code": snap.code_formatted,
+                    "seconds": snap.seconds_remaining,
+                    "window_end_unix": snap.window_end_unix
+                }),
+                Err(err) => json!({
+                    "ok": false,
+                    "error": err
+                }),
+            };
+            let script = format!(
+                "window.__stormTotpPreview && window.__stormTotpPreview({payload_json});"
+            );
+            let _ = ctrl.proxy.send_event(UserEvent::EvalJs(script));
+        }
+        "vault_reveal" => {
+            let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            let field = msg
+                .payload
+                .get("field")
+                .and_then(|x| x.as_str())
+                .unwrap_or("password");
+            let mode = msg
+                .payload
+                .get("mode")
+                .and_then(|x| x.as_str())
+                .unwrap_or("peek");
+
+            let (pw, totp_sec, login, recovery_email, exp, pw_remind) = {
+                let st = ctrl.state.lock().unwrap();
+                if let Some(acc) = st.accounts.iter().find(|a| a.id == id) {
+                    let pw = if field == "password" || field == "both" {
+                        acc.encrypted_password
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .and_then(|enc| storage::dpapi_decrypt(enc).ok())
+                    } else {
+                        None
+                    };
+                    let ts = if field == "totp_secret" || field == "both" {
+                        acc.encrypted_totp_secret
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .and_then(|enc| storage::dpapi_decrypt(enc).ok())
+                    } else {
+                        None
+                    };
+                    (
+                        pw,
+                        ts,
+                        acc.vault_login.clone(),
+                        acc.recovery_email.clone(),
+                        acc.expires_at.clone(),
+                        acc.password_remind_at.clone(),
+                    )
+                } else {
+                    (None, None, None, None, None, None)
+                }
+            };
+
+            if mode == "copy_password" {
+                if let Some(ref p) = pw {
+                    let _ = copy_text_to_clipboard(p);
+                }
+            } else if mode == "copy_totp_secret" {
+                if let Some(ref t) = totp_sec {
+                    let _ = copy_text_to_clipboard(t);
+                }
+            }
+
+            let data = json!({
+                "id": id,
+                "field": field,
+                "mode": mode,
+                "login": login,
+                "recovery_email": recovery_email,
+                "password": pw,
+                "password_remind_at": pw_remind,
+                "totp_secret": totp_sec,
+                "expires_at": exp
+            });
+            let script = format!("window.__stormVaultRevealed && window.__stormVaultRevealed({data});");
+            let _ = ctrl.proxy.send_event(UserEvent::EvalJs(script));
+        }
+        "save_account_vault" => {
+            let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            if !id.is_empty() {
+                let login = msg
+                    .payload
+                    .get("login")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let recovery_email = msg
+                    .payload
+                    .get("recovery_email")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let password_raw = msg
+                    .payload
+                    .get("password")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("");
+                let clear_password = msg
+                    .payload
+                    .get("clear_password")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
+                let totp_raw = msg
+                    .payload
+                    .get("totp_secret")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let clear_totp = msg
+                    .payload
+                    .get("clear_totp")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
+                let expires_raw = msg
+                    .payload
+                    .get("expires_at")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let pw_remind_raw = msg
+                    .payload
+                    .get("password_remind_at")
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+
+                if let Some(ref exp) = expires_raw {
+                    if NaiveDate::parse_from_str(exp, "%Y-%m-%d").is_err() {
+                        ctrl.send_toast("error", "Invalid expiration date (YYYY-MM-DD)");
+                        return;
+                    }
+                }
+                if let Some(ref rem) = pw_remind_raw {
+                    if NaiveDate::parse_from_str(rem, "%Y-%m-%d").is_err() {
+                        ctrl.send_toast("error", "Invalid password reminder date (YYYY-MM-DD)");
+                        return;
+                    }
+                }
+
+                let normalized_totp = if !totp_raw.is_empty() {
+                    match totp::extract_totp_secret(totp_raw) {
+                        Ok(norm) => Some(norm),
+                        Err(err) => {
+                            let lang = ctrl.state.lock().unwrap().settings.language.clone();
+                            let msg_err = if lang == "ru" {
+                                format!("Некорректный ключ аутентификатора: {err}")
+                            } else {
+                                format!("Invalid TOTP key: {err}")
+                            };
+                            ctrl.send_toast("error", &msg_err);
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                let enc_pw = if !password_raw.is_empty() {
+                    match storage::dpapi_encrypt(password_raw) {
+                        Ok(enc) => Some(enc),
+                        Err(e) => {
+                            ctrl.send_toast("error", &e);
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                let enc_totp = if let Some(ref norm) = normalized_totp {
+                    match storage::dpapi_encrypt(norm) {
+                        Ok(enc) => Some(enc),
+                        Err(e) => {
+                            ctrl.send_toast("error", &e);
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
+
+                let (lang, save_err) = {
+                    let mut st = ctrl.state.lock().unwrap();
+                    if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
+                        acc.vault_login = login;
+                        acc.recovery_email = recovery_email;
+                        if clear_password {
+                            acc.encrypted_password = None;
+                        } else if let Some(ep) = enc_pw {
+                            acc.encrypted_password = Some(ep);
+                        }
+                        if clear_totp {
+                            acc.encrypted_totp_secret = None;
+                        } else if let Some(et) = enc_totp {
+                            acc.encrypted_totp_secret = Some(et);
+                        }
+                        acc.password_remind_at = pw_remind_raw;
+                        acc.expires_at = expires_raw;
+                    }
+                    let err = storage::save_accounts(&st.accounts).err();
+                    (st.settings.language.clone(), err)
+                };
+
+                if let Some(err) = save_err {
+                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
+                } else {
+                    let ok_msg = match lang.as_str() {
+                        "ru" => "Данные аккаунта сохранены (DPAPI)",
+                        "de" => "Kontodaten gespeichert (DPAPI)",
+                        "fr" => "Donnees du compte enregistrees (DPAPI)",
+                        "es" => "Datos de la cuenta guardados (DPAPI)",
+                        "it" => "Dati account salvati (DPAPI)",
+                        "pt" => "Dados da conta salvos (DPAPI)",
+                        "zh" => "账号凭据已加密保存 (DPAPI)",
+                        "ja" => "アカウント情報を保存しました (DPAPI)",
+                        "ko" => "계정 정보가 저장되었습니다 (DPAPI)",
+                        "hi" => "खाता डेटा सहेजा गया (DPAPI)",
+                        _ => "Account credentials saved (DPAPI)",
+                    };
+                    ctrl.send_toast("success", ok_msg);
+                }
+                ctrl.push_state();
+            }
+        }
+        "win_quit" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
+        }
+        "check_updates" => {
+            let manual = msg
+                .payload
+                .get("manual")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(true);
+            ctrl.spawn_check_updates(manual);
+        }
+        "download_update" => {
+            let url = msg
+                .payload
+                .get("url")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            let asset = msg
+                .payload
+                .get("asset_name")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            ctrl.spawn_download_update(url, asset);
+        }
+        "skip_update_version" => {
+            if let Some(ver) = msg.payload.get("version").and_then(|x| x.as_str()) {
+                let mut st = ctrl.state.lock().unwrap();
+                st.settings.skipped_update_version = Some(ver.trim().to_string());
+                let _ = storage::save_settings(&st.settings);
+            }
+        }
+        "open_url" => {
+            if let Some(u) = msg.payload.get("url").and_then(|x| x.as_str()) {
+                if u.starts_with("https://") || u.starts_with("http://") {
+                    let _ = open::that(u);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+
+    #[test]
+    fn taskbar_and_tray_titles_never_include_version() {
+        let ver = env!("CARGO_PKG_VERSION");
+        let tb = format_taskbar_tooltip();
+        assert_eq!(tb, "STORM LIMITS");
+        assert!(!tb.contains(ver));
+        let tray_empty = format_tray_tooltip(&[], "ru");
+        assert_eq!(tray_empty, "STORM LIMITS");
+        assert!(!tray_empty.contains(ver));
+    }
+}
+
+fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = OsStr::new(text)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let bytes_len = wide.len() * std::mem::size_of::<u16>();
+
+    unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return Err("OpenClipboard failed".to_string());
+        }
+        EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes_len);
+        if hmem.is_null() {
+            CloseClipboard();
+            return Err("GlobalAlloc failed".to_string());
+        }
+        let locked = GlobalLock(hmem) as *mut u16;
+        if locked.is_null() {
+            CloseClipboard();
+            return Err("GlobalLock failed".to_string());
+        }
+        ptr::copy_nonoverlapping(wide.as_ptr(), locked, wide.len());
+        GlobalUnlock(hmem);
+        SetClipboardData(CF_UNICODETEXT, hmem);
+        CloseClipboard();
+    }
+    Ok(())
+}

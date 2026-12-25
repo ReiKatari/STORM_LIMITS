@@ -1,0 +1,788 @@
+use std::fs::{self, File};
+use std::io::Write;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
+
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use chrono::Local;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use windows_sys::Win32::Foundation::{GetLastError, LocalFree};
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::Security::Cryptography::{
+    CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+};
+
+use crate::models::{AccountRecord, AppSettings, WhenResetData};
+
+static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn io_lock() -> &'static Mutex<()> {
+    STORAGE_IO_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+#[derive(Debug, Clone)]
+pub struct AccountsLoadReport {
+    pub accounts: Vec<AccountRecord>,
+    pub recovered_from: Option<String>,
+    pub load_error: Option<String>,
+    pub quarantined_path: Option<PathBuf>,
+}
+
+fn portable_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let parent = exe.parent()?;
+    if parent.join(".portable").exists() {
+        Some(parent.join("data"))
+    } else {
+        None
+    }
+}
+
+pub fn app_data_dir() -> PathBuf {
+    let dir = if let Some(portable) = portable_data_dir() {
+        portable
+    } else {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("STORM LIMITS")
+    };
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn webview_data_dir() -> PathBuf {
+    let dir = if let Some(portable) = portable_data_dir() {
+        portable.join("WebView2")
+    } else {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("STORM LIMITS").join("WebView2"))
+            .unwrap_or_else(|| app_data_dir().join("WebView2"))
+    };
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn updates_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join("STORM_LIMITS_updates");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn whenreset_cache_path() -> PathBuf {
+    app_data_dir().join("whenreset_cache.json")
+}
+
+fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn path_to_wide(path: &Path) -> Vec<u16> {
+    path.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+pub fn normalize_language_code(raw: &str) -> String {
+    match raw.trim() {
+        "de" | "en" | "es" | "fr" | "it" | "pt-BR" | "vi" | "be" | "ru" | "uk" | "ur" | "ar"
+        | "hi" | "bn" | "ja" | "zh" => raw.trim().to_string(),
+        "pt" | "pt-PT" | "pt_BR" => "pt-BR".to_string(),
+        "auto" | "" => detect_os_language(),
+        _ => "en".to_string(),
+    }
+}
+
+pub fn detect_os_language() -> String {
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    let primary = lang_id & 0x03FF;
+    match primary {
+        0x07 => "de",
+        0x0A => "es",
+        0x0C => "fr",
+        0x10 => "it",
+        0x16 => "pt-BR",
+        0x2A => "vi",
+        0x23 => "be",
+        0x19 => "ru",
+        0x22 => "uk",
+        0x20 => "ur",
+        0x01 => "ar",
+        0x39 => "hi",
+        0x45 => "bn",
+        0x11 => "ja",
+        0x04 => "zh",
+        _ => "en",
+    }
+    .to_string()
+}
+
+pub fn load_settings() -> AppSettings {
+    load_settings_in_dir(&app_data_dir())
+}
+
+pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+    save_settings_in_dir(&app_data_dir(), settings)
+}
+
+pub fn load_accounts_with_recovery() -> AccountsLoadReport {
+    load_accounts_in_dir(&app_data_dir())
+}
+
+pub fn save_accounts(accounts: &[AccountRecord]) -> Result<(), String> {
+    save_accounts_in_dir(&app_data_dir(), accounts, false)
+}
+
+pub fn save_accounts_allow_empty(accounts: &[AccountRecord]) -> Result<(), String> {
+    save_accounts_in_dir(&app_data_dir(), accounts, true)
+}
+
+pub fn load_whenreset_cache() -> Option<WhenResetData> {
+    let path = whenreset_cache_path();
+    let raw = read_string_with_retry(&path).ok()?;
+    serde_json::from_str::<WhenResetData>(&raw).ok()
+}
+
+pub fn save_whenreset_cache(data: &WhenResetData) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    write_json_atomic(&whenreset_cache_path(), data)
+}
+
+fn load_settings_in_dir(dir: &Path) -> AppSettings {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("settings.json");
+    let tmp = append_suffix(&path, ".tmp");
+    let bak = append_suffix(&path, ".bak");
+
+    if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(&path) {
+        parsed.language = normalize_language_code(&parsed.language);
+        if !bak.exists() {
+            let _ = write_json_atomic(&bak, &parsed);
+        }
+        return parsed;
+    }
+
+    let existed_corrupt = path.exists();
+    if existed_corrupt {
+        let _ = quarantine_corrupt_file(&path, "settings");
+    }
+
+    for candidate in [&tmp, &bak] {
+        if let Ok(parsed) = read_and_parse_json::<AppSettings>(candidate) {
+            let _ = write_json_atomic(&path, &parsed);
+            return parsed;
+        }
+    }
+
+    let mut def = AppSettings::default();
+    def.language = detect_os_language();
+    if !existed_corrupt {
+        let _ = write_json_atomic(&path, &def);
+        let _ = write_json_atomic(&bak, &def);
+    }
+    def
+}
+
+fn save_settings_in_dir(dir: &Path, settings: &AppSettings) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("settings.json");
+    let bak = append_suffix(&path, ".bak");
+
+    if let Ok(existing_bytes) = read_bytes_with_retry(&path) {
+        if serde_json::from_slice::<AppSettings>(&existing_bytes).is_ok() {
+            let _ = write_bytes_atomic(&bak, &existing_bytes);
+        }
+    }
+    write_json_atomic(&path, settings)?;
+    if !bak.exists() {
+        let _ = write_json_atomic(&bak, settings);
+    }
+    Ok(())
+}
+
+fn load_accounts_in_dir(dir: &Path) -> AccountsLoadReport {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("accounts.json");
+    let tmp = append_suffix(&path, ".tmp");
+    let bak1 = append_suffix(&path, ".bak");
+    let bak2 = append_suffix(&path, ".bak2");
+
+    if path.exists() {
+        match read_and_parse_json::<Vec<AccountRecord>>(&path) {
+            Ok(accounts) => {
+                if !accounts.is_empty() && !bak1.exists() {
+                    let _ = write_json_atomic(&bak1, &accounts);
+                }
+                return AccountsLoadReport {
+                    accounts,
+                    recovered_from: None,
+                    load_error: None,
+                    quarantined_path: None,
+                };
+            }
+            Err(err) => {
+                let quarantined = quarantine_corrupt_file(&path, "accounts");
+                for (label, candidate) in [
+                    ("accounts.json.tmp", &tmp),
+                    ("accounts.json.bak", &bak1),
+                    ("accounts.json.bak2", &bak2),
+                ] {
+                    if let Ok(recovered) = read_and_parse_json::<Vec<AccountRecord>>(candidate) {
+                        if !recovered.is_empty() {
+                            let _ = write_json_atomic(&path, &recovered);
+                            if !bak1.exists() || candidate == &tmp {
+                                let _ = write_json_atomic(&bak1, &recovered);
+                            }
+                            return AccountsLoadReport {
+                                accounts: recovered,
+                                recovered_from: Some(label.to_string()),
+                                load_error: Some(err),
+                                quarantined_path: quarantined,
+                            };
+                        }
+                    }
+                }
+                return AccountsLoadReport {
+                    accounts: Vec::new(),
+                    recovered_from: None,
+                    load_error: Some(err),
+                    quarantined_path: quarantined,
+                };
+            }
+        }
+    }
+
+    // accounts.json is missing: check whether a crash left .tmp or .bak/.bak2 behind
+    for (label, candidate) in [
+        ("accounts.json.tmp", &tmp),
+        ("accounts.json.bak", &bak1),
+        ("accounts.json.bak2", &bak2),
+    ] {
+        if let Ok(recovered) = read_and_parse_json::<Vec<AccountRecord>>(candidate) {
+            if !recovered.is_empty() {
+                let _ = write_json_atomic(&path, &recovered);
+                if !bak1.exists() || candidate == &tmp {
+                    let _ = write_json_atomic(&bak1, &recovered);
+                }
+                return AccountsLoadReport {
+                    accounts: recovered,
+                    recovered_from: Some(label.to_string()),
+                    load_error: None,
+                    quarantined_path: None,
+                };
+            }
+        }
+    }
+
+    AccountsLoadReport {
+        accounts: Vec::new(),
+        recovered_from: None,
+        load_error: None,
+        quarantined_path: None,
+    }
+}
+
+fn save_accounts_in_dir(
+    dir: &Path,
+    accounts: &[AccountRecord],
+    allow_empty: bool,
+) -> Result<(), String> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = dir.join("accounts.json");
+    let bak1 = append_suffix(&path, ".bak");
+    let bak2 = append_suffix(&path, ".bak2");
+
+    let existing_valid_nonempty = match read_bytes_with_retry(&path) {
+        Ok(bytes) => match serde_json::from_slice::<Vec<AccountRecord>>(&bytes) {
+            Ok(parsed) if !parsed.is_empty() => Some((bytes, parsed)),
+            _ => None,
+        },
+        Err(_) => None,
+    };
+
+    if accounts.is_empty() && !allow_empty {
+        if existing_valid_nonempty.is_some()
+            || path.exists() && read_and_parse_json::<Vec<AccountRecord>>(&path).is_err()
+        {
+            return Err(
+                "Refusing to overwrite existing accounts.json with empty list".to_string(),
+            );
+        }
+        if read_and_parse_json::<Vec<AccountRecord>>(&bak1)
+            .map(|v| !v.is_empty())
+            .unwrap_or(false)
+            && !path.exists()
+        {
+            return Err(
+                "Refusing to create empty accounts.json while non-empty backup exists".to_string(),
+            );
+        }
+    }
+
+    let json = serde_json::to_string_pretty(accounts)
+        .map_err(|e| format!("Failed to serialize accounts JSON: {e}"))?;
+    let new_bytes = json.as_bytes();
+
+    // Rotate backups only from verified non-empty accounts so backups can never be clobbered by [] or corrupt bytes
+    if let Some((prev_bytes, prev_accounts)) = existing_valid_nonempty {
+        let should_rotate_bak2 = should_rotate_secondary_backup(&bak1, &bak2, &prev_accounts);
+        if should_rotate_bak2 {
+            if let Ok(bak1_bytes) = read_bytes_with_retry(&bak1) {
+                if serde_json::from_slice::<Vec<AccountRecord>>(&bak1_bytes)
+                    .map(|v| !v.is_empty())
+                    .unwrap_or(false)
+                {
+                    let _ = write_bytes_atomic(&bak2, &bak1_bytes);
+                }
+            }
+        }
+        let _ = write_bytes_atomic(&bak1, &prev_bytes);
+    }
+
+    write_bytes_atomic(&path, new_bytes)?;
+
+    // Seed initial backup immediately once the first non-empty account list is saved
+    if !accounts.is_empty() && !bak1.exists() {
+        let _ = write_bytes_atomic(&bak1, new_bytes);
+    }
+    if !accounts.is_empty() && !bak2.exists() {
+        let _ = write_bytes_atomic(&bak2, new_bytes);
+    }
+
+    Ok(())
+}
+
+fn should_rotate_secondary_backup(
+    bak1: &Path,
+    bak2: &Path,
+    current_accounts: &[AccountRecord],
+) -> bool {
+    if !bak1.exists() {
+        return false;
+    }
+    if !bak2.exists() {
+        return true;
+    }
+    if let Ok(bak1_accounts) = read_and_parse_json::<Vec<AccountRecord>>(bak1) {
+        if bak1_accounts.len() != current_accounts.len() {
+            return true;
+        }
+        let ids_differ = bak1_accounts
+            .iter()
+            .zip(current_accounts.iter())
+            .any(|(a, b)| {
+                a.id != b.id
+                    || a.vault_login != b.vault_login
+                    || a.recovery_email != b.recovery_email
+                    || a.encrypted_password != b.encrypted_password
+                    || a.password_remind_at != b.password_remind_at
+                    || a.encrypted_totp_secret != b.encrypted_totp_secret
+                    || a.expires_at != b.expires_at
+            });
+        if ids_differ {
+            return true;
+        }
+    }
+    if let Ok(meta) = fs::metadata(bak2) {
+        if let Ok(mtime) = meta.modified() {
+            if let Ok(elapsed) = SystemTime::now().duration_since(mtime) {
+                return elapsed >= Duration::from_secs(1800);
+            }
+        }
+    }
+    false
+}
+
+fn quarantine_corrupt_file(path: &Path, prefix: &str) -> Option<PathBuf> {
+    let bytes = read_bytes_with_retry(path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let parent = path.parent()?;
+    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    let dst = parent.join(format!("{prefix}.corrupt.{stamp}.json"));
+    if write_bytes_atomic(&dst, &bytes).is_ok() {
+        Some(dst)
+    } else {
+        None
+    }
+}
+
+fn read_bytes_with_retry(path: &Path) -> Result<Vec<u8>, String> {
+    let delays_ms = [0u64, 25, 60, 140];
+    let mut last_err = String::new();
+    for delay in delays_ms {
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+        match fs::read(path) {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) => {
+                last_err = format!("Failed to read {}: {e}", path.display());
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
+fn read_string_with_retry(path: &Path) -> Result<String, String> {
+    let bytes = read_bytes_with_retry(path)?;
+    String::from_utf8(bytes).map_err(|e| format!("Invalid UTF-8 in {}: {e}", path.display()))
+}
+
+fn read_and_parse_json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let raw = read_string_with_retry(path)?;
+    if raw.trim().is_empty() {
+        return Err(format!("JSON file {} is empty", path.display()));
+    }
+    serde_json::from_str::<T>(&raw)
+        .map_err(|e| format!("Failed to parse JSON {}: {e}", path.display()))
+}
+
+fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(value)
+        .map_err(|e| format!("Failed to serialize JSON: {e}"))?;
+    write_bytes_atomic(path, json.as_bytes())
+}
+
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
+    }
+    let tmp = append_suffix(path, ".tmp");
+    {
+        let mut file =
+            File::create(&tmp).map_err(|e| format!("Failed to create temp file: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("Failed to write temp file: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("Failed to flush temp file to disk: {e}"))?;
+    }
+    replace_file_atomic(&tmp, path)
+}
+
+fn replace_file_atomic(tmp: &Path, dst: &Path) -> Result<(), String> {
+    let src_w = path_to_wide(tmp);
+    let dst_w = path_to_wide(dst);
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    let delays_ms = [0u64, 30, 60, 120, 240, 480];
+    let mut last_err = 0u32;
+
+    for delay in delays_ms {
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), flags) };
+        if ok != 0 {
+            return Ok(());
+        }
+        last_err = unsafe { GetLastError() };
+        // Retry on transient sharing / access / lock errors (e.g. antivirus scan)
+        if last_err != 5 && last_err != 32 && last_err != 33 {
+            break;
+        }
+    }
+    Err(format!(
+        "MoveFileExW failed ({} -> {}): win32 error {last_err}",
+        tmp.display(),
+        dst.display()
+    ))
+}
+
+pub fn dpapi_encrypt(plaintext: &str) -> Result<String, String> {
+    if plaintext.is_empty() {
+        return Ok(String::new());
+    }
+    let mut bytes = plaintext.as_bytes().to_vec();
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: bytes.len() as u32,
+        pbData: bytes.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            ptr::null(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+
+    if ok == 0 {
+        return Err("DPAPI CryptProtectData failed".to_string());
+    }
+
+    let encrypted = unsafe {
+        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let encoded = B64.encode(slice);
+        LocalFree(out_blob.pbData as _);
+        encoded
+    };
+    Ok(encrypted)
+}
+
+pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
+    if encoded.is_empty() {
+        return Ok(String::new());
+    }
+    let mut cipher = B64
+        .decode(encoded.trim())
+        .map_err(|e| format!("Base64 decode failed: {e}"))?;
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: cipher.len() as u32,
+        pbData: cipher.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+
+    if ok == 0 {
+        return Err("DPAPI CryptUnprotectData failed".to_string());
+    }
+
+    let decrypted = unsafe {
+        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let res = String::from_utf8(slice.to_vec())
+            .map_err(|e| format!("UTF-8 decode failed: {e}"));
+        LocalFree(out_blob.pbData as _);
+        res
+    };
+    decrypted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempTestDir {
+        path: PathBuf,
+    }
+
+    impl TempTestDir {
+        fn new(label: &str) -> Self {
+            let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let pid = std::process::id();
+            let path = std::env::temp_dir().join(format!(
+                "storm_limits_storage_test_{label}_{pid}_{seq}"
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create test temp dir");
+            Self { path }
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn sample_account(id: &str, email: &str) -> AccountRecord {
+        AccountRecord {
+            id: id.to_string(),
+            email: email.to_string(),
+            display_name: format!("User {id}"),
+            alias: None,
+            avatar_url: None,
+            tier: "Google AI Ultra".to_string(),
+            project_id: None,
+            encrypted_refresh_token: Some("enc_token_stub".to_string()),
+            is_manual: false,
+            manual_5h_reset: None,
+            manual_weekly_reset: None,
+            manual_5h_remaining: None,
+            manual_weekly_remaining: None,
+            override_5h_reset: None,
+            override_5h_remaining: None,
+            override_weekly_reset: None,
+            override_weekly_remaining: None,
+            vault_login: Some(email.to_string()),
+            recovery_email: None,
+            encrypted_password: None,
+            password_remind_at: None,
+            encrypted_totp_secret: None,
+            expires_at: Some("2027-01-15".to_string()),
+            last_snapshot: None,
+            last_error: None,
+        }
+    }
+
+    #[test]
+    fn dpapi_roundtrip_works() {
+        let secret = "1//0g_test_refresh_token_STORM_LIMITS_987654321";
+        let enc = dpapi_encrypt(secret).expect("encrypt should succeed");
+        assert_ne!(enc, secret);
+        let dec = dpapi_decrypt(&enc).expect("decrypt should succeed");
+        assert_eq!(dec, secret);
+    }
+
+    #[test]
+    fn atomic_save_creates_rolling_backups() {
+        let dir = TempTestDir::new("backups");
+        let a1 = vec![sample_account("acc-1", "one@example.com")];
+        save_accounts_in_dir(&dir.path, &a1, false).expect("first save");
+        assert!(dir.path.join("accounts.json").exists());
+        assert!(dir.path.join("accounts.json.bak").exists());
+        assert!(dir.path.join("accounts.json.bak2").exists());
+
+        let a2 = vec![
+            sample_account("acc-1", "one@example.com"),
+            sample_account("acc-2", "two@example.com"),
+        ];
+        save_accounts_in_dir(&dir.path, &a2, false).expect("second save");
+
+        let main_loaded =
+            read_and_parse_json::<Vec<AccountRecord>>(&dir.path.join("accounts.json")).unwrap();
+        let bak1_loaded =
+            read_and_parse_json::<Vec<AccountRecord>>(&dir.path.join("accounts.json.bak"))
+                .unwrap();
+        assert_eq!(main_loaded.len(), 2);
+        assert_eq!(bak1_loaded.len(), 1);
+    }
+
+    #[test]
+    fn recovers_from_bak_when_accounts_json_is_zero_filled_after_power_loss() {
+        let dir = TempTestDir::new("zero_fill");
+        let accounts = vec![
+            sample_account("acc-1", "one@example.com"),
+            sample_account("acc-2", "two@example.com"),
+        ];
+        save_accounts_in_dir(&dir.path, &accounts, false).expect("save accounts");
+
+        // Simulate NTFS unexpected power loss (Event 41 Kernel-Power): file zero-filled on disk
+        fs::write(dir.path.join("accounts.json"), vec![0u8; 2048]).expect("corrupt file");
+
+        let report = load_accounts_in_dir(&dir.path);
+        assert_eq!(report.accounts.len(), 2);
+        assert_eq!(report.recovered_from.as_deref(), Some("accounts.json.bak"));
+        assert!(report.quarantined_path.is_some());
+        assert!(report.quarantined_path.as_ref().unwrap().exists());
+
+        // Primary file must now be restored cleanly
+        let reloaded = load_accounts_in_dir(&dir.path);
+        assert_eq!(reloaded.accounts.len(), 2);
+        assert!(reloaded.recovered_from.is_none());
+    }
+
+    #[test]
+    fn recovers_from_tmp_when_accounts_json_is_missing() {
+        let dir = TempTestDir::new("missing_primary");
+        let accounts = vec![sample_account("acc-1", "one@example.com")];
+        let json = serde_json::to_string_pretty(&accounts).unwrap();
+        fs::write(dir.path.join("accounts.json.tmp"), json).expect("write orphan tmp");
+
+        let report = load_accounts_in_dir(&dir.path);
+        assert_eq!(report.accounts.len(), 1);
+        assert_eq!(report.recovered_from.as_deref(), Some("accounts.json.tmp"));
+        assert!(dir.path.join("accounts.json").exists());
+    }
+
+    #[test]
+    fn recovers_from_bak2_when_primary_and_bak1_are_corrupt() {
+        let dir = TempTestDir::new("bak2_fallback");
+        let a1 = vec![sample_account("acc-1", "one@example.com")];
+        save_accounts_in_dir(&dir.path, &a1, false).expect("save 1");
+        let a2 = vec![
+            sample_account("acc-1", "one@example.com"),
+            sample_account("acc-2", "two@example.com"),
+        ];
+        save_accounts_in_dir(&dir.path, &a2, false).expect("save 2");
+
+        fs::write(dir.path.join("accounts.json"), "{truncated").unwrap();
+        fs::write(dir.path.join("accounts.json.bak"), vec![0u8; 64]).unwrap();
+
+        let report = load_accounts_in_dir(&dir.path);
+        assert_eq!(report.accounts.len(), 1);
+        assert_eq!(report.recovered_from.as_deref(), Some("accounts.json.bak2"));
+    }
+
+    #[test]
+    fn refuses_to_overwrite_non_empty_accounts_with_empty_list() {
+        let dir = TempTestDir::new("guard_empty");
+        let accounts = vec![
+            sample_account("acc-1", "one@example.com"),
+            sample_account("acc-2", "two@example.com"),
+        ];
+        save_accounts_in_dir(&dir.path, &accounts, false).expect("save accounts");
+
+        let err = save_accounts_in_dir(&dir.path, &[], false);
+        assert!(err.is_err(), "background/normal save must never wipe accounts");
+
+        let report = load_accounts_in_dir(&dir.path);
+        assert_eq!(report.accounts.len(), 2);
+    }
+
+    #[test]
+    fn explicit_delete_last_account_allows_empty_and_keeps_backup() {
+        let dir = TempTestDir::new("explicit_delete");
+        let accounts = vec![sample_account("acc-1", "one@example.com")];
+        save_accounts_in_dir(&dir.path, &accounts, false).expect("save account");
+
+        save_accounts_in_dir(&dir.path, &[], true).expect("explicit delete should succeed");
+
+        let report = load_accounts_in_dir(&dir.path);
+        assert!(report.accounts.is_empty());
+        assert!(report.recovered_from.is_none());
+
+        // Backup still retains the pre-deletion account for manual recovery
+        let bak_loaded =
+            read_and_parse_json::<Vec<AccountRecord>>(&dir.path.join("accounts.json.bak"))
+                .unwrap();
+        assert_eq!(bak_loaded.len(), 1);
+    }
+
+    #[test]
+    fn settings_recovers_from_bak_when_corrupt() {
+        let dir = TempTestDir::new("settings_bak");
+        let mut s = AppSettings::default();
+        s.theme = "cyberpunk".to_string();
+        s.accent = "#10B981".to_string();
+        s.language = "ru".to_string();
+        save_settings_in_dir(&dir.path, &s).expect("save settings");
+
+        fs::write(dir.path.join("settings.json"), vec![0u8; 512]).unwrap();
+
+        let loaded = load_settings_in_dir(&dir.path);
+        assert_eq!(loaded.theme, "cyberpunk");
+        assert_eq!(loaded.accent, "#10B981");
+        assert_eq!(loaded.language, "ru");
+    }
+}
