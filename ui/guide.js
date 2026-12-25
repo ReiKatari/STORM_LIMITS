@@ -10,11 +10,11 @@
       jumpTab: "home",
       jumpKey: "guide_jump_main",
       pins: [
-        { n: 1, x: 23.6, y: 15.3, bx: 24.2, by: 15.7, bw: 28.9, bh: 12.5, tKey: "guide_m1_t", dKey: "guide_m1_d" },
-        { n: 2, x: 81.7, y: 5.7, bx: 54.7, by: 6.1, bw: 26.4, bh: 31.8, tKey: "guide_m2_t", dKey: "guide_m2_d" },
+        { n: 1, x: 23.6, y: 15.4, bx: 24.2, by: 15.8, bw: 28.9, bh: 12.5, tKey: "guide_m1_t", dKey: "guide_m1_d" },
+        { n: 2, x: 81.7, y: 5.7, bx: 54.7, by: 6.1, bw: 26.4, bh: 31.9, tKey: "guide_m2_t", dKey: "guide_m2_d" },
         { n: 3, x: 20.3, y: 25.8, bx: 1.2, by: 26.2, bw: 18.5, bh: 57.3, tKey: "guide_m3_t", dKey: "guide_m3_d" },
-        { n: 4, x: 22.0, y: 54.7, bx: 22.6, by: 55.1, bw: 75.5, bh: 19.0, tKey: "guide_m4_t", dKey: "guide_m4_d" },
-        { n: 5, x: 22.0, y: 74.9, bx: 22.6, by: 75.3, bw: 75.5, bh: 18.8, tKey: "guide_m5_t", dKey: "guide_m5_d" }
+        { n: 4, x: 22.0, y: 54.8, bx: 22.6, by: 55.2, bw: 75.5, bh: 19.0, tKey: "guide_m4_t", dKey: "guide_m4_d" },
+        { n: 5, x: 22.0, y: 75.0, bx: 22.6, by: 75.4, bw: 75.5, bh: 18.8, tKey: "guide_m5_t", dKey: "guide_m5_d" }
       ]
     },
     {
@@ -24,11 +24,11 @@
       jumpTab: "accounts",
       jumpKey: "guide_jump_vault",
       pins: [
-        { n: 1, x: 27.0, y: 9.7, bx: 27.6, by: 10.1, bw: 44.7, bh: 18.4, tKey: "guide_v1_t", dKey: "guide_v1_d" },
-        { n: 2, x: 72.1, y: 28.1, bx: 27.6, by: 28.5, bw: 43.9, bh: 21.3, tKey: "guide_v2_t", dKey: "guide_v2_d" },
-        { n: 3, x: 27.0, y: 50.6, bx: 27.6, by: 51.0, bw: 44.7, bh: 14.2, tKey: "guide_v3_t", dKey: "guide_v3_d" },
-        { n: 4, x: 72.9, y: 64.4, bx: 27.6, by: 64.8, bw: 44.7, bh: 12.1, tKey: "guide_v4_t", dKey: "guide_v4_d" },
-        { n: 5, x: 27.0, y: 76.1, bx: 27.6, by: 76.5, bw: 44.7, bh: 9.8, tKey: "guide_v5_t", dKey: "guide_v5_d" }
+        { n: 1, x: 27.0, y: 9.6, bx: 27.6, by: 10.0, bw: 44.7, bh: 18.4, tKey: "guide_v1_t", dKey: "guide_v1_d" },
+        { n: 2, x: 72.1, y: 28.0, bx: 27.6, by: 28.4, bw: 43.9, bh: 21.2, tKey: "guide_v2_t", dKey: "guide_v2_d" },
+        { n: 3, x: 27.0, y: 50.5, bx: 27.6, by: 50.9, bw: 44.7, bh: 14.4, tKey: "guide_v3_t", dKey: "guide_v3_d" },
+        { n: 4, x: 72.9, y: 64.5, bx: 27.6, by: 64.9, bw: 44.7, bh: 12.1, tKey: "guide_v4_t", dKey: "guide_v4_d" },
+        { n: 5, x: 27.0, y: 76.2, bx: 27.6, by: 76.6, bw: 44.7, bh: 9.8, tKey: "guide_v5_t", dKey: "guide_v5_d" }
       ]
     },
     {

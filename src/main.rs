@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod embedded_fonts;
 mod models;
 mod oauth;
 mod quota;
@@ -829,7 +830,7 @@ fn main() {
         UI_INDEX_HTML
             .replace(
                 "<!--STORM_CSS-->",
-                &format!("<style>\n{UI_STYLES_CSS}\n</style>"),
+                &format!("<style>\n{}\n{UI_STYLES_CSS}\n</style>", embedded_fonts::UI_FONTS_CSS),
             )
             .replace(
                 "<!--STORM_JS-->",
@@ -935,6 +936,13 @@ fn main() {
                 "/guide/vault.png" => ("image/png", GUIDE_VAULT_PNG.to_vec()),
                 "/guide/whenreset.png" => ("image/png", GUIDE_WHENRESET_PNG.to_vec()),
                 "/guide/settings.png" => ("image/png", GUIDE_SETTINGS_PNG.to_vec()),
+                p if p.starts_with("/fonts/") => {
+                    if let Some(bytes) = embedded_fonts::get_font(p) {
+                        ("font/woff2", bytes.to_vec())
+                    } else {
+                        ("text/plain; charset=utf-8", Vec::new())
+                    }
+                }
                 _ => ("text/html; charset=utf-8", html_for_proto.as_bytes().to_vec()),
             };
             Response::builder()

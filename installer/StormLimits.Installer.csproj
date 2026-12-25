@@ -6,15 +6,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>STORM_LIMITS_1.0.13_Setup</AssemblyName>
+    <AssemblyName>STORM_LIMITS_1.0.14_Setup</AssemblyName>
     <AssemblyTitle>STORM LIMITS</AssemblyTitle>
     <Title>STORM LIMITS</Title>
     <RootNamespace>StormLimits.Installer</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.0.13</Version>
-    <AssemblyVersion>1.0.13.0</AssemblyVersion>
-    <FileVersion>1.0.13.0</FileVersion>
+    <Version>1.0.14</Version>
+    <AssemblyVersion>1.0.14.0</AssemblyVersion>
+    <FileVersion>1.0.14.0</FileVersion>
     <Product>STORM LIMITS</Product>
     <Company>STORM TEAM</Company>
     <Copyright>Copyright (c) 2026 STORM TEAM. All rights reserved.</Copyright>
@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Payload.zip" Condition="Exists('Payload.zip')" />
+    <EmbeddedResource Include="..\assets\fonts\ttf\*.ttf" />
     <EmbeddedResource Include="..\assets\AppIcon.ico" Link="app.ico" Condition="Exists('..\assets\AppIcon.ico')" />
     <EmbeddedResource Include="..\assets\icon.png" Link="app_icon.png" Condition="Exists('..\assets\icon.png')" />
     <EmbeddedResource Include="$(StormCertFile)" Link="STORM_SERTIFICATE.cer" Condition="'$(StormCertFile)' != '' and Exists('$(StormCertFile)')" />

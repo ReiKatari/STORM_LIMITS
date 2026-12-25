@@ -436,9 +436,9 @@ namespace StormLimits.Installer
             DrawMode = DrawMode.OwnerDrawFixed;
             DropDownStyle = ComboBoxStyle.DropDownList;
             FlatStyle = FlatStyle.Flat;
-            ItemHeight = 20;
-            DropDownHeight = 260;
-            IntegralHeight = false;
+            ItemHeight = 22;
+            MaxDropDownItems = 16;
+            IntegralHeight = true;
             _hoverTimer = new System.Windows.Forms.Timer { Interval = 25 };
             _hoverTimer.Tick += HoverTimer_Tick;
         }
@@ -756,6 +756,85 @@ namespace StormLimits.Installer
         }
     }
 
+    internal static class EmbeddedFonts
+    {
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, [In] ref uint pcFonts);
+
+        private static readonly List<System.Drawing.Text.PrivateFontCollection> _collections = new();
+        private static readonly List<IntPtr> _pinnedBuffers = new();
+        private static readonly List<IntPtr> _gdiHandles = new();
+        private static readonly Dictionary<string, FontFamily> _families = new(StringComparer.OrdinalIgnoreCase);
+        private static bool _loaded = false;
+
+        private static string ExtractFamilyKey(string resName)
+        {
+            string file = resName;
+            int idx = file.LastIndexOf('.');
+            if (idx > 0)
+            {
+                string withoutExt = file.Substring(0, idx);
+                int dot = withoutExt.LastIndexOf('.');
+                if (dot >= 0) file = withoutExt.Substring(dot + 1);
+                else file = withoutExt;
+            }
+            int us = file.IndexOf('_');
+            return us > 0 ? file.Substring(0, us) : file;
+        }
+
+        public static void EnsureLoaded()
+        {
+            if (_loaded) return;
+            _loaded = true;
+            try
+            {
+                var asm = Assembly.GetExecutingAssembly();
+                var byFamily = new Dictionary<string, System.Drawing.Text.PrivateFontCollection>(StringComparer.OrdinalIgnoreCase);
+                foreach (var resName in asm.GetManifestResourceNames())
+                {
+                    if (!resName.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)) continue;
+                    using var stream = asm.GetManifestResourceStream(resName);
+                    if (stream == null) continue;
+                    using var ms = new MemoryStream();
+                    stream.CopyTo(ms);
+                    byte[] data = ms.ToArray();
+                    if (data.Length < 100) continue;
+
+                    IntPtr ptr = Marshal.AllocCoTaskMem(data.Length);
+                    Marshal.Copy(data, 0, ptr, data.Length);
+                    _pinnedBuffers.Add(ptr);
+
+                    string key = ExtractFamilyKey(resName);
+                    if (!byFamily.TryGetValue(key, out var pfc))
+                    {
+                        pfc = new System.Drawing.Text.PrivateFontCollection();
+                        byFamily[key] = pfc;
+                        _collections.Add(pfc);
+                    }
+                    pfc.AddMemoryFont(ptr, data.Length);
+
+                    uint cFonts = 1;
+                    IntPtr hGdi = AddFontMemResourceEx(ptr, (uint)data.Length, IntPtr.Zero, ref cFonts);
+                    if (hGdi != IntPtr.Zero) _gdiHandles.Add(hGdi);
+                }
+                foreach (var pfc in _collections)
+                {
+                    foreach (var ff in pfc.Families)
+                    {
+                        _families[ff.Name] = ff;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static FontFamily? TryGet(string name)
+        {
+            EnsureLoaded();
+            return _families.TryGetValue(name, out var ff) ? ff : null;
+        }
+    }
+
     internal sealed record LangPack(
         string Code,
         string Endonym,
@@ -790,7 +869,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.13";
+        private const string AppVersion = "1.0.14";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1322,9 +1401,17 @@ namespace StormLimits.Installer
             if (_dropdownFontCache.TryGetValue(index, out var cached)) return cached;
             try
             {
-                string fam = ResolveFontFamilyName(CanonicalFonts[index]);
-                using var ff = new FontFamily(fam);
-                var f = new Font(ff, 8.6f, ff.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Regular);
+                var spec = ResolveFontSpec(CanonicalFonts[index]);
+                Font f;
+                if (spec.EmbeddedFamily != null)
+                {
+                    f = new Font(spec.EmbeddedFamily, 8.8f, FontStyle.Regular);
+                }
+                else
+                {
+                    using var ff = new FontFamily(spec.SystemName);
+                    f = new Font(ff, 8.8f, FontStyle.Regular);
+                }
                 _dropdownFontCache[index] = f;
                 return f;
             }
@@ -1351,23 +1438,8 @@ namespace StormLimits.Installer
             return set;
         }
 
-        private static string ResolveFontFamilyName(string fontLabel)
+        private static string ResolveSystemFont(params string[] candidates)
         {
-            string[] candidates = fontLabel switch
-            {
-                "Century Gothic" => new[] { "Century Gothic", "Segoe UI" },
-                "Inter Variable" => new[] { "Inter", "Inter Variable", "Segoe UI" },
-                "Plus Jakarta Sans" => new[] { "Plus Jakarta Sans", "Segoe UI" },
-                "Geist Sans" => new[] { "Geist", "Geist Sans", "Segoe UI" },
-                "Manrope" => new[] { "Manrope", "Segoe UI" },
-                "Outfit" => new[] { "Outfit", "Segoe UI" },
-                "Montserrat" => new[] { "Montserrat", "Segoe UI" },
-                "Rubik" => new[] { "Rubik", "Segoe UI" },
-                "Rajdhani" => new[] { "Rajdhani", "Orbitron", "Segoe UI" },
-                "JetBrains Mono" => new[] { "JetBrains Mono", "Cascadia Code", "Consolas" },
-                "Cascadia Code" => new[] { "Cascadia Code", "Cascadia Mono", "Consolas" },
-                _ => new[] { "Century Gothic", "Segoe UI" }
-            };
             foreach (var name in candidates)
             {
                 if (InstalledFontNames.Contains(name)) return name;
@@ -1375,14 +1447,48 @@ namespace StormLimits.Installer
             return "Segoe UI";
         }
 
-        private Font CreateOwnedFont(List<Font> bucket, string familyName, float size, FontStyle style = FontStyle.Regular)
+        private static (FontFamily? EmbeddedFamily, string SystemName) ResolveFontSpec(string fontLabel)
         {
-            Font? f = null;
+            return fontLabel switch
+            {
+                "Century Gothic" => (null, ResolveSystemFont("Century Gothic", "Trebuchet MS")),
+                "Inter Variable" => (EmbeddedFonts.TryGet("Inter"), ResolveSystemFont("Inter", "Segoe UI")),
+                // Plus Jakarta Sans, Outfit, Rajdhani lack Cyrillic upstream -> use distinct full-Cyrillic Windows fonts in WinForms GDI
+                "Plus Jakarta Sans" => (null, ResolveSystemFont("Bahnschrift", "Trebuchet MS", "Segoe UI")),
+                "Geist Sans" => (EmbeddedFonts.TryGet("Geist"), ResolveSystemFont("Geist", "Calibri", "Segoe UI")),
+                "Manrope" => (EmbeddedFonts.TryGet("Manrope"), ResolveSystemFont("Manrope", "Corbel", "Segoe UI")),
+                "Outfit" => (null, ResolveSystemFont("Candara", "Georgia", "Segoe UI")),
+                "Montserrat" => (EmbeddedFonts.TryGet("Montserrat"), ResolveSystemFont("Montserrat", "Trebuchet MS", "Segoe UI")),
+                "Rubik" => (EmbeddedFonts.TryGet("Rubik"), ResolveSystemFont("Rubik", "Verdana", "Segoe UI")),
+                "Rajdhani" => (null, ResolveSystemFont("Franklin Gothic Medium", "Impact", "Segoe UI")),
+                "JetBrains Mono" => (EmbeddedFonts.TryGet("JetBrains Mono"), ResolveSystemFont("JetBrains Mono", "Consolas", "Courier New")),
+                "Cascadia Code" => (null, ResolveSystemFont("Cascadia Code", "Cascadia Mono", "Courier New")),
+                _ => (null, ResolveSystemFont("Century Gothic", "Segoe UI"))
+            };
+        }
+
+        private static string ResolveFontFamilyName(string fontLabel)
+        {
+            var spec = ResolveFontSpec(fontLabel);
+            return spec.EmbeddedFamily?.Name ?? spec.SystemName;
+        }
+
+        private Font CreateOwnedFont(List<Font> bucket, (FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
+        {
+            Font f;
             try
             {
-                using var ff = new FontFamily(familyName);
-                FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                f = new Font(ff, size, actual);
+                if (spec.EmbeddedFamily != null)
+                {
+                    FontStyle actual = spec.EmbeddedFamily.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                    f = new Font(spec.EmbeddedFamily, size, actual);
+                }
+                else
+                {
+                    using var ff = new FontFamily(spec.SystemName);
+                    FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                    f = new Font(ff, size, actual);
+                }
             }
             catch
             {
@@ -1908,27 +2014,27 @@ namespace StormLimits.Installer
         private void ApplyFont(string fontLabel, bool isPreview = false)
         {
             if (!isPreview) _committedFont = fontLabel;
-            string fam = ResolveFontFamilyName(fontLabel);
+            var spec = ResolveFontSpec(fontLabel);
             var nextContent = new List<Font>();
-            lblTitle.Font = CreateOwnedFont(nextContent, fam, 15.0f, FontStyle.Bold);
-            lblSubtitle.Font = CreateOwnedFont(nextContent, fam, 9.0f, FontStyle.Regular);
-            var secFont = CreateOwnedFont(nextContent, fam, 9.5f, FontStyle.Bold);
+            lblTitle.Font = CreateOwnedFont(nextContent, spec, 15.0f, FontStyle.Bold);
+            lblSubtitle.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Regular);
+            var secFont = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Bold);
             lblModeTitle.Font = secFont;
             lblPathTitle.Font = secFont;
             lblOptionsTitle.Font = secFont;
-            var optFont = CreateOwnedFont(nextContent, fam, 9.1f, FontStyle.Regular);
+            var optFont = CreateOwnedFont(nextContent, spec, 9.1f, FontStyle.Regular);
             rbStandard.Font = optFont;
             rbPortable.Font = optFont;
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Font = optFont;
-            txtInstallPath.Font = CreateOwnedFont(nextContent, fam, 9.5f, FontStyle.Regular);
+            txtInstallPath.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
             txtInstallPath.CenterInnerTextBox();
-            btnBrowse.Font = CreateOwnedFont(nextContent, fam, 9.3f, FontStyle.Regular);
-            lblDropHint.Font = CreateOwnedFont(nextContent, fam, 8.4f, FontStyle.Italic);
-            lblStatus.Font = CreateOwnedFont(nextContent, fam, 9.0f, FontStyle.Bold);
-            btnCancel.Font = CreateOwnedFont(nextContent, fam, 9.5f, FontStyle.Regular);
-            btnInstall.Font = CreateOwnedFont(nextContent, fam, 9.8f, FontStyle.Bold);
-            var renderF = CreateOwnedFont(nextContent, fam, 8.5f, FontStyle.Regular);
+            btnBrowse.Font = CreateOwnedFont(nextContent, spec, 9.3f, FontStyle.Regular);
+            lblDropHint.Font = CreateOwnedFont(nextContent, spec, 8.4f, FontStyle.Italic);
+            lblStatus.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Bold);
+            btnCancel.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
+            btnInstall.Font = CreateOwnedFont(nextContent, spec, 9.8f, FontStyle.Bold);
+            var renderF = CreateOwnedFont(nextContent, spec, 8.5f, FontStyle.Regular);
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
                 cmb.RenderFont = renderF;
 
@@ -1940,8 +2046,8 @@ namespace StormLimits.Installer
             if (!isPreview && !anyDropped)
             {
                 var nextChrome = new List<Font>();
-                this.Font = CreateOwnedFont(nextChrome, fam, 9.3f, FontStyle.Regular);
-                var cmbF = CreateOwnedFont(nextChrome, fam, 8.5f, FontStyle.Regular);
+                this.Font = CreateOwnedFont(nextChrome, spec, 9.3f, FontStyle.Regular);
+                var cmbF = CreateOwnedFont(nextChrome, spec, 8.5f, FontStyle.Regular);
                 cmbLang.Font = cmbF;
                 cmbTheme.Font = cmbF;
                 cmbAccent.Font = cmbF;

@@ -62,17 +62,17 @@
   }
 
   const FONTS = [
-    { id: "Century Gothic", label: "Century Gothic", family: '"Century Gothic", "Inter", "Segoe UI", system-ui, sans-serif' },
+    { id: "Century Gothic", label: "Century Gothic", family: '"Century Gothic", "Trebuchet MS", sans-serif' },
     { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
-    { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Segoe UI", sans-serif' },
-    { id: "Geist", label: "Geist Sans", family: '"Geist", "Inter", "Segoe UI", sans-serif' },
-    { id: "Manrope", label: "Manrope", family: '"Manrope", "Segoe UI", sans-serif' },
-    { id: "Outfit", label: "Outfit", family: '"Outfit", "Segoe UI", sans-serif' },
-    { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Segoe UI", sans-serif' },
-    { id: "Rubik", label: "Rubik", family: '"Rubik", "Segoe UI", sans-serif' },
-    { id: "Rajdhani", label: "Rajdhani", family: '"Rajdhani", "Orbitron", "Segoe UI", sans-serif' },
-    { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Cascadia Code", monospace' },
-    { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "JetBrains Mono", monospace' }
+    { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Bahnschrift", "Segoe UI", sans-serif' },
+    { id: "Geist", label: "Geist Sans", family: '"Geist", "Calibri", "Segoe UI", sans-serif' },
+    { id: "Manrope", label: "Manrope", family: '"Manrope", "Corbel", "Segoe UI", sans-serif' },
+    { id: "Outfit", label: "Outfit", family: '"Outfit", "Candara", "Segoe UI", sans-serif' },
+    { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Trebuchet MS", "Segoe UI", sans-serif' },
+    { id: "Rubik", label: "Rubik", family: '"Rubik", "Verdana", "Segoe UI", sans-serif' },
+    { id: "Rajdhani", label: "Rajdhani", family: '"Rajdhani", "Franklin Gothic Medium", "Segoe UI", sans-serif' },
+    { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Consolas", monospace' },
+    { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "Cascadia Mono", "Courier New", monospace' }
   ];
 
   const STORM_LANGS = window.STORM_LANGS || [];
@@ -1258,7 +1258,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.13"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.14"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1310,7 +1310,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.13";
+    const ver = appState.version || "1.0.14";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1530,7 +1530,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.13"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.14"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1734,7 +1734,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.13").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.14").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
