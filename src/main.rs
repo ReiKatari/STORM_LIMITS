@@ -1495,7 +1495,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.push_state();
         }
         "update_settings" => {
-            if let Ok(new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
+            if let Ok(mut new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
+                new_settings.font_default_v2_migrated = true;
                 let mode_changed;
                 let (compact, top);
                 {

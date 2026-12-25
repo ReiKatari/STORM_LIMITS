@@ -62,6 +62,7 @@
   }
 
   const FONTS = [
+    { id: "Century Gothic", label: "Century Gothic", family: '"Century Gothic", "Inter", "Segoe UI", system-ui, sans-serif' },
     { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
     { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Segoe UI", sans-serif' },
     { id: "Geist", label: "Geist Sans", family: '"Geist", "Inter", "Segoe UI", sans-serif' },
@@ -1257,7 +1258,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.11"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.12"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1309,7 +1310,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.11";
+    const ver = appState.version || "1.0.12";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1344,7 +1345,7 @@
     const themeId = previewHover.theme || s.theme || "midnight";
     const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
     const accentHex = (previewHover.accent || s.accent || "#8B5CF6").toUpperCase();
-    const rawFontId = previewHover.font || s.font || "Inter";
+    const rawFontId = previewHover.font || s.font || "Century Gothic";
     const fontId = rawFontId === "Orbitron" ? "Rajdhani" : rawFontId;
     const fontObj = FONTS.find((f) => f.id === fontId) || FONTS[0];
 
@@ -1402,7 +1403,7 @@
         data-accent="${hex}" style="background:${hex};" type="button" title="${hex}"></button>`
     ).join("");
 
-    const activeFontId = s.font === "Orbitron" ? "Rajdhani" : (s.font || "Inter");
+    const activeFontId = s.font === "Orbitron" ? "Rajdhani" : (s.font || "Century Gothic");
     const fp = document.getElementById("fontPills");
     if (fp) {
       fp.innerHTML = FONTS.map(
@@ -1529,7 +1530,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.11"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.12"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1733,7 +1734,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.11").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.12").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");

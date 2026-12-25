@@ -174,6 +174,23 @@ pub fn save_whenreset_cache(data: &WhenResetData) -> Result<(), String> {
     write_json_atomic(&whenreset_cache_path(), data)
 }
 
+fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
+    let mut changed = false;
+    let norm_lang = normalize_language_code(&parsed.language);
+    if parsed.language != norm_lang {
+        parsed.language = norm_lang;
+        changed = true;
+    }
+    if !parsed.font_default_v2_migrated {
+        if parsed.font.trim().is_empty() || parsed.font == "Inter" {
+            parsed.font = "Century Gothic".to_string();
+        }
+        parsed.font_default_v2_migrated = true;
+        changed = true;
+    }
+    changed
+}
+
 fn load_settings_in_dir(dir: &Path) -> AppSettings {
     let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
     let path = dir.join("settings.json");
@@ -181,7 +198,9 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     let bak = append_suffix(&path, ".bak");
 
     if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(&path) {
-        parsed.language = normalize_language_code(&parsed.language);
+        if normalize_loaded_settings(&mut parsed) {
+            let _ = write_json_atomic(&path, &parsed);
+        }
         if !bak.exists() {
             let _ = write_json_atomic(&bak, &parsed);
         }
@@ -194,7 +213,8 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     }
 
     for candidate in [&tmp, &bak] {
-        if let Ok(parsed) = read_and_parse_json::<AppSettings>(candidate) {
+        if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(candidate) {
+            normalize_loaded_settings(&mut parsed);
             let _ = write_json_atomic(&path, &parsed);
             return parsed;
         }
@@ -723,6 +743,7 @@ pub fn import_safe_backup_json(
     settings.theme = parsed.settings.theme;
     settings.accent = parsed.settings.accent;
     settings.font = parsed.settings.font;
+    settings.font_default_v2_migrated = true;
     settings.scale = parsed.settings.scale;
     settings.language = normalize_language_code(&parsed.settings.language);
     settings.refresh_interval_secs = parsed.settings.refresh_interval_secs.clamp(30, 3600);
@@ -1065,5 +1086,29 @@ mod tests {
         );
         assert_eq!(target_settings.theme, "storm");
         assert_eq!(target_settings.language, "auto");
+    }
+
+    #[test]
+    fn settings_migrates_legacy_inter_once_and_preserves_explicit_choices() {
+        let dir_legacy = TempTestDir::new("font_mig_legacy");
+        fs::write(dir_legacy.path.join("settings.json"), r#"{"font":"Inter","language":"ru"}"#).unwrap();
+        let migrated = load_settings_in_dir(&dir_legacy.path);
+        assert_eq!(migrated.font, "Century Gothic");
+        assert!(migrated.font_default_v2_migrated);
+
+        // User explicitly picks Inter again after migration -> preserved!
+        let mut chosen = migrated;
+        chosen.font = "Inter".to_string();
+        save_settings_in_dir(&dir_legacy.path, &chosen).unwrap();
+        let reloaded = load_settings_in_dir(&dir_legacy.path);
+        assert_eq!(reloaded.font, "Inter");
+        assert!(reloaded.font_default_v2_migrated);
+
+        // Legacy custom font choice (e.g. JetBrains Mono) -> preserved!
+        let dir_custom = TempTestDir::new("font_mig_custom");
+        fs::write(dir_custom.path.join("settings.json"), r#"{"font":"JetBrains Mono","language":"ru"}"#).unwrap();
+        let custom_loaded = load_settings_in_dir(&dir_custom.path);
+        assert_eq!(custom_loaded.font, "JetBrains Mono");
+        assert!(custom_loaded.font_default_v2_migrated);
     }
 }

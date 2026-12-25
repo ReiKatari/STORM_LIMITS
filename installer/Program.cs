@@ -217,6 +217,142 @@ namespace StormLimits.Installer
         }
     }
 
+    public sealed class StormTextBox : Control
+    {
+        private readonly TextBox _inner;
+        private Color _inputBackColor = Color.FromArgb(22, 18, 42);
+        private bool _hover = false;
+        private bool _focused = false;
+
+        public Color InputBackColor
+        {
+            get => _inputBackColor;
+            set
+            {
+                _inputBackColor = value;
+                if (_inner != null) _inner.BackColor = value;
+                Invalidate();
+            }
+        }
+        public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public bool IsDayTheme { get; set; } = false;
+
+        public override string Text
+        {
+            get => _inner?.Text ?? "";
+            set
+            {
+                if (_inner != null && _inner.Text != (value ?? ""))
+                    _inner.Text = value ?? "";
+            }
+        }
+
+        public StormTextBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            Height = 32;
+            Cursor = Cursors.IBeam;
+            _inner = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                Multiline = false,
+                BackColor = _inputBackColor,
+                ForeColor = Color.White,
+                RightToLeft = RightToLeft.No
+            };
+            _inner.GotFocus += (s, e) => { _focused = true; Invalidate(); };
+            _inner.LostFocus += (s, e) => { _focused = false; Invalidate(); };
+            _inner.MouseEnter += (s, e) => { _hover = true; Invalidate(); };
+            _inner.MouseLeave += (s, e) => { _hover = false; Invalidate(); };
+            _inner.TextChanged += (s, e) => OnTextChanged(e);
+            Controls.Add(_inner);
+            CenterInnerTextBox();
+        }
+
+        public void CenterInnerTextBox()
+        {
+            if (_inner == null) return;
+            const int padX = 12;
+            int boxTop = 2;
+            int boxH = Math.Max(16, Height - 5);
+            _inner.Width = Math.Max(20, Width - padX * 2);
+            int y = boxTop + Math.Max(1, (boxH - _inner.PreferredHeight) / 2);
+            _inner.Location = new Point(padX, y);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _inner?.Focus(); base.OnMouseDown(e); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); CenterInnerTextBox(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); CenterInnerTextBox(); }
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            if (_inner != null)
+            {
+                _inner.Font = Font;
+                CenterInnerTextBox();
+            }
+        }
+        protected override void OnForeColorChanged(EventArgs e)
+        {
+            base.OnForeColorChanged(e);
+            if (_inner != null) _inner.ForeColor = ForeColor;
+        }
+        protected override void OnRightToLeftChanged(EventArgs e)
+        {
+            base.OnRightToLeftChanged(e);
+            // Keep file paths strictly LTR so drive letters never reorder
+            if (_inner != null) _inner.RightToLeft = RightToLeft.No;
+        }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            var g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+
+            Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+
+            Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
+            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9))
+            using (var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(120, 0, 0, 0)))
+            {
+                g.FillPath(shadowBrush, shadowPath);
+            }
+
+            using (var fill = new SolidBrush(_inputBackColor))
+            {
+                g.FillPath(fill, path);
+            }
+
+            using (var innerShade = new Pen(IsDayTheme ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(80, 0, 0, 0), 1f))
+            {
+                g.DrawLine(innerShade, rect.X + 10, rect.Y + 1, rect.Right - 10, rect.Y + 1);
+            }
+
+            if (_focused)
+            {
+                using var glowPen = new Pen(Color.FromArgb(65, AccentColor), 2.4f);
+                g.DrawPath(glowPen, path);
+                using var borderPen = new Pen(AccentColor, 1.4f);
+                g.DrawPath(borderPen, path);
+            }
+            else if (_hover)
+            {
+                using var borderPen = new Pen(Color.FromArgb(185, AccentColor), 1.3f);
+                g.DrawPath(borderPen, path);
+            }
+            else
+            {
+                Color borderCol = IsDayTheme ? Color.FromArgb(148, 163, 184) : Color.FromArgb(88, 76, 134);
+                using var borderPen = new Pen(borderCol, 1.2f);
+                g.DrawPath(borderPen, path);
+            }
+        }
+    }
+
     internal sealed record LangPack(
         string Code,
         string Endonym,
@@ -251,7 +387,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.11";
+        private const string AppVersion = "1.0.12";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -268,7 +404,7 @@ namespace StormLimits.Installer
         private StormRadioButton rbStandard = null!;
         private StormRadioButton rbPortable = null!;
         private Label lblPathTitle = null!;
-        private TextBox txtInstallPath = null!;
+        private StormTextBox txtInstallPath = null!;
         private VolumetricButton btnBrowse = null!;
         private Label lblDropHint = null!;
         private Label lblOptionsTitle = null!;
@@ -282,6 +418,8 @@ namespace StormLimits.Installer
         private ComboBox cmbLang = null!;
         private ComboBox cmbTheme = null!;
         private ComboBox cmbAccent = null!;
+        private ComboBox cmbFont = null!;
+        private readonly List<Font> _dynamicFonts = new();
 
         private ProgressBar progressBar = null!;
         private Label lblStatus = null!;
@@ -742,8 +880,82 @@ namespace StormLimits.Installer
             LoadEmbeddedAssets();
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
+            ApplyFont("Century Gothic");
             ApplyTheme("MIDNIGHT");
             ApplyAccent(0);
+        }
+
+        private static readonly string[] CanonicalFonts =
+        {
+            "Century Gothic", "Inter Variable", "Plus Jakarta Sans", "Geist Sans", "Manrope",
+            "Outfit", "Montserrat", "Rubik", "Rajdhani", "JetBrains Mono", "Cascadia Code"
+        };
+
+        private static readonly HashSet<string> InstalledFontNames = BuildInstalledFontSet();
+
+        private static HashSet<string> BuildInstalledFontSet()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using var col = new System.Drawing.Text.InstalledFontCollection();
+                foreach (var fam in col.Families) set.Add(fam.Name);
+            }
+            catch { }
+            return set;
+        }
+
+        private static string ResolveFontFamilyName(string fontLabel)
+        {
+            string[] candidates = fontLabel switch
+            {
+                "Century Gothic" => new[] { "Century Gothic", "Segoe UI" },
+                "Inter Variable" => new[] { "Inter", "Inter Variable", "Segoe UI" },
+                "Plus Jakarta Sans" => new[] { "Plus Jakarta Sans", "Segoe UI" },
+                "Geist Sans" => new[] { "Geist", "Geist Sans", "Segoe UI" },
+                "Manrope" => new[] { "Manrope", "Segoe UI" },
+                "Outfit" => new[] { "Outfit", "Segoe UI" },
+                "Montserrat" => new[] { "Montserrat", "Segoe UI" },
+                "Rubik" => new[] { "Rubik", "Segoe UI" },
+                "Rajdhani" => new[] { "Rajdhani", "Orbitron", "Segoe UI" },
+                "JetBrains Mono" => new[] { "JetBrains Mono", "Cascadia Code", "Consolas" },
+                "Cascadia Code" => new[] { "Cascadia Code", "Cascadia Mono", "Consolas" },
+                _ => new[] { "Century Gothic", "Segoe UI" }
+            };
+            foreach (var name in candidates)
+            {
+                if (InstalledFontNames.Contains(name)) return name;
+            }
+            return "Segoe UI";
+        }
+
+        private Font CreateOwnedFont(List<Font> bucket, string familyName, float size, FontStyle style = FontStyle.Regular)
+        {
+            Font? f = null;
+            try
+            {
+                using var ff = new FontFamily(familyName);
+                FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                f = new Font(ff, size, actual);
+            }
+            catch
+            {
+                f = new Font("Segoe UI", size, FontStyle.Regular);
+            }
+            bucket.Add(f);
+            return f;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                foreach (var f in _dynamicFonts) f.Dispose();
+                _dynamicFonts.Clear();
+                _headerLogoBitmap?.Dispose();
+                _headerLogoBitmap = null;
+            }
+            base.Dispose(disposing);
         }
 
         internal static string DetectOsLanguageCode()
@@ -902,7 +1114,7 @@ namespace StormLimits.Installer
             this.AllowDrop = true;
             this.BackColor = Color.FromArgb(13, 11, 24);
             this.ForeColor = Color.FromArgb(248, 250, 252);
-            this.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
 
             headerPanel = new Panel
             {
@@ -925,7 +1137,7 @@ namespace StormLimits.Installer
             lblTitle = new Label
             {
                 Text = AppDisplayName,
-                Font = new Font("Segoe UI", 15.5f, FontStyle.Bold),
+                Font = new Font("Century Gothic", 15.0f, FontStyle.Bold),
                 ForeColor = Color.White,
                 AutoSize = true,
                 UseMnemonic = false,
@@ -936,7 +1148,7 @@ namespace StormLimits.Installer
             lblSubtitle = new Label
             {
                 Text = $"Setup Wizard - {AppVersion}",
-                Font = new Font("Segoe UI", 9.2f, FontStyle.Regular),
+                Font = new Font("Century Gothic", 9.0f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(167, 139, 250),
                 AutoSize = true,
                 UseMnemonic = false,
@@ -946,8 +1158,8 @@ namespace StormLimits.Installer
 
             cmbLang = new ComboBox
             {
-                Location = new Point(494, 16),
-                Size = new Size(164, 24),
+                Location = new Point(432, 16),
+                Size = new Size(194, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
@@ -963,8 +1175,8 @@ namespace StormLimits.Installer
 
             cmbTheme = new ComboBox
             {
-                Location = new Point(666, 16),
-                Size = new Size(154, 24),
+                Location = new Point(632, 16),
+                Size = new Size(188, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
@@ -977,8 +1189,8 @@ namespace StormLimits.Installer
 
             cmbAccent = new ComboBox
             {
-                Location = new Point(494, 46),
-                Size = new Size(326, 24),
+                Location = new Point(432, 48),
+                Size = new Size(194, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
@@ -994,6 +1206,20 @@ namespace StormLimits.Installer
             cmbAccent.SelectedIndex = 0;
             cmbAccent.SelectedIndexChanged += (s, e) => ApplyAccent(cmbAccent.SelectedIndex);
             headerPanel.Controls.Add(cmbAccent);
+
+            cmbFont = new ComboBox
+            {
+                Location = new Point(632, 48),
+                Size = new Size(188, 24),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.FromArgb(30, 24, 56),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat
+            };
+            cmbFont.Items.AddRange(CanonicalFonts);
+            cmbFont.SelectedIndex = 0;
+            cmbFont.SelectedIndexChanged += (s, e) => ApplyFont(cmbFont.SelectedItem?.ToString() ?? "Century Gothic");
+            headerPanel.Controls.Add(cmbFont);
             this.Controls.Add(headerPanel);
 
             bodyPanel = new Panel
@@ -1003,7 +1229,7 @@ namespace StormLimits.Installer
                 BackColor = Color.FromArgb(13, 11, 24)
             };
 
-            lblModeTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
             rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
@@ -1014,18 +1240,18 @@ namespace StormLimits.Installer
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
-            lblPathTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblPathTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblPathTitle);
 
-            txtInstallPath = new TextBox
+            txtInstallPath = new StormTextBox
             {
                 Text = GetDefaultStandardPath(detectedInstallLocation),
-                Location = new Point(4, 106),
-                Size = new Size(656, 28),
-                BackColor = Color.FromArgb(22, 18, 42),
+                Location = new Point(4, 103),
+                Size = new Size(656, 32),
+                BackColor = Color.FromArgb(13, 11, 24),
+                InputBackColor = Color.FromArgb(24, 20, 44),
                 ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Consolas", 10f)
+                Font = new Font("Century Gothic", 9.5f, FontStyle.Regular)
             };
             bodyPanel.Controls.Add(txtInstallPath);
 
@@ -1033,10 +1259,10 @@ namespace StormLimits.Installer
             btnBrowse.Click += BtnBrowse_Click;
             bodyPanel.Controls.Add(btnBrowse);
 
-            lblDropHint = new Label { Font = new Font("Segoe UI", 8.6f, FontStyle.Italic), Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
+            lblDropHint = new Label { Font = new Font("Century Gothic", 8.4f, FontStyle.Italic), Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
             bodyPanel.Controls.Add(lblDropHint);
 
-            lblOptionsTitle = new Label { Font = new Font("Segoe UI", 9.8f, FontStyle.Bold), Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblOptionsTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblOptionsTitle);
 
             // Single vertical column (STORM Law 62): canonical 5 options first, unique options strictly below
@@ -1060,7 +1286,7 @@ namespace StormLimits.Installer
             progressBar = new ProgressBar { Location = new Point(4, 340 + extraH), Size = new Size(788, 14), Style = ProgressBarStyle.Continuous, Value = 0, Visible = false };
             bodyPanel.Controls.Add(progressBar);
 
-            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(788, 24), Font = new Font("Segoe UI", 9f, FontStyle.Bold), UseMnemonic = false, Visible = false };
+            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(788, 24), Font = new Font("Century Gothic", 9.0f, FontStyle.Bold), UseMnemonic = false, Visible = false };
             bodyPanel.Controls.Add(lblStatus);
             this.Controls.Add(bodyPanel);
 
@@ -1069,7 +1295,7 @@ namespace StormLimits.Installer
             btnCancel.Click += (s, e) => this.Close();
             bottomPanel.Controls.Add(btnCancel);
 
-            btnInstall = new VolumetricButton { Location = new Point(658, 13), Size = new Size(160, 38), IsPrimary = true, ForeColor = Color.White, Font = new Font("Segoe UI", 9.8f, FontStyle.Bold) };
+            btnInstall = new VolumetricButton { Location = new Point(658, 13), Size = new Size(160, 38), IsPrimary = true, ForeColor = Color.White, Font = new Font("Century Gothic", 9.8f, FontStyle.Bold) };
             btnInstall.Click += BtnInstall_Click;
             bottomPanel.Controls.Add(btnInstall);
             this.Controls.Add(bottomPanel);
@@ -1142,10 +1368,15 @@ namespace StormLimits.Installer
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
             lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
-            txtInstallPath.BackColor = inputBg; txtInstallPath.ForeColor = fg;
+            txtInstallPath.BackColor = bg;
+            txtInstallPath.InputBackColor = inputBg;
+            txtInstallPath.IsDayTheme = isDayTheme;
+            txtInstallPath.AccentColor = currentAccent;
+            txtInstallPath.ForeColor = fg;
+            txtInstallPath.Invalidate();
             Color cbBg = isDayTheme ? Color.White : Color.FromArgb(28, 24, 48);
-            cmbLang.BackColor = cbBg; cmbTheme.BackColor = cbBg; cmbAccent.BackColor = cbBg;
-            cmbLang.ForeColor = fg; cmbTheme.ForeColor = fg; cmbAccent.ForeColor = fg;
+            cmbLang.BackColor = cbBg; cmbTheme.BackColor = cbBg; cmbAccent.BackColor = cbBg; cmbFont.BackColor = cbBg;
+            cmbLang.ForeColor = fg; cmbTheme.ForeColor = fg; cmbAccent.ForeColor = fg; cmbFont.ForeColor = fg;
 
             foreach (var rb in new[] { rbStandard, rbPortable })
             {
@@ -1189,6 +1420,44 @@ namespace StormLimits.Installer
             bottomPanel.Invalidate();
         }
 
+        private void ApplyFont(string fontLabel)
+        {
+            string fam = ResolveFontFamilyName(fontLabel);
+            var next = new List<Font>();
+            this.Font = CreateOwnedFont(next, fam, 9.3f, FontStyle.Regular);
+            lblTitle.Font = CreateOwnedFont(next, fam, 15.0f, FontStyle.Bold);
+            lblSubtitle.Font = CreateOwnedFont(next, fam, 9.0f, FontStyle.Regular);
+            var secFont = CreateOwnedFont(next, fam, 9.5f, FontStyle.Bold);
+            lblModeTitle.Font = secFont;
+            lblPathTitle.Font = secFont;
+            lblOptionsTitle.Font = secFont;
+            var optFont = CreateOwnedFont(next, fam, 9.1f, FontStyle.Regular);
+            rbStandard.Font = optFont;
+            rbPortable.Font = optFont;
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
+                cb.Font = optFont;
+            txtInstallPath.Font = CreateOwnedFont(next, fam, 9.5f, FontStyle.Regular);
+            txtInstallPath.CenterInnerTextBox();
+            btnBrowse.Font = CreateOwnedFont(next, fam, 9.3f, FontStyle.Regular);
+            lblDropHint.Font = CreateOwnedFont(next, fam, 8.4f, FontStyle.Italic);
+            lblStatus.Font = CreateOwnedFont(next, fam, 9.0f, FontStyle.Bold);
+            btnCancel.Font = CreateOwnedFont(next, fam, 9.5f, FontStyle.Regular);
+            btnInstall.Font = CreateOwnedFont(next, fam, 9.8f, FontStyle.Bold);
+            var cmbF = CreateOwnedFont(next, fam, 8.5f, FontStyle.Regular);
+            cmbLang.Font = cmbF;
+            cmbTheme.Font = cmbF;
+            cmbAccent.Font = cmbF;
+            cmbFont.Font = cmbF;
+
+            foreach (var old in _dynamicFonts) old.Dispose();
+            _dynamicFonts.Clear();
+            _dynamicFonts.AddRange(next);
+
+            headerPanel.Invalidate(true);
+            bodyPanel.Invalidate(true);
+            bottomPanel.Invalidate(true);
+        }
+
         private void ApplyAccent(int index)
         {
             Color[] accents =
@@ -1203,6 +1472,8 @@ namespace StormLimits.Installer
             btnInstall.PrimaryColor = currentAccent;
             btnBrowse.PrimaryColor = currentAccent;
             btnCancel.PrimaryColor = currentAccent;
+            txtInstallPath.AccentColor = currentAccent;
+            txtInstallPath.Invalidate();
             if (!isDayTheme) lblSubtitle.ForeColor = currentAccent;
             foreach (var rb in new[] { rbStandard, rbPortable })
             {

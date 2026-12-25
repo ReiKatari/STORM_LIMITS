@@ -22,6 +22,8 @@ pub struct AppSettings {
     pub sidebar_collapsed: bool,
     pub settings_modal_w: Option<u32>,
     pub settings_modal_h: Option<u32>,
+    #[serde(default)]
+    pub font_default_v2_migrated: bool,
 }
 
 impl Default for AppSettings {
@@ -29,7 +31,7 @@ impl Default for AppSettings {
         Self {
             theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
-            font: "Inter".to_string(),
+            font: "Century Gothic".to_string(),
             scale: "auto".to_string(),
             language: "ru".to_string(),
             refresh_interval_secs: 180,
@@ -45,6 +47,7 @@ impl Default for AppSettings {
             sidebar_collapsed: false,
             settings_modal_w: None,
             settings_modal_h: None,
+            font_default_v2_migrated: true,
         }
     }
 }
@@ -647,5 +650,15 @@ mod tests {
 
         acc.custom_tier = Some("   ".to_string());
         assert_eq!(acc.effective_tier(), "Google AI Pro");
+    }
+
+    #[test]
+    fn settings_default_font_is_century_gothic_and_legacy_deserializes() {
+        let def = AppSettings::default();
+        assert_eq!(def.font, "Century Gothic");
+        assert!(def.font_default_v2_migrated);
+        let legacy: AppSettings = serde_json::from_str(r#"{"font":"Inter"}"#).expect("legacy settings");
+        assert_eq!(legacy.font, "Inter");
+        assert!(!legacy.font_default_v2_migrated);
     }
 }
