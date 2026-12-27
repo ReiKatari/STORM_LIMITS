@@ -20,7 +20,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 
-use crate::models::{normalize_font_name, AccountRecord, AppSettings, EcosystemProfile, WhenResetData};
+use crate::models::{
+    clamp_sidebar_width, normalize_font_name, AccountRecord, AppSettings, EcosystemProfile,
+    WhenResetData,
+};
 
 static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -287,6 +290,7 @@ pub fn save_whenreset_cache(data: &WhenResetData) -> Result<(), String> {
 
 fn prepare_settings_for_disk(settings: &AppSettings) -> AppSettings {
     let mut disk = settings.clone();
+    disk.sidebar_width = clamp_sidebar_width(disk.sidebar_width);
     if let Some(plain) = disk
         .custom_oauth_client_secret
         .as_deref()
@@ -343,6 +347,11 @@ fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
             parsed.custom_oauth_client_secret_dpapi = Some(enc);
             changed = true;
         }
+    }
+    let clamped_sw = clamp_sidebar_width(parsed.sidebar_width);
+    if parsed.sidebar_width != clamped_sw {
+        parsed.sidebar_width = clamped_sw;
+        changed = true;
     }
     changed
 }
@@ -824,6 +833,8 @@ struct SafeBackupSettings {
     #[serde(default = "default_backup_true")]
     sync_ecosystem_profile: bool,
     sidebar_collapsed: bool,
+    #[serde(default)]
+    sidebar_width: Option<u32>,
     settings_modal_w: Option<u32>,
     settings_modal_h: Option<u32>,
 }
@@ -857,6 +868,7 @@ pub fn export_safe_backup_json(
             auto_check_updates: settings.auto_check_updates,
             sync_ecosystem_profile: settings.sync_ecosystem_profile,
             sidebar_collapsed: settings.sidebar_collapsed,
+            sidebar_width: clamp_sidebar_width(settings.sidebar_width),
             settings_modal_w: settings.settings_modal_w,
             settings_modal_h: settings.settings_modal_h,
         },
@@ -917,6 +929,9 @@ pub fn import_safe_backup_json(
     settings.close_to_tray = parsed.settings.close_to_tray;
     settings.auto_check_updates = parsed.settings.auto_check_updates;
     settings.sidebar_collapsed = parsed.settings.sidebar_collapsed;
+    if let Some(sw) = clamp_sidebar_width(parsed.settings.sidebar_width) {
+        settings.sidebar_width = Some(sw);
+    }
     settings.settings_modal_w = parsed.settings.settings_modal_w;
     settings.settings_modal_h = parsed.settings.settings_modal_h;
 
@@ -1386,5 +1401,33 @@ mod tests {
             "recovered settings.json must not leak plaintext secret"
         );
         assert!(raw_restored.contains("custom_oauth_client_secret_dpapi"));
+    }
+
+    #[test]
+    fn sidebar_width_is_persisted_and_clamped_across_save_and_backup() {
+        let dir = TempTestDir::new("sidebar_width_clamp");
+        // Legacy settings JSON without sidebar_width deserializes safely to None
+        fs::write(dir.path.join("settings.json"), r#"{"theme":"midnight"}"#).unwrap();
+        let legacy = load_settings_in_dir(&dir.path);
+        assert_eq!(legacy.sidebar_width, None);
+
+        // Too-narrow and too-wide values clamp to Law 75 bounds [224..=420]
+        let mut s = AppSettings::default();
+        s.sidebar_width = Some(140);
+        save_settings_in_dir(&dir.path, &s).expect("save narrow");
+        assert_eq!(load_settings_in_dir(&dir.path).sidebar_width, Some(224));
+
+        s.sidebar_width = Some(880);
+        save_settings_in_dir(&dir.path, &s).expect("save wide");
+        assert_eq!(load_settings_in_dir(&dir.path).sidebar_width, Some(420));
+
+        // Valid custom width roundtrips through safe backup JSON
+        s.sidebar_width = Some(316);
+        let bak_json = export_safe_backup_json(&[], &s).expect("export backup");
+        let mut restored_accounts = Vec::new();
+        let mut restored_settings = AppSettings::default();
+        import_safe_backup_json(&bak_json, &mut restored_accounts, &mut restored_settings)
+            .expect("import backup");
+        assert_eq!(restored_settings.sidebar_width, Some(316));
     }
 }

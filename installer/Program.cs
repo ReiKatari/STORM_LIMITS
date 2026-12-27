@@ -1313,7 +1313,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.17";
+        private const string AppVersion = "1.0.18";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";

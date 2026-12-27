@@ -1620,6 +1620,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "update_settings" => {
             if let Ok(mut new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
                 new_settings.font_default_v2_migrated = true;
+                new_settings.sidebar_width = models::clamp_sidebar_width(new_settings.sidebar_width);
                 let mode_changed;
                 let (compact, top);
                 let to_save;

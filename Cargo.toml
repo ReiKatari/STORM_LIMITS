@@ -1,6 +1,6 @@
 [package]
 name = "storm_limits"
-version = "1.0.17"
+version = "1.0.18"
 edition = "2021"
 license = "MIT"
 description = "STORM LIMITS - Antigravity Gemini quota and reset tracker"

@@ -1,6 +1,14 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
+pub const SIDEBAR_WIDTH_DEFAULT: u32 = 272;
+pub const SIDEBAR_WIDTH_MIN: u32 = 224;
+pub const SIDEBAR_WIDTH_MAX: u32 = 420;
+
+pub fn clamp_sidebar_width(width: Option<u32>) -> Option<u32> {
+    width.map(|w| w.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -24,6 +32,8 @@ pub struct AppSettings {
     pub sync_ecosystem_profile: bool,
     pub skipped_update_version: Option<String>,
     pub sidebar_collapsed: bool,
+    #[serde(default)]
+    pub sidebar_width: Option<u32>,
     pub settings_modal_w: Option<u32>,
     pub settings_modal_h: Option<u32>,
     #[serde(default)]
@@ -121,6 +131,7 @@ impl Default for AppSettings {
             sync_ecosystem_profile: true,
             skipped_update_version: None,
             sidebar_collapsed: false,
+            sidebar_width: None,
             settings_modal_w: None,
             settings_modal_h: None,
             win_x: None,

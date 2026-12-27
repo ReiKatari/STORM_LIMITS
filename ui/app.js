@@ -254,12 +254,27 @@
     return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
   }
 
+  const SIDEBAR_WIDTH_DEFAULT = 272;
+  const SIDEBAR_WIDTH_MIN = 224;
+  const SIDEBAR_WIDTH_MAX = 420;
+
+  function clampSidebarWidth(px) {
+    const n = Number(px);
+    if (!Number.isFinite(n)) return SIDEBAR_WIDTH_DEFAULT;
+    const vwMax = Math.max(SIDEBAR_WIDTH_MIN, Math.floor((window.innerWidth || 1280) * 0.42));
+    const upper = Math.min(SIDEBAR_WIDTH_MAX, vwMax);
+    return Math.round(Math.max(SIDEBAR_WIDTH_MIN, Math.min(upper, n)));
+  }
+
   function applyThemeAndSettings(settings) {
     if (!settings) return;
     const classes = [`theme-${settings.theme || "midnight"}`];
     if (settings.compact_mode) classes.push("compact-mode");
     if (settings.sidebar_collapsed) classes.push("sidebar-collapsed");
     document.body.className = classes.join(" ");
+
+    const sbWidth = settings.sidebar_width ? clampSidebarWidth(settings.sidebar_width) : SIDEBAR_WIDTH_DEFAULT;
+    document.documentElement.style.setProperty("--sidebar-width", `${sbWidth}px`);
 
     const langCode = effectiveLang();
     const lp = STORM_LANGS.find((x) => x.code === langCode) || { code: langCode, rtl: false };
@@ -414,6 +429,8 @@
     document.getElementById("btnWinClose").title = tr("tip_close");
     const sbToggle = document.getElementById("btnToggleSidebar");
     if (sbToggle) sbToggle.title = tr("tip_sidebar");
+    const sbResizer = document.getElementById("sidebarResizer");
+    if (sbResizer) sbResizer.title = tr("resize_sidebar_tip");
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
       if (key) el.textContent = tr(key);
@@ -612,18 +629,47 @@
     }
   }
 
+  function pluralDaysUnit(days) {
+    const n = Math.abs(Math.trunc(Number(days) || 0));
+    const lang = effectiveLang();
+    if (lang === "ru" || lang === "uk" || lang === "be") {
+      const m10 = n % 10;
+      const m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return tr("days_left_one");
+      if (m10 >= 2 && m10 <= 4 && !(m100 >= 12 && m100 <= 14)) return tr("days_left_few");
+      return tr("days_left_many");
+    }
+    if (lang === "ar") {
+      if (n === 1) return tr("days_left_one");
+      if (n === 2) return tr("days_left_few");
+      return tr("days_left_many");
+    }
+    if (n === 1) return tr("days_left_one");
+    return tr("days_left_many");
+  }
+
+  function formatDaysCount(days) {
+    const n = Math.abs(Math.trunc(Number(days) || 0));
+    if (effectiveLang() === "ar" && n === 2) return tr("days_left_few");
+    return `${n} ${pluralDaysUnit(n)}`;
+  }
+
   function formatExpiryShort(days) {
     if (days == null) return "";
-    if (days < 0) return `${tr("expired_ago")} (${Math.abs(days)} ${tr("days_left_suffix")})`;
+    if (days < 0) {
+      return `${tr("expired_ago")} (${formatDaysCount(Math.abs(days))})`;
+    }
     if (days === 0) return tr("expires_today");
-    return `${days} ${tr("days_left_suffix")}`;
+    return formatDaysCount(days);
   }
 
   function formatPwRemindShort(days) {
     if (days == null) return "";
-    if (days < 0) return `${tr("pw_remind_overdue")} (${Math.abs(days)} ${tr("days_left_suffix")})`;
+    if (days < 0) {
+      return `${tr("pw_remind_overdue")} (${formatDaysCount(Math.abs(days))})`;
+    }
     if (days === 0) return tr("pw_remind_today");
-    return `${days} ${tr("days_left_suffix")}`;
+    return formatDaysCount(days);
   }
 
   function expiryBadgeClass(days) {
@@ -659,7 +705,7 @@
             <div class="vault-btns">
               <span class="totp-timer-badge ${timerCls}" data-totp-secs>${secs}${escapeHtml(tr("secs_short"))}</span>
               <button class="vault-mini-btn" data-copy-totp-key="${escapeHtml(acc.id)}" type="button" title="Key">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><path d="M11.2 11.8 20.5 2.5m-3.5 3.5 3 3m-5.5-1 2.5 2.5" stroke="var(--ico-orange)"/></svg>
               </button>
             </div>
           </div>
@@ -718,7 +764,7 @@
           <span class="vault-val mono" title="${escapeHtml(loginTxt)}">${escapeHtml(loginTxt)}</span>
           <div class="vault-btns">
             <button class="vault-mini-btn" data-copy-login="${escapeHtml(acc.id)}" type="button" title="Copy">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
             </button>
           </div>
         </div>
@@ -729,7 +775,7 @@
             ${
               acc.recovery_email
                 ? `<button class="vault-mini-btn" data-copy-recovery="${escapeHtml(acc.id)}" type="button" title="Copy">
-                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
                    </button>`
                 : ""
             }
@@ -742,10 +788,10 @@
             ${
               acc.has_password
                 ? `<button class="vault-mini-btn" data-peek-pw="${escapeHtml(acc.id)}" type="button" title="Peek">
-                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>
                    </button>
                    <button class="vault-mini-btn" data-copy-pw="${escapeHtml(acc.id)}" type="button" title="Copy">
-                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
                    </button>`
                 : ""
             }
@@ -789,7 +835,7 @@
             </div>
           </div>
           <div class="hero-ring-wrap">
-            <svg class="hero-ring-svg" viewBox="0 0 180 180">
+            <svg class="hero-ring-svg chart-svg" data-ico-exempt="1" viewBox="0 0 180 180">
               <circle class="ring-track" cx="90" cy="90" r="74" stroke-width="12"/>
               <circle class="ring-progress" cx="90" cy="90" r="74" stroke-width="12" stroke="var(--accent)"
                 stroke-dasharray="465" stroke-dashoffset="0"/>
@@ -820,7 +866,7 @@
           </div>
           ${vaultHtml}
           <div class="hero-ring-wrap">
-            <svg class="hero-ring-svg" viewBox="0 0 180 180">
+            <svg class="hero-ring-svg chart-svg" data-ico-exempt="1" viewBox="0 0 180 180">
               <circle class="ring-track" cx="90" cy="90" r="74" stroke-width="12"/>
               <circle class="ring-progress" cx="90" cy="90" r="74" stroke-width="12" stroke="#10b981"
                 stroke-dasharray="465" stroke-dashoffset="0"/>
@@ -867,7 +913,7 @@
         </div>
         ${vaultHtml}
         <div class="hero-ring-wrap">
-          <svg class="hero-ring-svg" viewBox="0 0 180 180">
+          <svg class="hero-ring-svg chart-svg" data-ico-exempt="1" viewBox="0 0 180 180">
             <circle class="ring-track" cx="90" cy="90" r="74" stroke-width="12"/>
             <circle class="ring-progress" cx="90" cy="90" r="74" stroke-width="12" stroke="${col}"
               style="filter:drop-shadow(0 0 8px rgba(var(--accent-rgb), 0.55));"
@@ -977,7 +1023,7 @@
         </div>
         <div class="gauge-body">
           <div class="gauge-ring-box">
-            <svg viewBox="0 0 112 112">
+            <svg class="chart-svg" data-ico-exempt="1" viewBox="0 0 112 112">
               <circle class="ring-track" cx="56" cy="56" r="46" stroke-width="10"/>
               <circle class="ring-progress" cx="56" cy="56" r="46" stroke-width="10" stroke="${col}"
                 stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
@@ -1206,40 +1252,63 @@
           ? `<img src="${escapeHtml(safeAv)}" alt=""/>`
           : initial;
 
+        const metaRows = [];
+        if (acc.recovery_email) {
+          metaRows.push(
+            `<div class="acc-meta-row"><span class="acc-meta-lbl hv-field-label">${escapeHtml(tr("vault_recovery_email_label"))}</span><span class="acc-meta-val" title="${escapeHtml(acc.recovery_email)}">${escapeHtml(acc.recovery_email)}</span></div>`
+          );
+        }
+        if (acc.password_remind_at) {
+          metaRows.push(
+            `<div class="acc-meta-row"><span class="acc-meta-lbl hv-field-label">${escapeHtml(tr("vault_pw_remind_short"))}</span><span class="acc-meta-val"><span class="tabular">${escapeHtml(formatLocalizedDate(acc.password_remind_at))}</span><span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span></span></div>`
+          );
+        }
+        if (acc.expires_at) {
+          metaRows.push(
+            `<div class="acc-meta-row"><span class="acc-meta-lbl hv-field-label">${escapeHtml(tr("vault_expiry_label"))}</span><span class="acc-meta-val"><span class="tabular">${escapeHtml(formatLocalizedDate(acc.expires_at))}</span><span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span></span></div>`
+          );
+        }
+        const metaBlockHtml = metaRows.length > 0 ? `<div class="acc-meta-list">${metaRows.join("")}</div>` : "";
+        const selectOrActiveBtn = active
+          ? `<button class="btn-3d btn-emerald btn-sm acc-active-slot-btn" type="button" disabled>${escapeHtml(tr("active_badge"))}</button>`
+          : `<button class="btn-3d btn-primary btn-sm" data-select-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("switch_account"))}</button>`;
+
         return `
-          <div class="card acc-full-card">
-            <div class="acc-full-head">
-              <div class="acc-avatar" style="width:40px;height:40px;font-size:15px;">${avatarHtml}</div>
-              <div style="min-width:0;flex:1;">
-                <div class="card-title">${escapeHtml(acc.effective_label)}</div>
-                <div class="card-sub">${escapeHtml(acc.email)}</div>
+          <div class="card acc-full-card ${active ? "active" : ""}">
+            <div class="acc-full-head hv-card-header">
+              <div class="hv-card-identity">
+                <div class="acc-avatar" style="width:42px;height:42px;font-size:15px;">${avatarHtml}</div>
+                <div class="hv-card-id-text">
+                  <div class="card-title" title="${escapeHtml(acc.effective_label)}">${escapeHtml(acc.effective_label)}</div>
+                  <div class="card-sub" title="${escapeHtml(acc.email)}">${escapeHtml(acc.email)}</div>
+                </div>
               </div>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              <div class="hv-card-badges">
                 <span class="pill-tag">${escapeHtml(acc.tier || "Antigravity")}</span>
                 ${active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>` : ""}
               </div>
             </div>
-            <div class="mini-bar-wrap">
-              <div class="mini-bar-label">
-                <span>${escapeHtml(tr("five_hour_title"))} (${p5}%)</span>
-                <span data-countdown-iso="${escapeHtml(t5 || "")}">${t5 ? escapeHtml(formatCountdown(t5)) : "--:--:--"}</span>
+            <div class="acc-quota-group">
+              <div class="mini-bar-wrap">
+                <div class="mini-bar-label">
+                  <span class="hv-field-label">${escapeHtml(tr("five_hour_title"))} (${p5}%)</span>
+                  <span class="tabular" data-countdown-iso="${escapeHtml(t5 || "")}">${t5 ? escapeHtml(formatCountdown(t5)) : "--:--:--"}</span>
+                </div>
+                <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${p5}%;background:${quotaColor(p5 / 100, false)};"></div></div>
               </div>
-              <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${p5}%;background:${quotaColor(p5 / 100, false)};"></div></div>
-            </div>
-            <div class="mini-bar-wrap">
-              <div class="mini-bar-label">
-                <span>${escapeHtml(tr("weekly_title"))} (${pw}%)</span>
-                <span data-countdown-iso="${escapeHtml(tw || "")}">${tw ? escapeHtml(formatCountdown(tw)) : "--:--:--"}</span>
+              <div class="mini-bar-wrap">
+                <div class="mini-bar-label">
+                  <span class="hv-field-label">${escapeHtml(tr("weekly_title"))} (${pw}%)</span>
+                  <span class="tabular" data-countdown-iso="${escapeHtml(tw || "")}">${tw ? escapeHtml(formatCountdown(tw)) : "--:--:--"}</span>
+                </div>
+                <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${pw}%;background:${quotaColor(pw / 100, false)};"></div></div>
               </div>
-              <div class="mini-track" style="height:7px;"><div class="mini-fill" style="width:${pw}%;background:${quotaColor(pw / 100, false)};"></div></div>
             </div>
-            ${acc.recovery_email ? `<div class="card-sub">${escapeHtml(tr("vault_recovery_email_label"))}: <strong>${escapeHtml(acc.recovery_email)}</strong></div>` : ""}
-            ${acc.password_remind_at ? `<div class="card-sub">${escapeHtml(tr("vault_pw_remind_short"))}: <strong>${escapeHtml(formatLocalizedDate(acc.password_remind_at))}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_password_remind)}">${escapeHtml(formatPwRemindShort(acc.days_until_password_remind))}</span></div>` : ""}
-            ${acc.expires_at ? `<div class="card-sub">${escapeHtml(tr("vault_expiry_label"))}: <strong>${escapeHtml(formatLocalizedDate(acc.expires_at))}</strong> <span class="exp-badge ${expiryBadgeClass(acc.days_until_expiry)}">${escapeHtml(formatExpiryShort(acc.days_until_expiry))}</span></div>` : ""}
-            ${acc.comment ? `<div class="acc-comment-note">${escapeHtml(acc.comment)}</div>` : ""}
-            ${acc.last_error ? `<div class="card-sub" style="color:#fb7185;">${escapeHtml(acc.last_error)}</div>` : ""}
+            ${metaBlockHtml}
+            ${acc.comment ? `<div class="acc-comment-note" title="${escapeHtml(acc.comment)}">${escapeHtml(acc.comment)}</div>` : ""}
+            ${acc.last_error ? `<div class="acc-error-note">${escapeHtml(acc.last_error)}</div>` : ""}
             <div class="acc-full-actions">
-              ${!active ? `<button class="btn-3d btn-primary btn-sm" data-select-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("switch_account"))}</button>` : ""}
+              ${selectOrActiveBtn}
               <button class="btn-3d btn-ghost btn-sm" data-vault-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("vault_edit_btn"))}</button>
               <button class="btn-3d btn-ghost btn-sm" data-timers-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("configure_timers"))}</button>
               <button class="btn-3d btn-ghost btn-sm" data-refresh-acc="${escapeHtml(acc.id)}" type="button">${escapeHtml(tr("refresh_btn"))}</button>
@@ -1302,7 +1371,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.17"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.18"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1354,7 +1423,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.17";
+    const ver = appState.version || "1.0.18";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
@@ -1528,8 +1597,8 @@
     openModalById("timersModal");
   }
 
-  const EYE_OPEN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
-  const EYE_OFF_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+  const EYE_OPEN_SVG = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>`;
+  const EYE_OFF_SVG = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" stroke="var(--ico-sky)"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" stroke="var(--ico-violet)"/><line x1="1" y1="1" x2="23" y2="23" stroke="var(--ico-rose)"/></svg>`;
 
   function setSecretToggleState(inputEl, btnEl, visible) {
     inputEl.type = visible ? "text" : "password";
@@ -1579,7 +1648,7 @@
 
   function renderAll() {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.17"}`;
+    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.18"}`;
     if (appState.app_icon_data_uri) {
       document.getElementById("titleIcon").src = appState.app_icon_data_uri;
       document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
@@ -1769,13 +1838,13 @@
     }
 
     const chips = [
-      `<span class="storm-upd-chip active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>${escapeHtml(mirName)}</span>`
+      `<span class="storm-upd-chip active"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>${escapeHtml(mirName)}</span>`
     ];
     if (sz > 0) {
-      chips.push(`<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span class="tabular">${escapeHtml(formatBytes(sz))}</span></span>`);
+      chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.28" stroke="var(--ico-emerald)"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" stroke="var(--ico-teal)"/></svg><span class="tabular">${escapeHtml(formatBytes(sz))}</span></span>`);
     }
     if (dateStr) {
-      chips.push(`<span class="storm-upd-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${escapeHtml(dateStr)}</span>`);
+      chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.20" stroke="var(--ico-amber)"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-orange)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-orange)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-rose)"/></svg>${escapeHtml(dateStr)}</span>`);
     }
     document.getElementById("updMetaChips").innerHTML = chips.join("");
   }
@@ -1783,7 +1852,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.17").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.18").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
@@ -2463,6 +2532,79 @@
     if (!appState) return;
     updateLiveSettings({ sidebar_collapsed: !appState.settings.sidebar_collapsed });
   });
+
+  (function bindSidebarResizer() {
+    const resizer = document.getElementById("sidebarResizer");
+    const sidebar = document.getElementById("sidebar");
+    if (!resizer || !sidebar) return;
+    let dragging = false;
+    let startX = 0;
+    let startW = SIDEBAR_WIDTH_DEFAULT;
+    let lastW = SIDEBAR_WIDTH_DEFAULT;
+    let isRtl = false;
+
+    const applyLiveW = (w) => {
+      lastW = clampSidebarWidth(w);
+      document.documentElement.style.setProperty("--sidebar-width", `${lastW}px`);
+    };
+
+    resizer.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      dragging = true;
+      startX = e.clientX;
+      startW = sidebar.getBoundingClientRect().width || SIDEBAR_WIDTH_DEFAULT;
+      lastW = clampSidebarWidth(startW);
+      isRtl = document.documentElement.dir === "rtl";
+      document.body.classList.add("sidebar-resizing");
+      resizer.classList.add("dragging");
+      e.preventDefault();
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const dx = isRtl ? (startX - e.clientX) : (e.clientX - startX);
+      applyLiveW(startW + dx);
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove("sidebar-resizing");
+      resizer.classList.remove("dragging");
+      if (appState) {
+        updateLiveSettings({ sidebar_width: lastW });
+      }
+    });
+
+    resizer.addEventListener("dblclick", () => {
+      sidebar.style.transition = "none";
+      applyLiveW(SIDEBAR_WIDTH_DEFAULT);
+      void sidebar.offsetWidth;
+      sidebar.style.transition = "";
+      if (appState) {
+        updateLiveSettings({ sidebar_width: SIDEBAR_WIDTH_DEFAULT });
+      }
+    });
+
+    resizer.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 24 : 12;
+      const rtl = document.documentElement.dir === "rtl";
+      const cur = sidebar.getBoundingClientRect().width || SIDEBAR_WIDTH_DEFAULT;
+      if (e.key === "ArrowRight") {
+        applyLiveW(cur + (rtl ? -step : step));
+        if (appState) updateLiveSettings({ sidebar_width: lastW });
+        e.preventDefault();
+      } else if (e.key === "ArrowLeft") {
+        applyLiveW(cur + (rtl ? step : -step));
+        if (appState) updateLiveSettings({ sidebar_width: lastW });
+        e.preventDefault();
+      } else if (e.key === "Home") {
+        applyLiveW(SIDEBAR_WIDTH_DEFAULT);
+        if (appState) updateLiveSettings({ sidebar_width: SIDEBAR_WIDTH_DEFAULT });
+        e.preventDefault();
+      }
+    });
+  })();
   const updPillBtn = document.getElementById("btnUpdatePill");
   if (updPillBtn) {
     updPillBtn.addEventListener("click", () => {
