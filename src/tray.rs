@@ -15,6 +15,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
 };
@@ -624,7 +625,7 @@ unsafe extern "system" fn menu_wnd_proc(
                     .shared
                     .lock()
                     .map(|s| (s.colors, s.language.clone()))
-                    .unwrap_or_else(|_| (theme_tray_colors("midnight", "#8B5CF6"), "ru".to_string()));
+                    .unwrap_or_else(|_| (theme_tray_colors("midnight", "#8B5CF6"), "en".to_string()));
                 let (lbl_open, lbl_refresh, lbl_compact, lbl_updates, lbl_about, lbl_exit) =
                     menu_labels(&lang);
 
@@ -652,9 +653,14 @@ unsafe extern "system" fn menu_wnd_proc(
                 SelectObject(mem_dc, old_pen);
                 DeleteObject(border_pen);
 
+                let dpi = {
+                    let d = GetDpiForWindow(hwnd);
+                    if d == 0 { 96 } else { d }
+                };
+                let font_height_9pt = -((9 * dpi as i32 + 36) / 72);
                 let font_name = to_wide("Segoe UI");
                 let font_bold: HFONT = CreateFontW(
-                    -13,
+                    font_height_9pt,
                     0,
                     0,
                     0,
@@ -670,7 +676,7 @@ unsafe extern "system" fn menu_wnd_proc(
                     font_name.as_ptr(),
                 );
                 let font_norm: HFONT = CreateFontW(
-                    -13,
+                    font_height_9pt,
                     0,
                     0,
                     0,

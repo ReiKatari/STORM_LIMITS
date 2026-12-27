@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' storm:; style-src 'self' 'unsafe-inline' storm:; script-src 'self' 'unsafe-inline' storm:; img-src 'self' storm: data: https:; font-src 'self' storm: data:; connect-src 'none'; object-src 'none'; base-uri 'none';"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>STORM LIMITS</title>
   <!--STORM_CSS-->
@@ -17,7 +18,7 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
-        <span class="title-text" id="titleText">STORM LIMITS 1.0.16</span>
+        <span class="title-text" id="titleText">STORM LIMITS 1.0.17</span>
         <span class="live-pill" id="livePill" title="Live">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
@@ -259,7 +260,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.16</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.17</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
@@ -316,7 +317,7 @@
           </div>
           <div class="form-row-2">
             <div class="form-row">
-              <label class="form-label" data-i18n="label_5h_mins">До 5-часового сброса (мин)</label>
+              <label class="form-label" data-i18n="label_5h_mins">До 5-часового сброса (минут)</label>
               <input class="storm-input" id="m5hMins" type="number" min="1" max="300" value="180"/>
             </div>
             <div class="form-row">
@@ -523,6 +524,10 @@
                 <input type="checkbox" id="setAutoCheckUpdates"/>
                 <span data-i18n="setting_auto_updates">Автоматически проверять обновления</span>
               </label>
+              <label class="toggle-label hv-field-label">
+                <input type="checkbox" id="setSyncEcosystemProfile"/>
+                <span data-i18n="setting_sync_ecosystem_profile">Синхронизация профиля экосистемы STORM</span>
+              </label>
             </div>
 
             <div class="sys-btn-row">
@@ -553,10 +558,10 @@
                 <span data-i18n="setting_refresh">Интервал автообновления</span>
               </label>
               <select class="storm-select" id="setRefresh">
-                <option value="60" data-i18n="refresh_1m">1 мин</option>
-                <option value="180" data-i18n="refresh_3m">3 мин</option>
-                <option value="300" data-i18n="refresh_5m">5 мин</option>
-                <option value="600" data-i18n="refresh_10m">10 мин</option>
+                <option value="60" data-i18n="refresh_1m">1 минута</option>
+                <option value="180" data-i18n="refresh_3m">3 минуты</option>
+                <option value="300" data-i18n="refresh_5m">5 минут</option>
+                <option value="600" data-i18n="refresh_10m">10 минут</option>
               </select>
             </div>
 
@@ -624,7 +629,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-              <div class="about-version-line" id="aboutVersion">1.0.16</div>
+              <div class="about-version-line" id="aboutVersion">1.0.17</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
@@ -658,7 +663,7 @@
             </strong>
             <div class="about-ack-line" data-i18n="ack_whenreset">Antigravity и WhenReset (whenreset.dev) - данные квот и радар сбросов</div>
             <div class="about-ack-line" data-i18n="ack_rust">Rust, tao, wry, tokio, reqwest, serde, quick-xml, sha2, Windows DPAPI</div>
-            <div class="about-ack-line" data-i18n="ack_storm">STORM READER, STORM KEYS, STORM TORRENT - STORM AURORA FLUID</div>
+            <div class="about-ack-line" data-i18n="ack_storm">STORM READER, STORM KEYS, STORM TORRENT, STORM ARCHIVATOR - STORM HYPER VELVET 2.0.0</div>
           </div>
         </div>
       </div>
@@ -859,7 +864,7 @@
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
             <span class="storm-upd-kicker" data-i18n="update_current_label">ТЕКУЩАЯ</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.16</strong>
+            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.17</strong>
           </div>
           <div class="storm-upd-arrow">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -869,7 +874,7 @@
           </div>
           <div class="storm-upd-ver-col right">
             <span class="storm-upd-kicker" data-i18n="update_new_label">НОВАЯ</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.16</strong>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.17</strong>
           </div>
         </div>
 

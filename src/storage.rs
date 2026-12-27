@@ -20,7 +20,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 
-use crate::models::{AccountRecord, AppSettings, WhenResetData};
+use crate::models::{normalize_font_name, AccountRecord, AppSettings, EcosystemProfile, WhenResetData};
 
 static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -77,9 +77,99 @@ pub fn webview_data_dir() -> PathBuf {
 }
 
 pub fn updates_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join("STORM_LIMITS_updates");
+    let dir = if let Some(portable) = portable_data_dir() {
+        portable.join("updates")
+    } else {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|p| p.join("STORM LIMITS").join("updates"))
+            .unwrap_or_else(|| app_data_dir().join("updates"))
+    };
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+pub fn ecosystem_profile_path() -> PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return PathBuf::from(appdata).join("STORM").join("ecosystem_profile.json");
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".config").join("STORM").join("ecosystem_profile.json");
+    }
+    app_data_dir().join("ecosystem_profile.json")
+}
+
+pub fn read_ecosystem_profile_at(path: &Path) -> Option<EcosystemProfile> {
+    let raw = read_string_with_retry(path).ok()?;
+    serde_json::from_str::<EcosystemProfile>(&raw).ok()
+}
+
+pub fn write_ecosystem_profile_at(path: &Path, settings: &AppSettings) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create ecosystem dir: {e}"))?;
+    }
+    let mut obj = read_string_with_retry(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    obj.insert("theme".to_string(), serde_json::json!(settings.theme));
+    obj.insert("accent".to_string(), serde_json::json!(settings.accent));
+    obj.insert("font".to_string(), serde_json::json!(settings.font));
+    obj.insert("language".to_string(), serde_json::json!(normalize_language_code(&settings.language)));
+    obj.insert("scale".to_string(), serde_json::json!(settings.scale));
+    obj.insert("ui_scale".to_string(), serde_json::json!(settings.scale));
+    obj.insert("updated_by".to_string(), serde_json::json!("STORM LIMITS"));
+    obj.insert("updated_at".to_string(), serde_json::json!(Utc::now().to_rfc3339()));
+    write_json_atomic(path, &serde_json::Value::Object(obj))
+}
+
+pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemProfile) -> bool {
+    const VALID_THEMES: &[&str] = &[
+        "midnight", "night", "dark", "day", "fantasy", "cyberpunk", "warhammer", "elemental", "storm",
+    ];
+    const VALID_SCALES: &[&str] = &[
+        "auto", "75", "85", "100", "115", "125", "150", "175", "200",
+    ];
+    let mut changed = false;
+    if let Some(th) = profile.theme.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
+        if VALID_THEMES.contains(&th.as_str()) && settings.theme != th {
+            settings.theme = th;
+            changed = true;
+        }
+    }
+    if let Some(acc) = profile.accent.as_deref().map(str::trim) {
+        if acc.len() == 7 && acc.starts_with('#') && acc[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+            let norm = acc.to_ascii_uppercase();
+            if settings.accent.to_ascii_uppercase() != norm {
+                settings.accent = norm;
+                changed = true;
+            }
+        }
+    }
+    if let Some(f) = profile.font.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let nf = normalize_font_name(f);
+        if settings.font != nf {
+            settings.font = nf;
+            settings.font_default_v2_migrated = true;
+            changed = true;
+        }
+    }
+    if let Some(lang_raw) = profile.language.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let lang = normalize_language_code(lang_raw);
+        if settings.language != lang {
+            settings.language = lang;
+            changed = true;
+        }
+    }
+    if let Some(sc_raw) = profile.scale.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let sc = sc_raw.trim_end_matches('%').to_ascii_lowercase();
+        if VALID_SCALES.contains(&sc.as_str()) && settings.scale != sc {
+            settings.scale = sc;
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub fn whenreset_cache_path() -> PathBuf {
@@ -152,11 +242,23 @@ pub fn detect_os_language() -> String {
 }
 
 pub fn load_settings() -> AppSettings {
-    load_settings_in_dir(&app_data_dir())
+    let mut s = load_settings_in_dir(&app_data_dir());
+    if s.sync_ecosystem_profile {
+        if let Some(prof) = read_ecosystem_profile_at(&ecosystem_profile_path()) {
+            if apply_ecosystem_profile(&mut s, &prof) {
+                let _ = save_settings_in_dir(&app_data_dir(), &s);
+            }
+        }
+    }
+    s
 }
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
-    save_settings_in_dir(&app_data_dir(), settings)
+    save_settings_in_dir(&app_data_dir(), settings)?;
+    if settings.sync_ecosystem_profile {
+        let _ = write_ecosystem_profile_at(&ecosystem_profile_path(), settings);
+    }
+    Ok(())
 }
 
 pub fn load_accounts_with_recovery() -> AccountsLoadReport {
@@ -172,6 +274,7 @@ pub fn save_accounts_allow_empty(accounts: &[AccountRecord]) -> Result<(), Strin
 }
 
 pub fn load_whenreset_cache() -> Option<WhenResetData> {
+    let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
     let path = whenreset_cache_path();
     let raw = read_string_with_retry(&path).ok()?;
     serde_json::from_str::<WhenResetData>(&raw).ok()
@@ -182,6 +285,25 @@ pub fn save_whenreset_cache(data: &WhenResetData) -> Result<(), String> {
     write_json_atomic(&whenreset_cache_path(), data)
 }
 
+fn prepare_settings_for_disk(settings: &AppSettings) -> AppSettings {
+    let mut disk = settings.clone();
+    if let Some(plain) = disk
+        .custom_oauth_client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Ok(enc) = dpapi_encrypt(plain) {
+            disk.custom_oauth_client_secret_dpapi = Some(enc);
+            disk.custom_oauth_client_secret = None;
+        }
+    } else {
+        disk.custom_oauth_client_secret = None;
+        disk.custom_oauth_client_secret_dpapi = None;
+    }
+    disk
+}
+
 fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
     let mut changed = false;
     let norm_lang = normalize_language_code(&parsed.language);
@@ -189,12 +311,38 @@ fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
         parsed.language = norm_lang;
         changed = true;
     }
+    let norm_font = normalize_font_name(&parsed.font);
     if !parsed.font_default_v2_migrated {
         if parsed.font.trim().is_empty() || parsed.font == "Inter" {
             parsed.font = "Century Gothic".to_string();
+        } else if parsed.font != norm_font {
+            parsed.font = norm_font;
         }
         parsed.font_default_v2_migrated = true;
         changed = true;
+    } else if parsed.font != norm_font {
+        parsed.font = norm_font;
+        changed = true;
+    }
+    // Migrate legacy plaintext custom_oauth_client_secret -> DPAPI on disk
+    if let Some(ref enc) = parsed.custom_oauth_client_secret_dpapi {
+        if parsed.custom_oauth_client_secret.is_none() {
+            if let Ok(plain) = dpapi_decrypt(enc) {
+                if !plain.is_empty() {
+                    parsed.custom_oauth_client_secret = Some(plain);
+                }
+            }
+        }
+    } else if let Some(plain) = parsed
+        .custom_oauth_client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Ok(enc) = dpapi_encrypt(plain) {
+            parsed.custom_oauth_client_secret_dpapi = Some(enc);
+            changed = true;
+        }
     }
     changed
 }
@@ -207,10 +355,12 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
 
     if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(&path) {
         if normalize_loaded_settings(&mut parsed) {
-            let _ = write_json_atomic(&path, &parsed);
+            let disk = prepare_settings_for_disk(&parsed);
+            let _ = write_json_atomic(&path, &disk);
         }
         if !bak.exists() {
-            let _ = write_json_atomic(&bak, &parsed);
+            let disk = prepare_settings_for_disk(&parsed);
+            let _ = write_json_atomic(&bak, &disk);
         }
         return parsed;
     }
@@ -223,7 +373,8 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     for candidate in [&tmp, &bak] {
         if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(candidate) {
             normalize_loaded_settings(&mut parsed);
-            let _ = write_json_atomic(&path, &parsed);
+            let disk = prepare_settings_for_disk(&parsed);
+            let _ = write_json_atomic(&path, &disk);
             return parsed;
         }
     }
@@ -246,9 +397,10 @@ fn save_settings_in_dir(dir: &Path, settings: &AppSettings) -> Result<(), String
             let _ = write_bytes_atomic(&bak, &existing_bytes);
         }
     }
-    write_json_atomic(&path, settings)?;
+    let disk = prepare_settings_for_disk(settings);
+    write_json_atomic(&path, &disk)?;
     if !bak.exists() {
-        let _ = write_json_atomic(&bak, settings);
+        let _ = write_json_atomic(&bak, &disk);
     }
     Ok(())
 }
@@ -654,6 +806,8 @@ struct SafeBackupAccount {
     comment: Option<String>,
 }
 
+fn default_backup_true() -> bool { true }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SafeBackupSettings {
     theme: String,
@@ -667,6 +821,8 @@ struct SafeBackupSettings {
     account_sort: String,
     close_to_tray: bool,
     auto_check_updates: bool,
+    #[serde(default = "default_backup_true")]
+    sync_ecosystem_profile: bool,
     sidebar_collapsed: bool,
     settings_modal_w: Option<u32>,
     settings_modal_h: Option<u32>,
@@ -699,6 +855,7 @@ pub fn export_safe_backup_json(
             account_sort: settings.account_sort.clone(),
             close_to_tray: settings.close_to_tray,
             auto_check_updates: settings.auto_check_updates,
+            sync_ecosystem_profile: settings.sync_ecosystem_profile,
             sidebar_collapsed: settings.sidebar_collapsed,
             settings_modal_w: settings.settings_modal_w,
             settings_modal_h: settings.settings_modal_h,
@@ -1154,5 +1311,80 @@ mod tests {
         let loaded = load_settings_in_dir(&dir.path);
         assert_eq!(loaded.language, "auto");
         assert_eq!(resolve_effective_language(&loaded.language), detect_os_language());
+    }
+
+    #[test]
+    fn ecosystem_profile_read_write_merges_unknown_keys_and_interoperates() {
+        let dir = TempTestDir::new("eco_profile_sync");
+        let eco_path = dir.path.join("ecosystem_profile.json");
+        fs::write(
+            &eco_path,
+            r##"{"theme":"storm","accent":"#06b6d4","font":"Orbitron","language":"de","ui_scale":"125","custom_sibling_key":"keep-me","updated_at":1798000000}"##,
+        )
+        .unwrap();
+
+        let prof = read_ecosystem_profile_at(&eco_path).expect("parse sibling ecosystem profile");
+        let mut s = AppSettings::default();
+        assert!(apply_ecosystem_profile(&mut s, &prof));
+        assert_eq!(s.theme, "storm");
+        assert_eq!(s.accent, "#06B6D4");
+        assert_eq!(s.font, "Rajdhani");
+        assert_eq!(s.language, "de");
+        assert_eq!(s.scale, "125");
+
+        s.theme = "day".to_string();
+        s.scale = "115".to_string();
+        write_ecosystem_profile_at(&eco_path, &s).expect("write ecosystem profile");
+
+        let raw: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&eco_path).unwrap()).unwrap();
+        assert_eq!(raw["theme"], "day");
+        assert_eq!(raw["scale"], "115");
+        assert_eq!(raw["ui_scale"], "115");
+        assert_eq!(raw["updated_by"], "STORM LIMITS");
+        assert_eq!(raw["custom_sibling_key"], "keep-me");
+    }
+
+    #[test]
+    fn custom_oauth_client_secret_is_encrypted_on_disk_via_dpapi() {
+        let dir = TempTestDir::new("dpapi_oauth_secret");
+        let mut s = AppSettings::default();
+        s.custom_oauth_client_secret = Some("top-secret-oauth-value-123".to_string());
+        save_settings_in_dir(&dir.path, &s).expect("save settings");
+
+        let raw_on_disk = fs::read_to_string(dir.path.join("settings.json")).unwrap();
+        assert!(
+            !raw_on_disk.contains("top-secret-oauth-value-123"),
+            "plaintext secret must never be written to settings.json"
+        );
+        assert!(raw_on_disk.contains("custom_oauth_client_secret_dpapi"));
+
+        let reloaded = load_settings_in_dir(&dir.path);
+        assert_eq!(
+            reloaded.custom_oauth_client_secret.as_deref(),
+            Some("top-secret-oauth-value-123")
+        );
+    }
+
+    #[test]
+    fn corrupt_settings_recovery_keeps_oauth_secret_dpapi_encrypted() {
+        let dir = TempTestDir::new("dpapi_recovery_secret");
+        let mut s = AppSettings::default();
+        s.custom_oauth_client_secret = Some("recover-secret-456".to_string());
+        save_settings_in_dir(&dir.path, &s).expect("save settings");
+        // Corrupt primary settings.json so load falls back to settings.json.bak
+        fs::write(dir.path.join("settings.json"), "{corrupt").unwrap();
+
+        let recovered = load_settings_in_dir(&dir.path);
+        assert_eq!(
+            recovered.custom_oauth_client_secret.as_deref(),
+            Some("recover-secret-456")
+        );
+        let raw_restored = fs::read_to_string(dir.path.join("settings.json")).unwrap();
+        assert!(
+            !raw_restored.contains("recover-secret-456"),
+            "recovered settings.json must not leak plaintext secret"
+        );
+        assert!(raw_restored.contains("custom_oauth_client_secret_dpapi"));
     }
 }

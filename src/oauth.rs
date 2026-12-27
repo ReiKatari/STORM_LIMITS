@@ -434,18 +434,35 @@ async fn await_oauth_callback(
             accepted = listener.accept() => {
                 let (mut stream, _) = accepted.map_err(|e| format!("Callback accept error: {e}"))?;
                 let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let n = match tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    stream.read(&mut buf),
+                )
+                .await
+                {
+                    Ok(Ok(n)) => n,
+                    _ => continue,
+                };
                 let req_text = String::from_utf8_lossy(&buf[..n]);
                 let first_line = req_text.lines().next().unwrap_or("");
-                let path_part = first_line.split_whitespace().nth(1).unwrap_or("/");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path_part = parts.next().unwrap_or("/");
 
-                if path_part.starts_with("/favicon") {
+                if path_part.starts_with("/favicon") || method != "GET" {
                     let _ = send_html_response(&mut stream, 404, copy.html_lang, "Not found", "Not found").await;
                     continue;
                 }
 
                 let full = format!("http://127.0.0.1{path_part}");
-                let parsed = Url::parse(&full).map_err(|e| format!("Invalid callback URL: {e}"))?;
+                let Ok(parsed) = Url::parse(&full) else {
+                    let _ = send_html_response(&mut stream, 400, copy.html_lang, copy.error_title, copy.missing_code).await;
+                    continue;
+                };
+                if parsed.path() != "/oauth-callback" {
+                    let _ = send_html_response(&mut stream, 404, copy.html_lang, "Not found", "Not found").await;
+                    continue;
+                }
 
                 let mut code: Option<String> = None;
                 let mut state: Option<String> = None;
@@ -459,17 +476,7 @@ async fn await_oauth_callback(
                     }
                 }
 
-                if let Some(e) = err {
-                    let _ = send_html_response(
-                        &mut stream,
-                        400,
-                        copy.html_lang,
-                        copy.error_title,
-                        &format!("{}{e}{}", copy.error_prefix, copy.error_suffix),
-                    ).await;
-                    return Err(format!("Google authorization error: {e}"));
-                }
-
+                // Always validate OAuth state BEFORE handling error/code (prevents unauthenticated DoS/XSS)
                 if state.as_deref() != Some(expected_state) {
                     let _ = send_html_response(
                         &mut stream,
@@ -479,6 +486,18 @@ async fn await_oauth_callback(
                         copy.state_mismatch,
                     ).await;
                     return Err("OAuth state mismatch".to_string());
+                }
+
+                if let Some(e) = err {
+                    let safe_err: String = e.chars().take(120).collect();
+                    let _ = send_html_response(
+                        &mut stream,
+                        400,
+                        copy.html_lang,
+                        copy.error_title,
+                        &format!("{}{safe_err}{}", copy.error_prefix, copy.error_suffix),
+                    ).await;
+                    return Err(format!("Google authorization error: {safe_err}"));
                 }
 
                 if let Some(auth_code) = code {
@@ -504,6 +523,28 @@ async fn await_oauth_callback(
     }
 }
 
+fn html_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn html_dir_for_lang(html_lang: &str) -> &'static str {
+    match html_lang.trim().to_ascii_lowercase().as_str() {
+        "ar" | "ur" => "rtl",
+        _ => "ltr",
+    }
+}
+
 async fn send_html_response(
     stream: &mut tokio::net::TcpStream,
     status: u16,
@@ -511,13 +552,21 @@ async fn send_html_response(
     title: &str,
     message: &str,
 ) -> std::io::Result<()> {
-    let reason = if status == 200 { "OK" } else { "Bad Request" };
+    let reason = match status {
+        200 => "OK",
+        404 => "Not Found",
+        _ => "Bad Request",
+    };
+    let safe_lang = html_escape(html_lang);
+    let dir = html_dir_for_lang(html_lang);
+    let safe_title = html_escape(title);
+    let safe_message = html_escape(message);
     let body = format!(
         r#"<!DOCTYPE html>
-<html lang="{html_lang}">
+<html lang="{safe_lang}" dir="{dir}">
 <head>
 <meta charset="utf-8"/>
-<title>{title}</title>
+<title>{safe_title}</title>
 <style>
   body {{
     margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
@@ -537,13 +586,13 @@ async fn send_html_response(
 <body>
   <div class="card">
     <div class="brand"><span>STORM</span> LIMITS</div>
-    <p>{message}</p>
+    <p>{safe_message}</p>
   </div>
 </body>
 </html>"#
     );
     let resp = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(resp.as_bytes()).await?;
@@ -596,5 +645,24 @@ mod tests {
         assert!(copy.success_body.contains("Авторизация выполнена"));
         assert!(!copy.success_body.contains('\u{2014}'));
         assert!(!copy.error_title.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn oauth_html_escape_neutralizes_xss_payloads() {
+        let evil = r#"<script>alert("xss"&'1')</script>"#;
+        let escaped = html_escape(evil);
+        assert!(!escaped.contains('<'));
+        assert!(!escaped.contains('>'));
+        assert!(escaped.contains("&lt;script&gt;"));
+        assert!(escaped.contains("&quot;xss&quot;"));
+        assert!(escaped.contains("&#39;1&#39;"));
+    }
+
+    #[test]
+    fn oauth_rtl_languages_set_rtl_direction() {
+        assert_eq!(html_dir_for_lang("ar"), "rtl");
+        assert_eq!(html_dir_for_lang("ur"), "rtl");
+        assert_eq!(html_dir_for_lang("ru"), "ltr");
+        assert_eq!(html_dir_for_lang("en"), "ltr");
     }
 }

@@ -38,11 +38,33 @@ namespace StormLimits.Installer
         protected override void OnMouseDown(MouseEventArgs mevent) { _pressed = true; Invalidate(); base.OnMouseDown(mevent); }
         protected override void OnMouseUp(MouseEventArgs mevent) { _pressed = false; Invalidate(); base.OnMouseUp(mevent); }
 
+        private static (Color Top, Color Bot) ResolveHarmonizedButtonGradient(Color accent)
+        {
+            string hex = $"#{accent.R:X2}{accent.G:X2}{accent.B:X2}";
+            return hex switch
+            {
+                "#8B5CF6" => (Color.FromArgb(124, 58, 237), Color.FromArgb(109, 40, 217)),
+                "#06B6D4" => (Color.FromArgb(14, 116, 144), Color.FromArgb(21, 94, 117)),
+                "#3B82F6" => (Color.FromArgb(37, 99, 235), Color.FromArgb(29, 78, 216)),
+                "#6366F1" => (Color.FromArgb(79, 70, 229), Color.FromArgb(67, 56, 202)),
+                "#14B8A6" => (Color.FromArgb(15, 118, 110), Color.FromArgb(17, 94, 89)),
+                "#10B981" => (Color.FromArgb(4, 120, 87), Color.FromArgb(6, 95, 70)),
+                "#84CC16" => (Color.FromArgb(77, 124, 15), Color.FromArgb(63, 98, 18)),
+                "#F59E0B" => (Color.FromArgb(180, 83, 9), Color.FromArgb(146, 64, 14)),
+                "#F97316" => (Color.FromArgb(194, 65, 12), Color.FromArgb(154, 52, 18)),
+                "#EF4444" => (Color.FromArgb(220, 38, 38), Color.FromArgb(185, 28, 28)),
+                "#F43F5E" => (Color.FromArgb(225, 29, 72), Color.FromArgb(190, 18, 60)),
+                "#EC4899" => (Color.FromArgb(219, 39, 119), Color.FromArgb(190, 24, 93)),
+                "#E2E8F0" => (Color.FromArgb(71, 85, 105), Color.FromArgb(51, 65, 85)),
+                _ => (Color.FromArgb(124, 58, 237), Color.FromArgb(109, 40, 217)),
+            };
+        }
+
         protected override void OnPaint(PaintEventArgs pevent)
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -62,14 +84,9 @@ namespace StormLimits.Installer
             Color borderCol;
             if (IsPrimary)
             {
-                c1 = PrimaryColor;
-                c2 = Color.FromArgb(
-                    Math.Max(0, (int)(PrimaryColor.R * 0.78)),
-                    Math.Max(0, (int)(PrimaryColor.G * 0.78)),
-                    Math.Max(0, (int)(PrimaryColor.B * 0.85)));
-                double lum = 0.299 * PrimaryColor.R + 0.587 * PrimaryColor.G + 0.114 * PrimaryColor.B;
-                textFg = lum > 175 ? Color.FromArgb(15, 23, 42) : Color.White;
-                borderCol = Color.FromArgb(_hover ? 175 : 105, 255, 255, 255);
+                (c1, c2) = ResolveHarmonizedButtonGradient(PrimaryColor);
+                textFg = Color.White;
+                borderCol = Color.FromArgb(_hover ? 185 : 115, 255, 255, 255);
             }
             else if (IsDayTheme)
             {
@@ -126,7 +143,7 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
 
             int boxSize = 16;
             int by = (Height - boxSize) / 2;
@@ -185,7 +202,7 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
 
             int size = 16;
             int cy = (Height - size) / 2;
@@ -311,7 +328,7 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
             using var path = InstallerForm.GetRoundedRectPath(rect, 9);
@@ -1296,7 +1313,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.16";
+        private const string AppVersion = "1.0.17";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1971,7 +1988,7 @@ namespace StormLimits.Installer
             return Languages[1]; // en
         }
 
-        private static string? DetectExistingInstall()
+        internal static string? DetectExistingInstall()
         {
             foreach (var sub in new[] { UninstallSubKey, @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_LIMITS" })
             {
@@ -2396,7 +2413,7 @@ namespace StormLimits.Installer
             {
                 "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.White, Color.FromArgb(16, 20, 30)),
                 "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
-                "DAY" => (Color.FromArgb(241, 245, 249), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42), Color.White),
+                "DAY" => (Color.FromArgb(244, 246, 251), Color.FromArgb(233, 238, 247), Color.FromArgb(15, 23, 42), Color.White),
                 "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(22, 30, 56), Color.FromArgb(254, 249, 195), Color.FromArgb(22, 30, 56)),
                 "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(22, 16, 34), Color.FromArgb(252, 238, 9), Color.FromArgb(24, 18, 38)),
                 "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(26, 19, 15), Color.FromArgb(254, 240, 138), Color.FromArgb(26, 19, 15)),
@@ -2410,7 +2427,7 @@ namespace StormLimits.Installer
             bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
-            lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+            lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(51, 65, 85) : currentAccent;
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;
@@ -3013,7 +3030,15 @@ namespace StormLimits.Installer
             }
             if (silent || autoRun)
             {
-                string target = InstallerForm.GetDefaultStandardPath(null);
+                string? customDir = null;
+                foreach (var a in args)
+                {
+                    if (a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase))
+                        customDir = a.Substring(3).Trim().Trim('"');
+                }
+                string target = !string.IsNullOrWhiteSpace(customDir)
+                    ? customDir!
+                    : InstallerForm.GetDefaultStandardPath(InstallerForm.DetectExistingInstall());
                 InstallerForm.PerformInstall(new InstallerForm.InstallOptions(target, false, true, true, true, true));
                 if (autoRun)
                 {

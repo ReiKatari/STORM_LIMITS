@@ -29,7 +29,7 @@ use tao::platform::windows::WindowExtWindows;
 use tao::window::{Icon, Window, WindowBuilder};
 use tokio::sync::watch;
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -41,7 +41,8 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextW, IsIconic, SetForegroundWindow,
+    ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOW, WS_EX_TOOLWINDOW,
 };
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{WebContext, WebViewBuilder};
@@ -60,6 +61,7 @@ const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
+const UI_UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
 
 #[repr(C)]
@@ -260,6 +262,18 @@ fn activate_existing_instance() -> bool {
         let _mutex = CreateMutexW(ptr::null(), 1, name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
             unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
+                let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+                if (ex_style & WS_EX_TOOLWINDOW) != 0 {
+                    return 1;
+                }
+                let mut cls_buf = [0u16; 128];
+                let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+                if cls_len > 0 {
+                    let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+                    if cls == "STORM_LIMITS_TRAY_WND" || cls == "STORM_LIMITS_TRAY_MENU_WND" {
+                        return 1;
+                    }
+                }
                 let mut buf = [0u16; 128];
                 let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
                 if len > 0 {
@@ -311,6 +325,104 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
         );
     }
     (LogicalSize::new(1280.0, 800.0), None)
+}
+
+fn apply_dwm_window_attributes(hwnd: isize, theme: &str) {
+    unsafe {
+        // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        let dark: i32 = if theme == "day" { 0 } else { 1 };
+        let _ = DwmSetWindowAttribute(
+            hwnd as HWND,
+            20,
+            &dark as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+        // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+        let corner_round: u32 = 2;
+        let _ = DwmSetWindowAttribute(
+            hwnd as HWND,
+            33,
+            &corner_round as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+fn is_saved_rect_visible(window: &Window, x: i32, y: i32, w: u32, h: u32) -> bool {
+    if w < 1140 || h < 680 || w > 7680 || h > 4320 {
+        return false;
+    }
+    let cx = x + (w as i32) / 2;
+    let cy = y + (h as i32) / 2;
+    for m in window.available_monitors() {
+        let pos = m.position();
+        let sz = m.size();
+        if cx >= pos.x && cx <= pos.x + sz.width as i32 && cy >= pos.y && cy <= pos.y + sz.height as i32 {
+            return true;
+        }
+    }
+    false
+}
+
+fn apply_saved_window_geometry(window: &Window, settings: &AppSettings) {
+    if settings.compact_mode {
+        apply_window_mode(window, true, settings.always_on_top);
+        return;
+    }
+    window.set_always_on_top(settings.always_on_top);
+    window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
+    if let (Some(x), Some(y), Some(w), Some(h)) = (settings.win_x, settings.win_y, settings.win_w, settings.win_h) {
+        if is_saved_rect_visible(window, x, y, w, h) {
+            window.set_inner_size(tao::dpi::PhysicalSize::new(w, h));
+            window.set_outer_position(tao::dpi::PhysicalPosition::new(x, y));
+            if settings.win_maximized {
+                window.set_maximized(true);
+            }
+            return;
+        }
+    }
+    let (sz, pos) = compute_normal_geometry(window);
+    window.set_inner_size(sz);
+    if let Some(p) = pos {
+        window.set_outer_position(p);
+    }
+    if settings.win_maximized {
+        window.set_maximized(true);
+    }
+}
+
+fn persist_window_geometry(window: &Window, state: &Arc<Mutex<BackendState>>) {
+    let is_max = window.is_maximized();
+    let is_min = window.is_minimized();
+    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+    if st.settings.compact_mode || is_min {
+        return;
+    }
+    let mut changed = st.settings.win_maximized != is_max;
+    st.settings.win_maximized = is_max;
+    if !is_max {
+        if let Ok(pos) = window.outer_position() {
+            let sz = window.inner_size();
+            if sz.width >= 1140 && sz.height >= 680 {
+                if st.settings.win_x != Some(pos.x)
+                    || st.settings.win_y != Some(pos.y)
+                    || st.settings.win_w != Some(sz.width)
+                    || st.settings.win_h != Some(sz.height)
+                {
+                    st.settings.win_x = Some(pos.x);
+                    st.settings.win_y = Some(pos.y);
+                    st.settings.win_w = Some(sz.width);
+                    st.settings.win_h = Some(sz.height);
+                    changed = true;
+                }
+            }
+        }
+    }
+    if changed {
+        let snapshot = st.settings.clone();
+        drop(st);
+        let _ = storage::save_settings(&snapshot);
+    }
 }
 
 fn apply_window_mode(window: &Window, compact: bool, always_on_top: bool) {
@@ -422,11 +534,14 @@ impl AppController {
                 )
             };
 
+            let sem = Arc::new(tokio::sync::Semaphore::new(4));
             let mut tasks = Vec::new();
             for mut acc in accounts.drain(..) {
                 let http = ctrl.http.clone();
                 let sets = settings.clone();
+                let sem_cl = Arc::clone(&sem);
                 tasks.push(tokio::spawn(async move {
+                    let _permit = sem_cl.acquire_owned().await;
                     let _ = quota::refresh_account(&http, &mut acc, &sets).await;
                     acc
                 }));
@@ -835,7 +950,7 @@ fn main() {
             .replace(
                 "<!--STORM_JS-->",
                 &format!(
-                    "<script>\n{UI_I18N_JS}\n</script>\n<script>\n{UI_GUIDE_JS}\n</script>\n<script>\n{UI_APP_JS}\n</script>"
+                    "<script>\n{UI_I18N_JS}\n</script>\n<script>\n{UI_UNIFORM_ICON_GRID_JS}\n</script>\n<script>\n{UI_GUIDE_JS}\n</script>\n<script>\n{UI_APP_JS}\n</script>"
                 ),
             )
             .replace("src=\"/icon.png\"", &format!("src=\"{app_icon_data_uri}\"")),
@@ -850,6 +965,7 @@ fn main() {
     );
 
     let http = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(20))
         .build()
         .expect("Failed to build HTTP client");
@@ -897,17 +1013,8 @@ fn main() {
     }
     let window = wb.build(&event_loop).expect("Failed to create main window");
     let win_hwnd = window.hwnd();
-    unsafe {
-        // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-        let dark: i32 = if settings.theme == "day" { 0 } else { 1 };
-        let _ = DwmSetWindowAttribute(
-            win_hwnd as HWND,
-            20,
-            &dark as *const i32 as *const _,
-            std::mem::size_of::<i32>() as u32,
-        );
-    }
-    apply_window_mode(&window, settings.compact_mode, settings.always_on_top);
+    apply_dwm_window_attributes(win_hwnd, &settings.theme);
+    apply_saved_window_geometry(&window, &settings);
 
     let taskbar_ctrl = taskbar::TaskbarController::new();
     {
@@ -927,6 +1034,10 @@ fn main() {
             let path = request.uri().path();
             let (mime, body): (&str, Vec<u8>) = match path {
                 "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
+                "/storm_uniform_icon_grid.js" => (
+                    "application/javascript; charset=utf-8",
+                    UI_UNIFORM_ICON_GRID_JS.as_bytes().to_vec(),
+                ),
                 "/app.js" => (
                     "application/javascript; charset=utf-8",
                     UI_APP_JS.as_bytes().to_vec(),
@@ -1029,7 +1140,8 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                let close_to_tray = ctrl.state.lock().unwrap().settings.close_to_tray;
+                persist_window_geometry(&window, &ctrl.state);
+                let close_to_tray = ctrl.state.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
                 if close_to_tray {
                     window.set_visible(false);
                 } else {
@@ -1054,7 +1166,8 @@ fn main() {
                     window.set_focus();
                 }
                 UserEvent::HideToTray => {
-                    let close_to_tray = ctrl.state.lock().unwrap().settings.close_to_tray;
+                    persist_window_geometry(&window, &ctrl.state);
+                    let close_to_tray = ctrl.state.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
                     if close_to_tray {
                         window.set_visible(false);
                     } else {
@@ -1137,6 +1250,7 @@ fn main() {
                     let _ = webview.evaluate_script(&script);
                 }
                 UserEvent::ExitApp => {
+                    persist_window_geometry(&window, &ctrl.state);
                     tray_handle.shutdown();
                     *control_flow = ControlFlow::Exit;
                 }
@@ -1151,6 +1265,7 @@ fn main() {
                     window.set_title(APP_TITLE);
                 }
                 UserEvent::PushState(payload) => {
+                    apply_dwm_window_attributes(win_hwnd, &payload.settings.theme);
                     let eff_lang = storage::resolve_effective_language(&payload.settings.language);
                     tray_handle.update_theme(
                         &payload.settings.theme,
@@ -1507,15 +1622,22 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 new_settings.font_default_v2_migrated = true;
                 let mode_changed;
                 let (compact, top);
+                let to_save;
                 {
-                    let mut st = ctrl.state.lock().unwrap();
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                    new_settings.win_x = st.settings.win_x;
+                    new_settings.win_y = st.settings.win_y;
+                    new_settings.win_w = st.settings.win_w;
+                    new_settings.win_h = st.settings.win_h;
+                    new_settings.win_maximized = st.settings.win_maximized;
                     mode_changed = st.settings.compact_mode != new_settings.compact_mode
                         || st.settings.always_on_top != new_settings.always_on_top;
                     compact = new_settings.compact_mode;
                     top = new_settings.always_on_top;
                     st.settings = new_settings;
-                    let _ = storage::save_settings(&st.settings);
+                    to_save = st.settings.clone();
                 }
+                let _ = storage::save_settings(&to_save);
                 if mode_changed {
                     let _ = ctrl.proxy.send_event(UserEvent::ApplyWindowMode {
                         compact,
@@ -1840,8 +1962,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "open_url" => {
             if let Some(u) = msg.payload.get("url").and_then(|x| x.as_str()) {
-                if u.starts_with("https://") || u.starts_with("http://") {
-                    let _ = open::that(u);
+                let trimmed = u.trim();
+                if let Ok(parsed) = url::Url::parse(trimmed) {
+                    if parsed.scheme() == "https" && parsed.host_str().is_some() {
+                        let _ = open::that(trimmed);
+                    }
                 }
             }
         }
@@ -1978,6 +2103,7 @@ fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
         }
         let locked = GlobalLock(hmem) as *mut u16;
         if locked.is_null() {
+            GlobalFree(hmem);
             CloseClipboard();
             return Err("GlobalLock failed".to_string());
         }

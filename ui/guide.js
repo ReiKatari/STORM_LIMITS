@@ -68,7 +68,6 @@
       if (!root) return;
       const ch = CHAPTERS[this.chapterIdx] || CHAPTERS[0];
       const activePin = ch.pins[this.pinIdx] || ch.pins[0];
-      const isRtl = document.documentElement.dir === "rtl";
 
       root.innerHTML = `<div class="guide-shell">
         <div class="page-head">
@@ -85,13 +84,11 @@
 
         <div class="guide-grid">
           <div class="guide-left-col">
-            <div class="guide-shot-wrap">
+            <div class="guide-shot-wrap" dir="ltr">
               <img src="${ch.img}" alt="${app.esc(app.t(ch.titleKey))}" draggable="false"/>
               ${ch.pins.map((p, i) => {
-                const bx = isRtl ? 100 - p.bx - p.bw : p.bx;
-                const px = isRtl ? 100 - p.x : p.x;
-                return `<div class="guide-box ${i === this.pinIdx ? "active" : ""}" style="left:${bx}%;top:${p.by}%;width:${p.bw}%;height:${p.bh}%"></div>
-                  <button class="guide-pin ${i === this.pinIdx ? "active" : ""}" data-gpin="${i}" type="button" style="left:${px}%;top:${p.y}%" aria-label="${app.esc(app.t(p.tKey))}">${p.n}</button>`;
+                return `<div class="guide-box ${i === this.pinIdx ? "active" : ""}" style="left:${p.bx}%;top:${p.by}%;width:${p.bw}%;height:${p.bh}%"></div>
+                  <button class="guide-pin ${i === this.pinIdx ? "active" : ""}" data-gpin="${i}" type="button" style="left:${p.x}%;top:${p.y}%" aria-label="${app.esc(app.t(p.tKey))}">${p.n}</button>`;
               }).join("")}
             </div>
             <div class="guide-kb-strip">

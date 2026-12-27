@@ -14,16 +14,90 @@ pub struct AppSettings {
     pub always_on_top: bool,
     pub custom_oauth_client_id: Option<String>,
     pub custom_oauth_client_secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_oauth_client_secret_dpapi: Option<String>,
     pub last_seen_global_reset: Option<String>,
     pub account_sort: String,
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
+    #[serde(default = "default_true_setting")]
+    pub sync_ecosystem_profile: bool,
     pub skipped_update_version: Option<String>,
     pub sidebar_collapsed: bool,
     pub settings_modal_w: Option<u32>,
     pub settings_modal_h: Option<u32>,
     #[serde(default)]
+    pub win_x: Option<i32>,
+    #[serde(default)]
+    pub win_y: Option<i32>,
+    #[serde(default)]
+    pub win_w: Option<u32>,
+    #[serde(default)]
+    pub win_h: Option<u32>,
+    #[serde(default)]
+    pub win_maximized: bool,
+    #[serde(default)]
     pub font_default_v2_migrated: bool,
+}
+
+fn default_true_setting() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EcosystemProfile {
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub font: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default, alias = "ui_scale")]
+    pub scale: Option<String>,
+    #[serde(default)]
+    pub updated_by: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<serde_json::Value>,
+}
+
+pub fn normalize_font_name(font: &str) -> String {
+    let trimmed = font.trim();
+    if trimmed.is_empty() {
+        return "Century Gothic".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("orbitron") {
+        return "Rajdhani".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("fira code") {
+        return "Cascadia Code".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("inter variable") {
+        return "Inter".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("geist sans") {
+        return "Geist".to_string();
+    }
+    const CANONICAL: &[&str] = &[
+        "Century Gothic",
+        "Inter",
+        "Plus Jakarta Sans",
+        "Geist",
+        "Manrope",
+        "Outfit",
+        "Montserrat",
+        "Rubik",
+        "Rajdhani",
+        "JetBrains Mono",
+        "Cascadia Code",
+    ];
+    for c in CANONICAL {
+        if c.eq_ignore_ascii_case(trimmed) {
+            return (*c).to_string();
+        }
+    }
+    "Century Gothic".to_string()
 }
 
 impl Default for AppSettings {
@@ -39,14 +113,21 @@ impl Default for AppSettings {
             always_on_top: false,
             custom_oauth_client_id: None,
             custom_oauth_client_secret: None,
+            custom_oauth_client_secret_dpapi: None,
             last_seen_global_reset: None,
             account_sort: "default".to_string(),
             close_to_tray: true,
             auto_check_updates: true,
+            sync_ecosystem_profile: true,
             skipped_update_version: None,
             sidebar_collapsed: false,
             settings_modal_w: None,
             settings_modal_h: None,
+            win_x: None,
+            win_y: None,
+            win_w: None,
+            win_h: None,
+            win_maximized: false,
             font_default_v2_migrated: true,
         }
     }
@@ -447,15 +528,15 @@ pub enum UserEvent {
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
     match theme {
-        "day" => (245, 247, 251, 255),
-        "night" => (15, 19, 29, 255),
-        "dark" => (20, 20, 22, 255),
-        "fantasy" => (27, 18, 36, 255),
-        "cyberpunk" => (14, 10, 26, 255),
-        "warhammer" => (21, 20, 20, 255),
-        "elemental" => (13, 24, 28, 255),
-        "storm" => (15, 22, 41, 255),
-        _ => (20, 16, 38, 255),
+        "day" => (244, 246, 251, 255),       // #f4f6fb
+        "night" => (4, 5, 8, 255),           // #040508
+        "dark" => (17, 19, 24, 255),         // #111318
+        "fantasy" => (14, 19, 36, 255),      // #0e1324
+        "cyberpunk" => (11, 10, 16, 255),    // #0b0a10
+        "warhammer" => (12, 10, 8, 255),     // #0c0a08
+        "elemental" => (9, 19, 24, 255),     // #091318
+        "storm" => (7, 11, 26, 255),         // #070b1a
+        _ => (13, 11, 24, 255),              // #0d0b18 (midnight)
     }
 }
 
@@ -472,68 +553,76 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
     let border = parse_hex_colorref(accent_hex).unwrap_or(0x00F65C8B);
     match theme {
         "day" => TrayThemeColors {
-            bg: 0x00FAF7F5,
+            // bg #f4f6fb -> BGR 0xFBF6F4, hover #e3e9f5 -> 0xF5E9E3, text #0f172a -> 0x2A170F, muted #334155 -> 0x554133
+            bg: 0x00FBF6F4,
             border,
-            hover: 0x00F3E8E2,
-            text: 0x002B1E1A,
-            muted: 0x008A736A,
+            hover: 0x00F5E9E3,
+            text: 0x002A170F,
+            muted: 0x00554133,
         },
         "night" => TrayThemeColors {
-            bg: 0x001D130F,
+            // bg #0a0d14, hover #1e283e, text #eef2fa, muted #9aa7c2
+            bg: 0x00140D0A,
             border,
-            hover: 0x0036241D,
+            hover: 0x003E281E,
             text: 0x00FAF2EE,
-            muted: 0x00A89990,
+            muted: 0x00C2A79A,
         },
         "dark" => TrayThemeColors {
-            bg: 0x00181818,
+            // bg #191c22, hover #2b303c, text #f4f4f6, muted #a1a7b3
+            bg: 0x00221C19,
             border,
-            hover: 0x002C2C2C,
-            text: 0x00F5F5F5,
-            muted: 0x00A0A0A0,
+            hover: 0x003C302B,
+            text: 0x00F6F4F4,
+            muted: 0x00B3A7A1,
         },
         "fantasy" => TrayThemeColors {
-            bg: 0x001E1624,
+            // bg #1a1530, hover #35295c, text #fef9c3, muted #cbb8de
+            bg: 0x0030151A,
             border,
-            hover: 0x00372844,
-            text: 0x00F6EEFF,
-            muted: 0x00B8A5D0,
+            hover: 0x005C2935,
+            text: 0x00C3F9FE,
+            muted: 0x00DEB8CB,
         },
         "cyberpunk" => TrayThemeColors {
-            bg: 0x001A0C12,
+            // bg #151026, hover #2a1847, text #f8fafc, muted #7dd3fc
+            bg: 0x00261015,
             border,
-            hover: 0x00351626,
-            text: 0x00F9FAFF,
-            muted: 0x009EC5D6,
+            hover: 0x0047182A,
+            text: 0x00FCFAF8,
+            muted: 0x00FCD37D,
         },
         "warhammer" => TrayThemeColors {
-            bg: 0x00141419,
+            // bg #191410, hover #382c24, text #fef3c7, muted #bda98c
+            bg: 0x00101419,
             border,
-            hover: 0x002B2834,
-            text: 0x00EAE2D4,
-            muted: 0x00A29886,
+            hover: 0x00242C38,
+            text: 0x00C7F3FE,
+            muted: 0x008CA9BD,
         },
         "elemental" => TrayThemeColors {
-            bg: 0x001E170F,
+            // bg #102028, hover #1b3846, text #effafd, muted #8fc1cf
+            bg: 0x00282010,
             border,
-            hover: 0x00382C1D,
-            text: 0x00F2FAFF,
-            muted: 0x009BB8C9,
+            hover: 0x0046381B,
+            text: 0x00FDFAEF,
+            muted: 0x00CFC18F,
         },
         "storm" => TrayThemeColors {
-            bg: 0x00281511,
+            // bg #101936, hover #1d3162, text #f1f5ff, muted #9eb4e4
+            bg: 0x00361910,
             border,
-            hover: 0x00442620,
-            text: 0x00F4F6FF,
-            muted: 0x00A8B3D1,
+            hover: 0x0062311D,
+            text: 0x00FFF5F1,
+            muted: 0x00E4B49E,
         },
         _ => TrayThemeColors {
-            // midnight default: bg #141026 -> BGR 0x261014, hover #2E2652 -> BGR 0x52262E
+            // midnight: bg #141026, hover #2e2652, text #f8fafc, muted #b5a9d8
             bg: 0x00261014,
             border,
             hover: 0x0052262E,
-            text: 0x00FFFFFF,
-            muted: 0x00C4B5A8,
+            text: 0x00FCFAF8,
+            muted: 0x00D8A9B5,
         },
     }
 }

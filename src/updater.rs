@@ -386,6 +386,9 @@ where
             .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '_' | '-' | '.'))
             .collect()
     };
+    if !safe_name.to_ascii_lowercase().ends_with(".exe") || safe_name.contains("..") {
+        return Err("Blocked non-executable update package filename".to_string());
+    }
     let dest = crate::storage::updates_dir().join(safe_name);
 
     let mut resp = client
