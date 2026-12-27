@@ -123,17 +123,28 @@
     let cols = Math.max(1, Math.ceil(tiles.length / rows));
 
     const lineH = parseFloat(labelCs.lineHeight) || parseFloat(labelCs.fontSize) * 1.24;
+    const labels = tiles.map(function (t) { return t.querySelector(labelSelector); });
+
+    // Batch DOM writes before reads inside column fit loop to avoid forced reflows (P1-301)
     while (cols > 1) {
       gridEl.style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, 1fr))";
       gridEl.style.gridAutoRows = "auto";
-      tiles.forEach(function (t) { t.style.height = "auto"; });
-
-      let anyOverflow = false;
       for (let i = 0; i < tiles.length; i++) {
-        const lbl = tiles[i].querySelector(labelSelector);
-        const r = lbl.getBoundingClientRect();
-        const linesRendered = Math.round(r.height / lineH);
-        if (lbl.scrollWidth > lbl.clientWidth + 1 || linesRendered > maxLines) {
+        tiles[i].style.height = "auto";
+      }
+
+      const measurements = labels.map(function (lbl) {
+        return {
+          sw: lbl.scrollWidth,
+          cw: lbl.clientWidth,
+          h: lbl.getBoundingClientRect().height
+        };
+      });
+      let anyOverflow = false;
+      for (let i = 0; i < measurements.length; i++) {
+        const m = measurements[i];
+        const linesRendered = Math.round(m.h / lineH);
+        if (m.sw > m.cw + 1 || linesRendered > maxLines) {
           anyOverflow = true;
           break;
         }
@@ -146,24 +157,31 @@
 
     gridEl.style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, 1fr))";
     gridEl.style.gridAutoRows = "auto";
-    tiles.forEach(function (t) { t.style.height = "auto"; });
+    for (let i = 0; i < tiles.length; i++) {
+      tiles[i].style.height = "auto";
+    }
 
+    // Single read phase
+    const tileHeights = tiles.map(function (t) { return Math.ceil(t.getBoundingClientRect().height); });
+    const labelHeights = labels.map(function (lbl) { return lbl.getBoundingClientRect().height; });
     let maxTileH = 0;
     let maxLinesSeen = 1;
     for (let i = 0; i < tiles.length; i++) {
-      const th = Math.ceil(tiles[i].getBoundingClientRect().height);
-      if (th > maxTileH) maxTileH = th;
-      const lbl = tiles[i].querySelector(labelSelector);
-      const lines = Math.max(1, Math.round(lbl.getBoundingClientRect().height / lineH));
+      if (tileHeights[i] > maxTileH) maxTileH = tileHeights[i];
+      const lines = Math.max(1, Math.round(labelHeights[i] / lineH));
       if (lines > maxLinesSeen) maxLinesSeen = lines;
     }
 
+    // Single write phase
     gridEl.style.gridAutoRows = maxTileH + "px";
-    tiles.forEach(function (t) { t.style.height = "100%"; });
+    for (let i = 0; i < tiles.length; i++) {
+      tiles[i].style.height = "100%";
+    }
 
+    const finalW = Math.round(tiles[0].getBoundingClientRect().width);
     return {
-      width: Math.round(tiles[0].getBoundingClientRect().width),
-      height: Math.round(tiles[0].getBoundingClientRect().height),
+      width: finalW,
+      height: maxTileH,
       cols: cols,
       maxLinesSeen: maxLinesSeen
     };

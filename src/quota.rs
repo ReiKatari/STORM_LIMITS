@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
@@ -13,6 +15,113 @@ const BASE_DAILY: &str = "https://daily-cloudcode-pa.googleapis.com";
 const BASE_PROD: &str = "https://cloudcode-pa.googleapis.com";
 const ANTIGRAVITY_UA_PRIMARY: &str = "antigravity/hub/2.30.0";
 const ANTIGRAVITY_UA_ALT: &str = "antigravity/2.30.0 windows/amd64";
+
+#[derive(Clone)]
+struct CachedAccessToken {
+    token: String,
+    expires_at: Instant,
+}
+
+static TOKEN_CACHE: OnceLock<Mutex<HashMap<String, CachedAccessToken>>> = OnceLock::new();
+
+fn token_cache() -> &'static Mutex<HashMap<String, CachedAccessToken>> {
+    TOKEN_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn cache_access_token(account_id: &str, access_token: &str, expires_in_secs: u64) {
+    let ttl = expires_in_secs.saturating_sub(60).max(60);
+    let expires_at = Instant::now() + std::time::Duration::from_secs(ttl);
+    if let Ok(mut map) = token_cache().lock() {
+        map.insert(
+            account_id.to_string(),
+            CachedAccessToken {
+                token: access_token.to_string(),
+                expires_at,
+            },
+        );
+    }
+}
+
+pub fn invalidate_access_token(account_id: &str) {
+    if let Ok(mut map) = token_cache().lock() {
+        if let Some(mut old) = map.remove(account_id) {
+            crate::totp::zeroize_string(&mut old.token);
+        }
+    }
+}
+
+fn get_cached_access_token(account_id: &str) -> Option<String> {
+    let map = token_cache().lock().ok()?;
+    let entry = map.get(account_id)?;
+    if Instant::now() < entry.expires_at {
+        Some(entry.token.clone())
+    } else {
+        None
+    }
+}
+
+/// O(1) modular catch-up for expired periodic reset timestamps (prevents CPU hang DoS on ancient dates, P0-403).
+pub fn advance_reset_cycle_o1(reset: DateTime<Utc>, now: DateTime<Utc>, period: Duration) -> DateTime<Utc> {
+    if reset > now {
+        return reset;
+    }
+    let period_secs = period.num_seconds().max(1);
+    let elapsed_secs = (now - reset).num_seconds().max(0);
+    let cycles = (elapsed_secs / period_secs) + 1;
+    let add_secs = cycles.saturating_mul(period_secs);
+    reset
+        .checked_add_signed(Duration::seconds(add_secs))
+        .unwrap_or_else(|| now + period)
+}
+
+async fn post_json_with_backoff(
+    http: &reqwest::Client,
+    url: &str,
+    access_token: &str,
+    ua: &str,
+    body: &Value,
+) -> Result<reqwest::Response, String> {
+    let backoffs_ms = [0u64, 300, 900];
+    let mut last_err = String::new();
+    for (attempt, &delay_ms) in backoffs_ms.iter().enumerate() {
+        if delay_ms > 0 {
+            let jitter = (attempt as u64 * 73) % 120;
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms + jitter)).await;
+        }
+        match http
+            .post(url)
+            .bearer_auth(access_token)
+            .header("User-Agent", ua)
+            .json(body)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                if (code == 429 || (500..=599).contains(&code)) && attempt + 1 < backoffs_ms.len() {
+                    if let Some(ra) = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.trim().parse::<u64>().ok())
+                    {
+                        tokio::time::sleep(std::time::Duration::from_secs(ra.min(5))).await;
+                    }
+                    last_err = format!("HTTP {code}");
+                    continue;
+                }
+                return Ok(resp);
+            }
+            Err(e) => {
+                last_err = format!("network error: {e}");
+                if attempt + 1 >= backoffs_ms.len() {
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
 
 #[derive(Debug, Default)]
 pub struct ParsedSummary {
@@ -39,6 +148,10 @@ pub async fn refresh_account_with_token(
                 if score > best_score {
                     best_score = score;
                     best_snap = Some(snap);
+                }
+                // Early exit when BASE_DAILY already delivers complete 5h + weekly quota data (P0-203)
+                if best_score >= 80 {
+                    break;
                 }
             }
             Err(e) => {
@@ -118,9 +231,13 @@ pub async fn refresh_account(
         return Ok(());
     }
 
-    let enc = match account.encrypted_refresh_token.as_deref() {
-        Some(t) if !t.is_empty() => t,
-        _ => {
+    let enc = match account
+        .encrypted_refresh_token
+        .as_deref()
+        .filter(|t| !t.is_empty())
+    {
+        Some(t) => t.to_string(),
+        None => {
             apply_overrides(account, now);
             let msg = "No refresh token stored; please sign in again".to_string();
             account.last_error = Some(msg.clone());
@@ -128,34 +245,45 @@ pub async fn refresh_account(
         }
     };
 
-    let access_token = match oauth::refresh_access_token(http, enc, settings).await {
-        Ok(tok) => tok,
-        Err(e) => {
-            apply_overrides(account, now);
-            account.last_error = Some(e.clone());
-            return Err(e);
+    let cached_hit = get_cached_access_token(&account.id);
+    let access_token = if let Some(tok) = cached_hit.clone() {
+        tok
+    } else {
+        match oauth::refresh_access_token(http, &enc, settings).await {
+            Ok(refreshed) => {
+                cache_access_token(&account.id, &refreshed.access_token, refreshed.expires_in_secs);
+                refreshed.access_token
+            }
+            Err(e) => {
+                apply_overrides(account, now);
+                account.last_error = Some(e.clone());
+                return Err(e);
+            }
         }
     };
 
-    refresh_account_with_token(http, account, &access_token).await
+    let res = refresh_account_with_token(http, account, &access_token).await;
+    if res.is_err() && cached_hit.is_some() {
+        // Cached token may have been revoked early: invalidate once and retry fresh OAuth token
+        invalidate_access_token(&account.id);
+        if let Ok(refreshed) = oauth::refresh_access_token(http, &enc, settings).await {
+            cache_access_token(&account.id, &refreshed.access_token, refreshed.expires_in_secs);
+            return refresh_account_with_token(http, account, &refreshed.access_token).await;
+        }
+    }
+    res
 }
 
 pub fn refresh_manual_account(account: &mut AccountRecord, now: DateTime<Utc>) {
-    if let Some(mut r5) = account.manual_5h_reset {
+    if let Some(r5) = account.manual_5h_reset {
         if r5 <= now {
-            while r5 <= now {
-                r5 += Duration::hours(5);
-            }
-            account.manual_5h_reset = Some(r5);
+            account.manual_5h_reset = Some(advance_reset_cycle_o1(r5, now, Duration::hours(5)));
             account.manual_5h_remaining = Some(1.0);
         }
     }
-    if let Some(mut rw) = account.manual_weekly_reset {
+    if let Some(rw) = account.manual_weekly_reset {
         if rw <= now {
-            while rw <= now {
-                rw += Duration::days(7);
-            }
-            account.manual_weekly_reset = Some(rw);
+            account.manual_weekly_reset = Some(advance_reset_cycle_o1(rw, now, Duration::days(7)));
             account.manual_weekly_remaining = Some(1.0);
         }
     }
@@ -218,21 +346,16 @@ pub fn refresh_manual_account(account: &mut AccountRecord, now: DateTime<Utc>) {
 }
 
 pub fn apply_overrides(account: &mut AccountRecord, now: DateTime<Utc>) {
-    if let Some(mut r5) = account.override_5h_reset {
+    if let Some(r5) = account.override_5h_reset {
         if r5 <= now {
-            while r5 <= now {
-                r5 += Duration::hours(5);
-            }
-            account.override_5h_reset = Some(r5);
+            account.override_5h_reset = Some(advance_reset_cycle_o1(r5, now, Duration::hours(5)));
             account.override_5h_remaining = Some(1.0);
         }
     }
-    if let Some(mut rw) = account.override_weekly_reset {
+    if let Some(rw) = account.override_weekly_reset {
         if rw <= now {
-            while rw <= now {
-                rw += Duration::days(7);
-            }
-            account.override_weekly_reset = Some(rw);
+            account.override_weekly_reset =
+                Some(advance_reset_cycle_o1(rw, now, Duration::days(7)));
             account.override_weekly_remaining = Some(1.0);
         }
     }
@@ -385,41 +508,46 @@ async fn fetch_from_base(
     let mut tier = account.tier.clone();
     let mut project_id = account.project_id.clone();
 
-    // 1. loadCodeAssist (valid platform WINDOWS_AMD64, fallback minimal metadata)
-    let load_url = format!("{base}/v1internal:loadCodeAssist");
-    let payloads = [
-        json!({
-            "metadata": {
-                "ideType": "ANTIGRAVITY",
-                "platform": "WINDOWS_AMD64",
-                "pluginType": "GEMINI"
-            }
-        }),
-        json!({
-            "metadata": {
-                "ideType": "ANTIGRAVITY"
-            }
-        }),
-    ];
-    for body in payloads {
-        if let Ok(res) = http
-            .post(&load_url)
-            .bearer_auth(access_token)
-            .header("User-Agent", ANTIGRAVITY_UA_PRIMARY)
-            .json(&body)
-            .send()
-            .await
-        {
-            if res.status().is_success() {
-                if let Ok(v) = res.json::<Value>().await {
-                    if let Some(pid) = extract_project_id(&v) {
-                        project_id = Some(pid.clone());
-                        account.project_id = Some(pid);
+    // 1. Skip loadCodeAssist when project_id and real tier are already cached (P0-203)
+    let need_load_assist = project_id
+        .as_deref()
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true)
+        || tier.trim().is_empty()
+        || tier.eq_ignore_ascii_case("Antigravity");
+
+    if need_load_assist {
+        let load_url = format!("{base}/v1internal:loadCodeAssist");
+        let payloads = [
+            json!({
+                "metadata": {
+                    "ideType": "ANTIGRAVITY",
+                    "platform": "WINDOWS_AMD64",
+                    "pluginType": "GEMINI"
+                }
+            }),
+            json!({
+                "metadata": {
+                    "ideType": "ANTIGRAVITY"
+                }
+            }),
+        ];
+        for body in payloads {
+            if let Ok(res) =
+                post_json_with_backoff(http, &load_url, access_token, ANTIGRAVITY_UA_PRIMARY, &body)
+                    .await
+            {
+                if res.status().is_success() {
+                    if let Ok(v) = res.json::<Value>().await {
+                        if let Some(pid) = extract_project_id(&v) {
+                            project_id = Some(pid.clone());
+                            account.project_id = Some(pid);
+                        }
+                        if let Some(t) = extract_tier(&v) {
+                            tier = t;
+                        }
+                        break;
                     }
-                    if let Some(t) = extract_tier(&v) {
-                        tier = t;
-                    }
-                    break;
                 }
             }
         }
@@ -430,86 +558,83 @@ async fn fetch_from_base(
         _ => json!({}),
     };
 
-    // 2. retrieveUserQuotaSummary (try primary UA, then alt UA if Gemini buckets lack reset_time)
-    let mut summary = ParsedSummary::default();
+    // 2 & 3. Fetch retrieveUserQuotaSummary and fetchAvailableModels concurrently via tokio::join! (P0-203)
     let summary_url = format!("{base}/v1internal:retrieveUserQuotaSummary");
-    for ua in [ANTIGRAVITY_UA_PRIMARY, ANTIGRAVITY_UA_ALT] {
-        if let Ok(res) = http
-            .post(&summary_url)
-            .bearer_auth(access_token)
-            .header("User-Agent", ua)
-            .json(&proj_body)
-            .send()
-            .await
-        {
-            if res.status().is_success() {
-                if let Ok(v) = res.json::<Value>().await {
-                    let parsed = parse_quota_summary(&v, now);
-                    let has_gemini_timer = parsed
-                        .gemini_five_hour
-                        .as_ref()
-                        .and_then(|w| w.reset_time)
-                        .is_some()
-                        || parsed
-                            .gemini_weekly
+    let models_url = format!("{base}/v1internal:fetchAvailableModels");
+
+    let summary_fut = async {
+        let mut summary = ParsedSummary::default();
+        for ua in [ANTIGRAVITY_UA_PRIMARY, ANTIGRAVITY_UA_ALT] {
+            if let Ok(res) =
+                post_json_with_backoff(http, &summary_url, access_token, ua, &proj_body).await
+            {
+                if res.status().is_success() {
+                    if let Ok(v) = res.json::<Value>().await {
+                        let parsed = parse_quota_summary(&v, now);
+                        let has_gemini_timer = parsed
+                            .gemini_five_hour
                             .as_ref()
                             .and_then(|w| w.reset_time)
-                            .is_some();
-                    if summary.gemini_five_hour.is_none()
-                        || summary.gemini_weekly.is_none()
-                        || has_gemini_timer
-                    {
-                        summary = parsed;
-                    }
-                    if has_gemini_timer {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. fetchAvailableModels
-    let mut models: Vec<ModelQuota> = Vec::new();
-    let models_url = format!("{base}/v1internal:fetchAvailableModels");
-    let mut models_ok = false;
-    let mut models_err: Option<String> = None;
-
-    for ua in [ANTIGRAVITY_UA_PRIMARY, ANTIGRAVITY_UA_ALT] {
-        match http
-            .post(&models_url)
-            .bearer_auth(access_token)
-            .header("User-Agent", ua)
-            .json(&proj_body)
-            .send()
-            .await
-        {
-            Ok(res) => {
-                let status = res.status();
-                if status.is_success() {
-                    if let Ok(v) = res.json::<Value>().await {
-                        let parsed_models = parse_available_models(&v, now);
-                        models_ok = true;
-                        if parsed_models.len() >= models.len() {
-                            models = parsed_models;
+                            .is_some()
+                            || parsed
+                                .gemini_weekly
+                                .as_ref()
+                                .and_then(|w| w.reset_time)
+                                .is_some();
+                        if summary.gemini_five_hour.is_none()
+                            || summary.gemini_weekly.is_none()
+                            || has_gemini_timer
+                        {
+                            summary = parsed;
                         }
-                        if models.iter().any(|m| {
-                            let low = m.model_id.to_lowercase();
-                            low.contains("neon") || low.contains("carbon") || low.contains("claude")
-                        }) {
+                        if has_gemini_timer {
                             break;
                         }
                     }
-                } else {
-                    let txt = res.text().await.unwrap_or_default();
-                    models_err = Some(format!("fetchAvailableModels {status}: {txt}"));
                 }
             }
-            Err(e) => {
-                models_err = Some(format!("fetchAvailableModels network error: {e}"));
+        }
+        summary
+    };
+
+    let models_fut = async {
+        let mut models: Vec<ModelQuota> = Vec::new();
+        let mut models_ok = false;
+        let mut models_err: Option<String> = None;
+
+        for ua in [ANTIGRAVITY_UA_PRIMARY, ANTIGRAVITY_UA_ALT] {
+            match post_json_with_backoff(http, &models_url, access_token, ua, &proj_body).await {
+                Ok(res) => {
+                    let status = res.status();
+                    if status.is_success() {
+                        if let Ok(v) = res.json::<Value>().await {
+                            let parsed_models = parse_available_models(&v, now);
+                            models_ok = true;
+                            if parsed_models.len() >= models.len() {
+                                models = parsed_models;
+                            }
+                            if models.iter().any(|m| {
+                                let low = m.model_id.to_lowercase();
+                                low.contains("neon")
+                                    || low.contains("carbon")
+                                    || low.contains("claude")
+                            }) {
+                                break;
+                            }
+                        }
+                    } else {
+                        models_err = Some(format!("fetchAvailableModels HTTP {}", status.as_u16()));
+                    }
+                }
+                Err(e) => {
+                    models_err = Some(format!("fetchAvailableModels {e}"));
+                }
             }
         }
-    }
+        (models, models_ok, models_err)
+    };
+
+    let (summary, (models, models_ok, models_err)) = tokio::join!(summary_fut, models_fut);
 
     if summary.gemini_five_hour.is_none()
         && summary.gemini_weekly.is_none()
@@ -1742,5 +1867,33 @@ mod tests {
         let soonest = crate::models::compute_soonest_expiry(&accs, today).unwrap();
         assert_eq!(soonest.account_id, "a2");
         assert_eq!(soonest.days_remaining, 2);
+    }
+
+    #[test]
+    fn ancient_reset_timestamp_advances_in_o1_without_loop_hang() {
+        let ancient = DateTime::parse_from_rfc3339("1970-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let now = DateTime::parse_from_rfc3339("2026-12-27T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let next_5h = advance_reset_cycle_o1(ancient, now, Duration::hours(5));
+        assert!(next_5h > now);
+        assert!(next_5h <= now + Duration::hours(5));
+
+        let next_7d = advance_reset_cycle_o1(ancient, now, Duration::days(7));
+        assert!(next_7d > now);
+        assert!(next_7d <= now + Duration::days(7));
+    }
+
+    #[test]
+    fn token_cache_stores_returns_and_invalidates_safely() {
+        let id = "__unit_test_acc_token_cache__";
+        invalidate_access_token(id);
+        assert!(get_cached_access_token(id).is_none());
+        cache_access_token(id, "ya29.test-token-110", 3600);
+        assert_eq!(get_cached_access_token(id).as_deref(), Some("ya29.test-token-110"));
+        invalidate_access_token(id);
+        assert!(get_cached_access_token(id).is_none());
     }
 }

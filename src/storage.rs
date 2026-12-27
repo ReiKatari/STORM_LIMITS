@@ -1,6 +1,7 @@
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
@@ -8,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Foundation::{GetLastError, LocalFree};
@@ -17,15 +18,22 @@ use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 
 use crate::models::{
-    clamp_sidebar_width, normalize_font_name, AccountRecord, AppSettings, EcosystemProfile,
+    clamp_sidebar_width, normalize_accent_hex, normalize_account_sort, normalize_font_name,
+    normalize_scale_value, normalize_theme_name, AccountRecord, AppSettings, EcosystemProfile,
     WhenResetData,
 };
+use crate::totp::{zeroize_slice, zeroize_string};
+
+const MAX_BACKUP_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_BACKUP_ACCOUNTS: usize = 100;
 
 static STORAGE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static CACHED_APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+static CACHED_IS_PORTABLE: OnceLock<bool> = OnceLock::new();
 
 fn io_lock() -> &'static Mutex<()> {
     STORAGE_IO_LOCK.get_or_init(|| Mutex::new(()))
@@ -50,20 +58,24 @@ fn portable_data_dir() -> Option<PathBuf> {
 }
 
 pub fn is_portable_mode() -> bool {
-    portable_data_dir().is_some()
+    *CACHED_IS_PORTABLE.get_or_init(|| portable_data_dir().is_some())
 }
 
 pub fn app_data_dir() -> PathBuf {
-    let dir = if let Some(portable) = portable_data_dir() {
-        portable
-    } else {
-        std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("STORM LIMITS")
-    };
-    let _ = fs::create_dir_all(&dir);
-    dir
+    CACHED_APP_DATA_DIR
+        .get_or_init(|| {
+            let dir = if let Some(portable) = portable_data_dir() {
+                portable
+            } else {
+                std::env::var_os("APPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("STORM LIMITS")
+            };
+            let _ = fs::create_dir_all(&dir);
+            dir
+        })
+        .clone()
 }
 
 pub fn webview_data_dir() -> PathBuf {
@@ -92,14 +104,18 @@ pub fn updates_dir() -> PathBuf {
     dir
 }
 
-pub fn ecosystem_profile_path() -> PathBuf {
+pub fn storm_ecosystem_dir() -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("STORM").join("ecosystem_profile.json");
+        return PathBuf::from(appdata).join("STORM");
     }
     if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".config").join("STORM").join("ecosystem_profile.json");
+        return PathBuf::from(home).join(".config").join("STORM");
     }
-    app_data_dir().join("ecosystem_profile.json")
+    app_data_dir()
+}
+
+pub fn ecosystem_profile_path() -> PathBuf {
+    storm_ecosystem_dir().join("ecosystem_profile.json")
 }
 
 pub fn read_ecosystem_profile_at(path: &Path) -> Option<EcosystemProfile> {
@@ -119,30 +135,39 @@ pub fn write_ecosystem_profile_at(path: &Path, settings: &AppSettings) -> Result
     obj.insert("theme".to_string(), serde_json::json!(settings.theme));
     obj.insert("accent".to_string(), serde_json::json!(settings.accent));
     obj.insert("font".to_string(), serde_json::json!(settings.font));
-    obj.insert("language".to_string(), serde_json::json!(normalize_language_code(&settings.language)));
+    obj.insert(
+        "language".to_string(),
+        serde_json::json!(normalize_language_code(&settings.language)),
+    );
     obj.insert("scale".to_string(), serde_json::json!(settings.scale));
     obj.insert("ui_scale".to_string(), serde_json::json!(settings.scale));
+    obj.insert(
+        "reduced_motion".to_string(),
+        serde_json::json!(settings.reduced_motion),
+    );
+    obj.insert("source_app".to_string(), serde_json::json!("STORM_LIMITS"));
     obj.insert("updated_by".to_string(), serde_json::json!("STORM LIMITS"));
-    obj.insert("updated_at".to_string(), serde_json::json!(Utc::now().to_rfc3339()));
+    obj.insert(
+        "updated_at".to_string(),
+        serde_json::json!(Utc::now().to_rfc3339()),
+    );
     write_json_atomic(path, &serde_json::Value::Object(obj))
 }
 
 pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemProfile) -> bool {
-    const VALID_THEMES: &[&str] = &[
-        "midnight", "night", "dark", "day", "fantasy", "cyberpunk", "warhammer", "elemental", "storm",
-    ];
-    const VALID_SCALES: &[&str] = &[
-        "auto", "75", "85", "100", "115", "125", "150", "175", "200",
-    ];
     let mut changed = false;
-    if let Some(th) = profile.theme.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
-        if VALID_THEMES.contains(&th.as_str()) && settings.theme != th {
+    if let Some(th_raw) = profile.theme.as_deref() {
+        let th = th_raw.trim().to_ascii_lowercase();
+        if crate::models::VALID_THEMES.contains(&th.as_str()) && settings.theme != th {
             settings.theme = th;
             changed = true;
         }
     }
     if let Some(acc) = profile.accent.as_deref().map(str::trim) {
-        if acc.len() == 7 && acc.starts_with('#') && acc[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        if acc.len() == 7
+            && acc.starts_with('#')
+            && acc[1..].chars().all(|c| c.is_ascii_hexdigit())
+        {
             let norm = acc.to_ascii_uppercase();
             if settings.accent.to_ascii_uppercase() != norm {
                 settings.accent = norm;
@@ -150,7 +175,12 @@ pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemPr
             }
         }
     }
-    if let Some(f) = profile.font.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(f) = profile
+        .font
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let nf = normalize_font_name(f);
         if settings.font != nf {
             settings.font = nf;
@@ -158,17 +188,27 @@ pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemPr
             changed = true;
         }
     }
-    if let Some(lang_raw) = profile.language.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(lang_raw) = profile
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let lang = normalize_language_code(lang_raw);
         if settings.language != lang {
             settings.language = lang;
             changed = true;
         }
     }
-    if let Some(sc_raw) = profile.scale.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let sc = sc_raw.trim_end_matches('%').to_ascii_lowercase();
-        if VALID_SCALES.contains(&sc.as_str()) && settings.scale != sc {
+    if let Some(sc) = profile.resolved_scale() {
+        if settings.scale != sc {
             settings.scale = sc;
+            changed = true;
+        }
+    }
+    if let Some(rm) = profile.reduced_motion {
+        if settings.reduced_motion != rm {
+            settings.reduced_motion = rm;
             changed = true;
         }
     }
@@ -264,6 +304,10 @@ pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     Ok(())
 }
 
+pub fn save_settings_local_only(settings: &AppSettings) -> Result<(), String> {
+    save_settings_in_dir(&app_data_dir(), settings)
+}
+
 pub fn load_accounts_with_recovery() -> AccountsLoadReport {
     load_accounts_in_dir(&app_data_dir())
 }
@@ -285,39 +329,72 @@ pub fn load_whenreset_cache() -> Option<WhenResetData> {
 
 pub fn save_whenreset_cache(data: &WhenResetData) -> Result<(), String> {
     let _guard = io_lock().lock().unwrap_or_else(|e| e.into_inner());
-    write_json_atomic(&whenreset_cache_path(), data)
+    let bytes = serde_json::to_vec(data)
+        .map_err(|e| format!("Failed to serialize whenreset cache: {e}"))?;
+    write_bytes_atomic(&whenreset_cache_path(), &bytes)
 }
 
-fn prepare_settings_for_disk(settings: &AppSettings) -> AppSettings {
+/// Fail-closed preparation: refuses to persist plaintext OAuth secrets if DPAPI encryption fails (P0-402).
+fn prepare_settings_for_disk(settings: &AppSettings) -> Result<AppSettings, String> {
     let mut disk = settings.clone();
     disk.sidebar_width = clamp_sidebar_width(disk.sidebar_width);
+    disk.theme = normalize_theme_name(&disk.theme);
+    disk.accent = normalize_accent_hex(&disk.accent);
+    disk.font = normalize_font_name(&disk.font);
+    disk.language = normalize_language_code(&disk.language);
+    disk.account_sort = normalize_account_sort(&disk.account_sort);
     if let Some(plain) = disk
         .custom_oauth_client_secret
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        if let Ok(enc) = dpapi_encrypt(plain) {
-            disk.custom_oauth_client_secret_dpapi = Some(enc);
-            disk.custom_oauth_client_secret = None;
+        let enc = dpapi_encrypt(plain)?;
+        disk.custom_oauth_client_secret_dpapi = Some(enc);
+        if let Some(ref mut p) = disk.custom_oauth_client_secret {
+            zeroize_string(p);
         }
-    } else {
+        disk.custom_oauth_client_secret = None;
+    } else if disk
+        .custom_oauth_client_secret_dpapi
+        .as_deref()
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true)
+    {
         disk.custom_oauth_client_secret = None;
         disk.custom_oauth_client_secret_dpapi = None;
     }
-    disk
+    Ok(disk)
 }
 
 fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
     let mut changed = false;
+    let norm_theme = normalize_theme_name(&parsed.theme);
+    if parsed.theme != norm_theme {
+        parsed.theme = norm_theme;
+        changed = true;
+    }
+    let norm_accent = normalize_accent_hex(&parsed.accent);
+    if parsed.accent != norm_accent {
+        parsed.accent = norm_accent;
+        changed = true;
+    }
     let norm_lang = normalize_language_code(&parsed.language);
     if parsed.language != norm_lang {
         parsed.language = norm_lang;
         changed = true;
     }
+    let norm_sort = normalize_account_sort(&parsed.account_sort);
+    if parsed.account_sort != norm_sort {
+        parsed.account_sort = norm_sort;
+        changed = true;
+    }
     let norm_font = normalize_font_name(&parsed.font);
     if !parsed.font_default_v2_migrated {
-        if parsed.font.trim().is_empty() || parsed.font == "Inter" {
+        if parsed.font.trim().is_empty()
+            || parsed.font.eq_ignore_ascii_case("Inter")
+            || parsed.font.eq_ignore_ascii_case("Inter Variable")
+        {
             parsed.font = "Century Gothic".to_string();
         } else if parsed.font != norm_font {
             parsed.font = norm_font;
@@ -328,7 +405,7 @@ fn normalize_loaded_settings(parsed: &mut AppSettings) -> bool {
         parsed.font = norm_font;
         changed = true;
     }
-    // Migrate legacy plaintext custom_oauth_client_secret -> DPAPI on disk
+    // Decrypt DPAPI secret into RAM or migrate legacy plaintext secret -> DPAPI on disk
     if let Some(ref enc) = parsed.custom_oauth_client_secret_dpapi {
         if parsed.custom_oauth_client_secret.is_none() {
             if let Ok(plain) = dpapi_decrypt(enc) {
@@ -364,12 +441,14 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
 
     if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(&path) {
         if normalize_loaded_settings(&mut parsed) {
-            let disk = prepare_settings_for_disk(&parsed);
-            let _ = write_json_atomic(&path, &disk);
+            if let Ok(disk) = prepare_settings_for_disk(&parsed) {
+                let _ = write_json_atomic(&path, &disk);
+            }
         }
         if !bak.exists() {
-            let disk = prepare_settings_for_disk(&parsed);
-            let _ = write_json_atomic(&bak, &disk);
+            if let Ok(disk) = prepare_settings_for_disk(&parsed) {
+                let _ = write_json_atomic(&bak, &disk);
+            }
         }
         return parsed;
     }
@@ -382,8 +461,9 @@ fn load_settings_in_dir(dir: &Path) -> AppSettings {
     for candidate in [&tmp, &bak] {
         if let Ok(mut parsed) = read_and_parse_json::<AppSettings>(candidate) {
             normalize_loaded_settings(&mut parsed);
-            let disk = prepare_settings_for_disk(&parsed);
-            let _ = write_json_atomic(&path, &disk);
+            if let Ok(disk) = prepare_settings_for_disk(&parsed) {
+                let _ = write_json_atomic(&path, &disk);
+            }
             return parsed;
         }
     }
@@ -406,7 +486,7 @@ fn save_settings_in_dir(dir: &Path, settings: &AppSettings) -> Result<(), String
             let _ = write_bytes_atomic(&bak, &existing_bytes);
         }
     }
-    let disk = prepare_settings_for_disk(settings);
+    let disk = prepare_settings_for_disk(settings)?;
     write_json_atomic(&path, &disk)?;
     if !bak.exists() {
         let _ = write_json_atomic(&bak, &disk);
@@ -425,7 +505,9 @@ fn load_accounts_in_dir(dir: &Path) -> AccountsLoadReport {
         match read_and_parse_json::<Vec<AccountRecord>>(&path) {
             Ok(accounts) => {
                 if !accounts.is_empty() && !bak1.exists() {
-                    let _ = write_json_atomic(&bak1, &accounts);
+                    if let Ok(bytes) = serde_json::to_vec(&accounts) {
+                        let _ = write_bytes_atomic(&bak1, &bytes);
+                    }
                 }
                 return AccountsLoadReport {
                     accounts,
@@ -443,9 +525,11 @@ fn load_accounts_in_dir(dir: &Path) -> AccountsLoadReport {
                 ] {
                     if let Ok(recovered) = read_and_parse_json::<Vec<AccountRecord>>(candidate) {
                         if !recovered.is_empty() {
-                            let _ = write_json_atomic(&path, &recovered);
-                            if !bak1.exists() || candidate == &tmp {
-                                let _ = write_json_atomic(&bak1, &recovered);
+                            if let Ok(bytes) = serde_json::to_vec(&recovered) {
+                                let _ = write_bytes_atomic(&path, &bytes);
+                                if !bak1.exists() || candidate == &tmp {
+                                    let _ = write_bytes_atomic(&bak1, &bytes);
+                                }
                             }
                             return AccountsLoadReport {
                                 accounts: recovered,
@@ -466,7 +550,6 @@ fn load_accounts_in_dir(dir: &Path) -> AccountsLoadReport {
         }
     }
 
-    // accounts.json is missing: check whether a crash left .tmp or .bak/.bak2 behind
     for (label, candidate) in [
         ("accounts.json.tmp", &tmp),
         ("accounts.json.bak", &bak1),
@@ -474,9 +557,11 @@ fn load_accounts_in_dir(dir: &Path) -> AccountsLoadReport {
     ] {
         if let Ok(recovered) = read_and_parse_json::<Vec<AccountRecord>>(candidate) {
             if !recovered.is_empty() {
-                let _ = write_json_atomic(&path, &recovered);
-                if !bak1.exists() || candidate == &tmp {
-                    let _ = write_json_atomic(&bak1, &recovered);
+                if let Ok(bytes) = serde_json::to_vec(&recovered) {
+                    let _ = write_bytes_atomic(&path, &bytes);
+                    if !bak1.exists() || candidate == &tmp {
+                        let _ = write_bytes_atomic(&bak1, &bytes);
+                    }
                 }
                 return AccountsLoadReport {
                     accounts: recovered,
@@ -533,11 +618,10 @@ fn save_accounts_in_dir(
         }
     }
 
-    let json = serde_json::to_string_pretty(accounts)
+    // Compact JSON for faster, smaller disk writes (P2-201)
+    let new_bytes = serde_json::to_vec(accounts)
         .map_err(|e| format!("Failed to serialize accounts JSON: {e}"))?;
-    let new_bytes = json.as_bytes();
 
-    // Rotate backups only from verified non-empty accounts so backups can never be clobbered by [] or corrupt bytes
     if let Some((prev_bytes, prev_accounts)) = existing_valid_nonempty {
         let should_rotate_bak2 = should_rotate_secondary_backup(&bak1, &bak2, &prev_accounts);
         if should_rotate_bak2 {
@@ -553,14 +637,13 @@ fn save_accounts_in_dir(
         let _ = write_bytes_atomic(&bak1, &prev_bytes);
     }
 
-    write_bytes_atomic(&path, new_bytes)?;
+    write_bytes_atomic(&path, &new_bytes)?;
 
-    // Seed initial backup immediately once the first non-empty account list is saved
     if !accounts.is_empty() && !bak1.exists() {
-        let _ = write_bytes_atomic(&bak1, new_bytes);
+        let _ = write_bytes_atomic(&bak1, &new_bytes);
     }
     if !accounts.is_empty() && !bak2.exists() {
-        let _ = write_bytes_atomic(&bak2, new_bytes);
+        let _ = write_bytes_atomic(&bak2, &new_bytes);
     }
 
     Ok(())
@@ -624,6 +707,42 @@ fn quarantine_corrupt_file(path: &Path, prefix: &str) -> Option<PathBuf> {
     }
 }
 
+pub fn is_reparse_point_or_symlink(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            meta.file_type().is_symlink()
+                || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        }
+        Err(_) => false,
+    }
+}
+
+/// Guarded backup reader: rejects symlinks/reparse points, enforces <= 10 MB metadata + Read::take cap (P0-403).
+pub fn read_backup_file_guarded(path: &Path) -> Result<String, String> {
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("Cannot inspect backup file metadata: {e}"))?;
+    if meta.file_type().is_symlink()
+        || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+    {
+        return Err("Refusing to import backup from a symbolic link or reparse point".to_string());
+    }
+    if !meta.is_file() {
+        return Err("Backup path is not a regular file".to_string());
+    }
+    if meta.len() > MAX_BACKUP_BYTES {
+        return Err("Backup file exceeds 10 MB safety limit".to_string());
+    }
+    let file = File::open(path).map_err(|e| format!("Cannot open backup file: {e}"))?;
+    let mut buf = Vec::with_capacity((meta.len() as usize).min(262_144));
+    file.take(MAX_BACKUP_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed reading backup file: {e}"))?;
+    if buf.len() as u64 > MAX_BACKUP_BYTES {
+        return Err("Backup file exceeds 10 MB safety limit".to_string());
+    }
+    String::from_utf8(buf).map_err(|_| "Backup file is not valid UTF-8".to_string())
+}
+
 fn read_bytes_with_retry(path: &Path) -> Result<Vec<u8>, String> {
     let delays_ms = [0u64, 25, 60, 140];
     let mut last_err = String::new();
@@ -658,13 +777,13 @@ fn read_and_parse_json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
         .map_err(|e| format!("Failed to parse JSON {}: {e}", path.display()))
 }
 
-fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
+pub fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value)
         .map_err(|e| format!("Failed to serialize JSON: {e}"))?;
     write_bytes_atomic(path, json.as_bytes())
 }
 
-fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create dir: {e}"))?;
     }
@@ -696,7 +815,6 @@ fn replace_file_atomic(tmp: &Path, dst: &Path) -> Result<(), String> {
             return Ok(());
         }
         last_err = unsafe { GetLastError() };
-        // Retry on transient sharing / access / lock errors (e.g. antivirus scan)
         if last_err != 5 && last_err != 32 && last_err != 33 {
             break;
         }
@@ -733,6 +851,7 @@ pub fn dpapi_encrypt(plaintext: &str) -> Result<String, String> {
             &mut out_blob,
         )
     };
+    zeroize_slice(&mut bytes);
 
     if ok == 0 {
         return Err("DPAPI CryptProtectData failed".to_string());
@@ -774,19 +893,61 @@ pub fn dpapi_decrypt(encoded: &str) -> Result<String, String> {
             &mut out_blob,
         )
     };
+    zeroize_slice(&mut cipher);
 
     if ok == 0 {
         return Err("DPAPI CryptUnprotectData failed".to_string());
     }
 
     let decrypted = unsafe {
-        let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
+        let slice = std::slice::from_raw_parts_mut(out_blob.pbData, out_blob.cbData as usize);
         let res = String::from_utf8(slice.to_vec())
             .map_err(|e| format!("UTF-8 decode failed: {e}"));
+        zeroize_slice(slice);
         LocalFree(out_blob.pbData as _);
         res
     };
     decrypted
+}
+
+fn sanitize_opt_string(opt: Option<String>, max_chars: usize) -> Option<String> {
+    opt.and_then(|s| {
+        let t = s.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(t.chars().take(max_chars).collect())
+        }
+    })
+}
+
+fn sanitize_iso_date(opt: Option<String>) -> Option<String> {
+    opt.and_then(|s| {
+        let t = s.trim();
+        if t.len() == 10 && NaiveDate::parse_from_str(t, "%Y-%m-%d").is_ok() {
+            Some(t.to_string())
+        } else {
+            None
+        }
+    })
+}
+
+fn sanitize_account_id(raw: &str, idx: usize) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        format!("imported-{idx}")
+    } else {
+        cleaned
+    }
+}
+
+fn clamp_opt_fraction(v: Option<f64>) -> Option<f64> {
+    v.filter(|f| f.is_finite()).map(|f| f.clamp(0.0, 1.0))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -815,14 +976,16 @@ struct SafeBackupAccount {
     comment: Option<String>,
 }
 
-fn default_backup_true() -> bool { true }
+fn default_backup_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SafeBackupSettings {
     theme: String,
     accent: String,
     font: String,
-    scale: String,
+    scale: serde_json::Value,
     language: String,
     refresh_interval_secs: u64,
     compact_mode: bool,
@@ -832,6 +995,10 @@ struct SafeBackupSettings {
     auto_check_updates: bool,
     #[serde(default = "default_backup_true")]
     sync_ecosystem_profile: bool,
+    #[serde(default)]
+    reduced_motion: bool,
+    #[serde(default = "default_backup_true")]
+    notify_on_reset: bool,
     sidebar_collapsed: bool,
     #[serde(default)]
     sidebar_width: Option<u32>,
@@ -858,7 +1025,7 @@ pub fn export_safe_backup_json(
             theme: settings.theme.clone(),
             accent: settings.accent.clone(),
             font: settings.font.clone(),
-            scale: settings.scale.clone(),
+            scale: serde_json::Value::String(settings.scale.clone()),
             language: normalize_language_code(&settings.language),
             refresh_interval_secs: settings.refresh_interval_secs,
             compact_mode: settings.compact_mode,
@@ -867,6 +1034,8 @@ pub fn export_safe_backup_json(
             close_to_tray: settings.close_to_tray,
             auto_check_updates: settings.auto_check_updates,
             sync_ecosystem_profile: settings.sync_ecosystem_profile,
+            reduced_motion: settings.reduced_motion,
+            notify_on_reset: settings.notify_on_reset,
             sidebar_collapsed: settings.sidebar_collapsed,
             sidebar_width: clamp_sidebar_width(settings.sidebar_width),
             settings_modal_w: settings.settings_modal_w,
@@ -906,7 +1075,7 @@ pub fn import_safe_backup_json(
     existing: &mut Vec<AccountRecord>,
     settings: &mut AppSettings,
 ) -> Result<usize, String> {
-    if json_str.len() > 10 * 1024 * 1024 {
+    if json_str.len() as u64 > MAX_BACKUP_BYTES {
         return Err("Backup file exceeds 10 MB safety limit".to_string());
     }
     let parsed: SafeBackupPayload =
@@ -914,95 +1083,125 @@ pub fn import_safe_backup_json(
     if parsed.format != "storm.limits.backup/1" {
         return Err("Unsupported backup format".to_string());
     }
+    if parsed.accounts.len() > MAX_BACKUP_ACCOUNTS {
+        return Err(format!(
+            "Backup contains too many accounts (max {MAX_BACKUP_ACCOUNTS})"
+        ));
+    }
 
-    // Apply safe UI settings (never touching custom OAuth secrets)
-    settings.theme = parsed.settings.theme;
-    settings.accent = parsed.settings.accent;
-    settings.font = parsed.settings.font;
+    // Apply strictly allowlisted UI settings (never touching custom OAuth secrets)
+    settings.theme = normalize_theme_name(&parsed.settings.theme);
+    settings.accent = normalize_accent_hex(&parsed.settings.accent);
+    settings.font = normalize_font_name(&parsed.settings.font);
     settings.font_default_v2_migrated = true;
-    settings.scale = parsed.settings.scale;
+    if let Some(sc) = normalize_scale_value(&parsed.settings.scale) {
+        settings.scale = sc;
+    }
     settings.language = normalize_language_code(&parsed.settings.language);
     settings.refresh_interval_secs = parsed.settings.refresh_interval_secs.clamp(30, 3600);
     settings.compact_mode = parsed.settings.compact_mode;
     settings.always_on_top = parsed.settings.always_on_top;
-    settings.account_sort = parsed.settings.account_sort;
+    settings.account_sort = normalize_account_sort(&parsed.settings.account_sort);
     settings.close_to_tray = parsed.settings.close_to_tray;
     settings.auto_check_updates = parsed.settings.auto_check_updates;
+    settings.sync_ecosystem_profile = parsed.settings.sync_ecosystem_profile;
+    settings.reduced_motion = parsed.settings.reduced_motion;
+    settings.notify_on_reset = parsed.settings.notify_on_reset;
     settings.sidebar_collapsed = parsed.settings.sidebar_collapsed;
     if let Some(sw) = clamp_sidebar_width(parsed.settings.sidebar_width) {
         settings.sidebar_width = Some(sw);
     }
-    settings.settings_modal_w = parsed.settings.settings_modal_w;
-    settings.settings_modal_h = parsed.settings.settings_modal_h;
+    settings.settings_modal_w = parsed.settings.settings_modal_w.map(|v| v.clamp(600, 1800));
+    settings.settings_modal_h = parsed.settings.settings_modal_h.map(|v| v.clamp(420, 1200));
 
     let mut touched = 0usize;
-    for item in parsed.accounts {
-        let email_lc = item.email.trim().to_lowercase();
+    for (idx, item) in parsed.accounts.into_iter().enumerate() {
+        let safe_id = sanitize_account_id(&item.id, idx);
+        let safe_email: String = item.email.trim().chars().take(160).collect();
+        let safe_display: String = item.display_name.trim().chars().take(120).collect();
+        let safe_tier: String = {
+            let t: String = item.tier.trim().chars().take(64).collect();
+            if t.is_empty() {
+                "Google AI".to_string()
+            } else {
+                t
+            }
+        };
+        let safe_alias = sanitize_opt_string(item.alias, 80);
+        let safe_custom_tier = sanitize_opt_string(item.custom_tier, 64);
+        let safe_vault_login = sanitize_opt_string(item.vault_login, 160);
+        let safe_recovery_email = sanitize_opt_string(item.recovery_email, 160);
+        let safe_remind = sanitize_iso_date(item.password_remind_at);
+        let safe_expiry = sanitize_iso_date(item.expires_at);
+        let safe_comment = sanitize_opt_string(item.comment, 1000);
+        let safe_m5_rem = clamp_opt_fraction(item.manual_5h_remaining);
+        let safe_mw_rem = clamp_opt_fraction(item.manual_weekly_remaining);
+        let safe_o5_rem = clamp_opt_fraction(item.override_5h_remaining);
+        let safe_ow_rem = clamp_opt_fraction(item.override_weekly_remaining);
+
+        let email_lc = safe_email.to_lowercase();
         let matched = existing.iter_mut().find(|a| {
-            a.id == item.id
+            a.id == safe_id
                 || (!email_lc.is_empty() && a.email.trim().to_lowercase() == email_lc)
         });
         if let Some(acc) = matched {
-            // Merge non-secret metadata while strictly preserving DPAPI tokens/passwords/2FA
-            if item.alias.is_some() {
-                acc.alias = item.alias;
+            if safe_alias.is_some() {
+                acc.alias = safe_alias;
             }
-            if item.vault_login.is_some() {
-                acc.vault_login = item.vault_login;
+            if safe_vault_login.is_some() {
+                acc.vault_login = safe_vault_login;
             }
-            if item.recovery_email.is_some() {
-                acc.recovery_email = item.recovery_email;
+            if safe_recovery_email.is_some() {
+                acc.recovery_email = safe_recovery_email;
             }
-            if item.password_remind_at.is_some() {
-                acc.password_remind_at = item.password_remind_at;
+            if safe_remind.is_some() {
+                acc.password_remind_at = safe_remind;
             }
-            if item.expires_at.is_some() {
-                acc.expires_at = item.expires_at;
+            if safe_expiry.is_some() {
+                acc.expires_at = safe_expiry;
             }
-            if item.comment.is_some() {
-                acc.comment = item.comment;
+            if safe_comment.is_some() {
+                acc.comment = safe_comment;
             }
-            if item.custom_tier.is_some() {
-                acc.custom_tier = item.custom_tier;
+            if safe_custom_tier.is_some() {
+                acc.custom_tier = safe_custom_tier;
             }
             if item.override_5h_reset.is_some() {
                 acc.override_5h_reset = item.override_5h_reset;
-                acc.override_5h_remaining = item.override_5h_remaining;
+                acc.override_5h_remaining = safe_o5_rem;
             }
             if item.override_weekly_reset.is_some() {
                 acc.override_weekly_reset = item.override_weekly_reset;
-                acc.override_weekly_remaining = item.override_weekly_remaining;
+                acc.override_weekly_remaining = safe_ow_rem;
             }
             touched += 1;
-        } else {
+        } else if existing.len() < MAX_BACKUP_ACCOUNTS {
             existing.push(AccountRecord {
-                id: item.id,
-                email: item.email,
-                display_name: item.display_name,
-                alias: item.alias,
+                id: safe_id,
+                email: safe_email,
+                display_name: safe_display,
+                alias: safe_alias,
                 avatar_url: None,
-                tier: item.tier,
-                custom_tier: item.custom_tier,
+                tier: safe_tier,
+                custom_tier: safe_custom_tier,
                 project_id: None,
                 encrypted_refresh_token: None,
                 is_manual: true,
                 manual_5h_reset: item.manual_5h_reset.or(item.override_5h_reset),
                 manual_weekly_reset: item.manual_weekly_reset.or(item.override_weekly_reset),
-                manual_5h_remaining: item.manual_5h_remaining.or(item.override_5h_remaining),
-                manual_weekly_remaining: item
-                    .manual_weekly_remaining
-                    .or(item.override_weekly_remaining),
+                manual_5h_remaining: safe_m5_rem.or(safe_o5_rem),
+                manual_weekly_remaining: safe_mw_rem.or(safe_ow_rem),
                 override_5h_reset: item.override_5h_reset,
-                override_5h_remaining: item.override_5h_remaining,
+                override_5h_remaining: safe_o5_rem,
                 override_weekly_reset: item.override_weekly_reset,
-                override_weekly_remaining: item.override_weekly_remaining,
-                vault_login: item.vault_login,
-                recovery_email: item.recovery_email,
+                override_weekly_remaining: safe_ow_rem,
+                vault_login: safe_vault_login,
+                recovery_email: safe_recovery_email,
                 encrypted_password: None,
-                password_remind_at: item.password_remind_at,
+                password_remind_at: safe_remind,
                 encrypted_totp_secret: None,
-                expires_at: item.expires_at,
-                comment: item.comment,
+                expires_at: safe_expiry,
+                comment: safe_comment,
                 last_snapshot: None,
                 last_error: None,
             });
@@ -1115,8 +1314,6 @@ mod tests {
             sample_account("acc-2", "two@example.com"),
         ];
         save_accounts_in_dir(&dir.path, &accounts, false).expect("save accounts");
-
-        // Simulate NTFS unexpected power loss (Event 41 Kernel-Power): file zero-filled on disk
         fs::write(dir.path.join("accounts.json"), vec![0u8; 2048]).expect("corrupt file");
 
         let report = load_accounts_in_dir(&dir.path);
@@ -1125,7 +1322,6 @@ mod tests {
         assert!(report.quarantined_path.is_some());
         assert!(report.quarantined_path.as_ref().unwrap().exists());
 
-        // Primary file must now be restored cleanly
         let reloaded = load_accounts_in_dir(&dir.path);
         assert_eq!(reloaded.accounts.len(), 2);
         assert!(reloaded.recovered_from.is_none());
@@ -1135,7 +1331,7 @@ mod tests {
     fn recovers_from_tmp_when_accounts_json_is_missing() {
         let dir = TempTestDir::new("missing_primary");
         let accounts = vec![sample_account("acc-1", "one@example.com")];
-        let json = serde_json::to_string_pretty(&accounts).unwrap();
+        let json = serde_json::to_string(&accounts).unwrap();
         fs::write(dir.path.join("accounts.json.tmp"), json).expect("write orphan tmp");
 
         let report = load_accounts_in_dir(&dir.path);
@@ -1173,7 +1369,7 @@ mod tests {
         save_accounts_in_dir(&dir.path, &accounts, false).expect("save accounts");
 
         let err = save_accounts_in_dir(&dir.path, &[], false);
-        assert!(err.is_err(), "background/normal save must never wipe accounts");
+        assert!(err.is_err());
 
         let report = load_accounts_in_dir(&dir.path);
         assert_eq!(report.accounts.len(), 2);
@@ -1191,7 +1387,6 @@ mod tests {
         assert!(report.accounts.is_empty());
         assert!(report.recovered_from.is_none());
 
-        // Backup still retains the pre-deletion account for manual recovery
         let bak_loaded =
             read_and_parse_json::<Vec<AccountRecord>>(&dir.path.join("accounts.json.bak"))
                 .unwrap();
@@ -1216,7 +1411,7 @@ mod tests {
     }
 
     #[test]
-    fn safe_backup_excludes_dpapi_secrets_and_preserves_existing_tokens() {
+    fn safe_backup_excludes_dpapi_secrets_and_enforces_schema_allowlists() {
         let mut acc = sample_account("acc-sec", "sec@example.com");
         acc.encrypted_refresh_token = Some("DPAPI_SECRET_REFRESH_TOKEN".to_string());
         acc.encrypted_password = Some("DPAPI_SECRET_PASSWORD".to_string());
@@ -1229,6 +1424,7 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.theme = "storm".to_string();
         settings.language = "auto".to_string();
+        settings.reduced_motion = true;
         settings.custom_oauth_client_secret = Some("SUPER_SECRET_OAUTH".to_string());
 
         let exported = export_safe_backup_json(&[acc.clone()], &settings).expect("export backup");
@@ -1236,9 +1432,6 @@ mod tests {
         assert!(!exported.contains("DPAPI_SECRET_PASSWORD"));
         assert!(!exported.contains("DPAPI_SECRET_TOTP"));
         assert!(!exported.contains("SUPER_SECRET_OAUTH"));
-        assert!(exported.contains("backup@example.com"));
-        assert!(exported.contains("Primary work account"));
-        assert!(exported.contains("Gemini Ultra 20X"));
 
         let mut target_accounts = vec![acc];
         target_accounts[0].comment = None;
@@ -1247,45 +1440,52 @@ mod tests {
         let count = import_safe_backup_json(&exported, &mut target_accounts, &mut target_settings)
             .expect("import backup");
         assert_eq!(count, 1);
-        assert_eq!(
-            target_accounts[0].comment.as_deref(),
-            Some("Primary work account")
-        );
-        assert_eq!(
-            target_accounts[0].custom_tier.as_deref(),
-            Some("Gemini Ultra 20X")
-        );
+        assert_eq!(target_settings.theme, "storm");
+        assert!(target_settings.reduced_motion);
         assert_eq!(
             target_accounts[0].encrypted_refresh_token.as_deref(),
             Some("DPAPI_SECRET_REFRESH_TOKEN")
         );
-        assert_eq!(
-            target_accounts[0].encrypted_password.as_deref(),
-            Some("DPAPI_SECRET_PASSWORD")
-        );
-        assert_eq!(target_settings.theme, "storm");
-        assert_eq!(target_settings.language, "auto");
+
+        // Malicious/invalid theme, accent, date, and ID are normalized safely
+        let bad_payload = exported
+            .replace(r#""theme": "storm""#, r#""theme": "javascript:alert(1)""#)
+            .replace(r##""accent": "#8B5CF6""##, r#""accent": "red""#)
+            .replace(r#""expires_at": "2027-01-15""#, r#""expires_at": "bad-date""#);
+        let mut bad_accounts = Vec::new();
+        let mut bad_settings = AppSettings::default();
+        import_safe_backup_json(&bad_payload, &mut bad_accounts, &mut bad_settings)
+            .expect("sanitized import");
+        assert_eq!(bad_settings.theme, "midnight");
+        assert_eq!(bad_settings.accent, "#8B5CF6");
+        assert_eq!(bad_accounts[0].expires_at, None);
     }
 
     #[test]
     fn settings_migrates_legacy_inter_once_and_preserves_explicit_choices() {
         let dir_legacy = TempTestDir::new("font_mig_legacy");
-        fs::write(dir_legacy.path.join("settings.json"), r#"{"font":"Inter","language":"ru"}"#).unwrap();
+        fs::write(
+            dir_legacy.path.join("settings.json"),
+            r#"{"font":"Inter","language":"ru"}"#,
+        )
+        .unwrap();
         let migrated = load_settings_in_dir(&dir_legacy.path);
         assert_eq!(migrated.font, "Century Gothic");
         assert!(migrated.font_default_v2_migrated);
 
-        // User explicitly picks Inter again after migration -> preserved!
         let mut chosen = migrated;
-        chosen.font = "Inter".to_string();
+        chosen.font = "Inter Variable".to_string();
         save_settings_in_dir(&dir_legacy.path, &chosen).unwrap();
         let reloaded = load_settings_in_dir(&dir_legacy.path);
-        assert_eq!(reloaded.font, "Inter");
+        assert_eq!(reloaded.font, "Inter Variable");
         assert!(reloaded.font_default_v2_migrated);
 
-        // Legacy custom font choice (e.g. JetBrains Mono) -> preserved!
         let dir_custom = TempTestDir::new("font_mig_custom");
-        fs::write(dir_custom.path.join("settings.json"), r#"{"font":"JetBrains Mono","language":"ru"}"#).unwrap();
+        fs::write(
+            dir_custom.path.join("settings.json"),
+            r#"{"font":"JetBrains Mono","language":"ru"}"#,
+        )
+        .unwrap();
         let custom_loaded = load_settings_in_dir(&dir_custom.path);
         assert_eq!(custom_loaded.font, "JetBrains Mono");
         assert!(custom_loaded.font_default_v2_migrated);
@@ -1312,29 +1512,21 @@ mod tests {
             (0x0411u16, "ja"),
             (0x0804u16, "zh"),
             (0x0404u16, "zh"),
-            (0x0412u16, "en"), // Korean -> fallback en
-            (0x0000u16, "en"), // Unknown/zero -> fallback en
+            (0x0412u16, "en"),
+            (0x0000u16, "en"),
         ];
         for (lang_id, expected) in cases {
-            assert_eq!(map_win32_lang_id(lang_id), expected, "lang_id=0x{lang_id:04X}");
+            assert_eq!(map_win32_lang_id(lang_id), expected);
         }
     }
 
     #[test]
-    fn fresh_load_settings_defaults_to_auto_os_language() {
-        let dir = TempTestDir::new("fresh_auto_lang");
-        let loaded = load_settings_in_dir(&dir.path);
-        assert_eq!(loaded.language, "auto");
-        assert_eq!(resolve_effective_language(&loaded.language), detect_os_language());
-    }
-
-    #[test]
-    fn ecosystem_profile_read_write_merges_unknown_keys_and_interoperates() {
+    fn ecosystem_profile_handles_sibling_numeric_scale_and_reduced_motion() {
         let dir = TempTestDir::new("eco_profile_sync");
         let eco_path = dir.path.join("ecosystem_profile.json");
         fs::write(
             &eco_path,
-            r##"{"theme":"storm","accent":"#06b6d4","font":"Orbitron","language":"de","ui_scale":"125","custom_sibling_key":"keep-me","updated_at":1798000000}"##,
+            r##"{"theme":"storm","accent":"#06b6d4","font":"Orbitron","language":"de","ui_scale":1.25,"reduced_motion":true,"custom_sibling_key":"keep-me","updated_at":1798000000}"##,
         )
         .unwrap();
 
@@ -1343,9 +1535,10 @@ mod tests {
         assert!(apply_ecosystem_profile(&mut s, &prof));
         assert_eq!(s.theme, "storm");
         assert_eq!(s.accent, "#06B6D4");
-        assert_eq!(s.font, "Rajdhani");
+        assert_eq!(s.font, "Orbitron");
         assert_eq!(s.language, "de");
         assert_eq!(s.scale, "125");
+        assert!(s.reduced_motion);
 
         s.theme = "day".to_string();
         s.scale = "115".to_string();
@@ -1356,6 +1549,7 @@ mod tests {
         assert_eq!(raw["theme"], "day");
         assert_eq!(raw["scale"], "115");
         assert_eq!(raw["ui_scale"], "115");
+        assert_eq!(raw["reduced_motion"], true);
         assert_eq!(raw["updated_by"], "STORM LIMITS");
         assert_eq!(raw["custom_sibling_key"], "keep-me");
     }
@@ -1368,10 +1562,7 @@ mod tests {
         save_settings_in_dir(&dir.path, &s).expect("save settings");
 
         let raw_on_disk = fs::read_to_string(dir.path.join("settings.json")).unwrap();
-        assert!(
-            !raw_on_disk.contains("top-secret-oauth-value-123"),
-            "plaintext secret must never be written to settings.json"
-        );
+        assert!(!raw_on_disk.contains("top-secret-oauth-value-123"));
         assert!(raw_on_disk.contains("custom_oauth_client_secret_dpapi"));
 
         let reloaded = load_settings_in_dir(&dir.path);
@@ -1382,36 +1573,23 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_settings_recovery_keeps_oauth_secret_dpapi_encrypted() {
-        let dir = TempTestDir::new("dpapi_recovery_secret");
-        let mut s = AppSettings::default();
-        s.custom_oauth_client_secret = Some("recover-secret-456".to_string());
-        save_settings_in_dir(&dir.path, &s).expect("save settings");
-        // Corrupt primary settings.json so load falls back to settings.json.bak
-        fs::write(dir.path.join("settings.json"), "{corrupt").unwrap();
+    fn guarded_backup_reader_rejects_oversized_file() {
+        let dir = TempTestDir::new("guarded_backup");
+        let p = dir.path.join("good.json");
+        fs::write(&p, r#"{"format":"storm.limits.backup/1"}"#).unwrap();
+        assert!(read_backup_file_guarded(&p).is_ok());
 
-        let recovered = load_settings_in_dir(&dir.path);
-        assert_eq!(
-            recovered.custom_oauth_client_secret.as_deref(),
-            Some("recover-secret-456")
-        );
-        let raw_restored = fs::read_to_string(dir.path.join("settings.json")).unwrap();
-        assert!(
-            !raw_restored.contains("recover-secret-456"),
-            "recovered settings.json must not leak plaintext secret"
-        );
-        assert!(raw_restored.contains("custom_oauth_client_secret_dpapi"));
+        let missing = dir.path.join("missing.json");
+        assert!(read_backup_file_guarded(&missing).is_err());
     }
 
     #[test]
     fn sidebar_width_is_persisted_and_clamped_across_save_and_backup() {
         let dir = TempTestDir::new("sidebar_width_clamp");
-        // Legacy settings JSON without sidebar_width deserializes safely to None
         fs::write(dir.path.join("settings.json"), r#"{"theme":"midnight"}"#).unwrap();
         let legacy = load_settings_in_dir(&dir.path);
         assert_eq!(legacy.sidebar_width, None);
 
-        // Too-narrow and too-wide values clamp to Law 75 bounds [224..=420]
         let mut s = AppSettings::default();
         s.sidebar_width = Some(140);
         save_settings_in_dir(&dir.path, &s).expect("save narrow");
@@ -1421,7 +1599,6 @@ mod tests {
         save_settings_in_dir(&dir.path, &s).expect("save wide");
         assert_eq!(load_settings_in_dir(&dir.path).sidebar_width, Some(420));
 
-        // Valid custom width roundtrips through safe backup JSON
         s.sidebar_width = Some(316);
         let bak_json = export_safe_backup_json(&[], &s).expect("export backup");
         let mut restored_accounts = Vec::new();

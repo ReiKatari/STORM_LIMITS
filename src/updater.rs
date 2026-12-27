@@ -288,14 +288,27 @@ pub fn is_allowed_download_url(raw_url: &str) -> bool {
     let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
         return false;
     };
-    matches!(
-        host.as_str(),
-        "stormgamesworld.ru"
-            | "github.com"
-            | "api.github.com"
-            | "objects.githubusercontent.com"
-            | "release-assets.githubusercontent.com"
-    )
+    let path_lc = parsed.path().to_ascii_lowercase();
+    match host.as_str() {
+        "stormgamesworld.ru" => {
+            path_lc.contains("storm_limits")
+                || path_lc.contains("storm-limits")
+                || path_lc.starts_with("/api/releases/")
+                || path_lc.starts_with("/uploads/")
+                || path_lc.starts_with("/releases/")
+        }
+        "github.com" => {
+            path_lc.starts_with("/reikatari/storm_limits/releases/download/")
+        }
+        "api.github.com" => {
+            path_lc.starts_with("/repos/reikatari/storm_limits/releases/")
+        }
+        "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => {
+            // GitHub signed asset CDN redirects from github.com/ReiKatari/STORM_LIMITS
+            !path_lc.is_empty() && path_lc != "/"
+        }
+        _ => false,
+    }
 }
 
 pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> {
@@ -314,13 +327,98 @@ pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> 
     None
 }
 
-fn verify_authenticode(path: &std::path::Path) -> bool {
+fn verify_signer_is_storm(path: &std::path::Path) -> bool {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Security::Cryptography::{
+        CertCloseStore, CertFindCertificateInStore, CertGetNameStringW, CryptMsgClose,
+        CryptQueryObject, CERT_FIND_ANY, CERT_NAME_SIMPLE_DISPLAY_TYPE,
+        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_FORMAT_FLAG_BINARY,
+        CERT_QUERY_OBJECT_FILE, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    };
+    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    let mut store: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut msg: *mut std::ffi::c_void = std::ptr::null_mut();
+    let ok = unsafe {
+        CryptQueryObject(
+            CERT_QUERY_OBJECT_FILE,
+            wide.as_ptr() as *const _,
+            CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+            CERT_QUERY_FORMAT_FLAG_BINARY,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut store,
+            &mut msg,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 || store.is_null() {
+        if !msg.is_null() {
+            unsafe {
+                CryptMsgClose(msg);
+            }
+        }
+        return false;
+    }
+
+    let mut matched = false;
+    let mut prev: *const windows_sys::Win32::Security::Cryptography::CERT_CONTEXT =
+        std::ptr::null();
+    loop {
+        let cert = unsafe {
+            CertFindCertificateInStore(
+                store,
+                X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+                0,
+                CERT_FIND_ANY,
+                std::ptr::null(),
+                prev,
+            )
+        };
+        if cert.is_null() {
+            break;
+        }
+        let mut name_buf = [0u16; 256];
+        let chars = unsafe {
+            CertGetNameStringW(
+                cert,
+                CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                0,
+                std::ptr::null_mut(),
+                name_buf.as_mut_ptr(),
+                name_buf.len() as u32,
+            )
+        };
+        if chars > 1 {
+            let subject = String::from_utf16_lossy(&name_buf[..(chars as usize - 1)])
+                .to_ascii_uppercase();
+            if subject.contains("STORM SERTIFICATE") || subject.contains("STORM TEAM") {
+                matched = true;
+                break;
+            }
+        }
+        prev = cert;
+    }
+    unsafe {
+        if !store.is_null() {
+            CertCloseStore(store, 0);
+        }
+        if !msg.is_null() {
+            CryptMsgClose(msg);
+        }
+    }
+    matched
+}
+
+fn run_win_verify_trust(path: &std::path::Path, revoke_flags: u32) -> i32 {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::WinTrust::{
         WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0,
-        WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
-        WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+        WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
+        WTD_UI_NONE,
     };
     let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
     let mut file_info = WINTRUST_FILE_INFO {
@@ -335,7 +433,7 @@ fn verify_authenticode(path: &std::path::Path) -> bool {
         pPolicyCallbackData: std::ptr::null_mut(),
         pSIPClientData: std::ptr::null_mut(),
         dwUIChoice: WTD_UI_NONE,
-        fdwRevocationChecks: WTD_REVOKE_NONE,
+        fdwRevocationChecks: revoke_flags,
         dwUnionChoice: WTD_CHOICE_FILE,
         Anonymous: WINTRUST_DATA_0 {
             pFile: &mut file_info,
@@ -362,7 +460,19 @@ fn verify_authenticode(path: &std::path::Path) -> bool {
             &mut trust_data as *mut _ as *mut _,
         );
     }
-    status == 0
+    status
+}
+
+fn verify_authenticode(path: &std::path::Path) -> bool {
+    use windows_sys::Win32::Security::WinTrust::{WTD_REVOKE_NONE, WTD_REVOKE_WHOLECHAIN};
+    const CRYPT_E_NO_REVOCATION_CHECK: i32 = 0x8009_2012u32 as i32;
+    const CRYPT_E_REVOCATION_OFFLINE: i32 = 0x8009_2013u32 as i32;
+
+    let mut status = run_win_verify_trust(path, WTD_REVOKE_WHOLECHAIN);
+    if status == CRYPT_E_NO_REVOCATION_CHECK || status == CRYPT_E_REVOCATION_OFFLINE {
+        status = run_win_verify_trust(path, WTD_REVOKE_NONE);
+    }
+    status == 0 && verify_signer_is_storm(path)
 }
 
 pub async fn download_installer<F>(
@@ -389,7 +499,9 @@ where
     if !safe_name.to_ascii_lowercase().ends_with(".exe") || safe_name.contains("..") {
         return Err("Blocked non-executable update package filename".to_string());
     }
-    let dest = crate::storage::updates_dir().join(safe_name);
+    let updates_root = crate::storage::updates_dir();
+    let dest = updates_root.join(&safe_name);
+    let part = updates_root.join(format!("{safe_name}.part"));
 
     let mut resp = client
         .get(url)
@@ -411,7 +523,7 @@ where
     let mut hasher = Sha256::new();
     let total = resp.content_length().unwrap_or(0);
     let mut file =
-        std::fs::File::create(&dest).map_err(|e| format!("Cannot create update file: {e}"))?;
+        std::fs::File::create(&part).map_err(|e| format!("Cannot create update file: {e}"))?;
     let mut downloaded: u64 = 0;
     let mut last_pct: u8 = 255;
 
@@ -421,7 +533,8 @@ where
         .map_err(|e| format!("Stream error: {e}"))?
     {
         if downloaded.saturating_add(bytes.len() as u64) > 300 * 1024 * 1024 {
-            let _ = std::fs::remove_file(&dest);
+            drop(file);
+            let _ = std::fs::remove_file(&part);
             return Err("Update package exceeds 300 MB safety cap".to_string());
         }
         hasher.update(&bytes);
@@ -438,7 +551,7 @@ where
             on_progress(downloaded, total, pct);
         }
     }
-    file.flush().map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
     drop(file);
 
     let actual_hex: String = hasher
@@ -446,16 +559,21 @@ where
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    if let Some(expected_hex) = extract_expected_sha256(&info.notes, &info.asset_name) {
-        if actual_hex != expected_hex {
-            let _ = std::fs::remove_file(&dest);
+    let expected_sha = extract_expected_sha256(&info.notes, &info.asset_name);
+    if let Some(ref expected_hex) = expected_sha {
+        if actual_hex != *expected_hex {
+            let _ = std::fs::remove_file(&part);
             return Err("SHA-256 verification failed for downloaded update".to_string());
         }
     }
-    if !verify_authenticode(&dest) {
-        let _ = std::fs::remove_file(&dest);
-        return Err("Authenticode signature verification failed for downloaded update".to_string());
+    if !verify_authenticode(&part) {
+        let _ = std::fs::remove_file(&part);
+        return Err("Authenticode STORM signer verification failed for downloaded update".to_string());
     }
+
+    let _ = std::fs::remove_file(&dest);
+    std::fs::rename(&part, &dest)
+        .map_err(|e| format!("Failed to finalize verified update package: {e}"))?;
 
     on_progress(downloaded, total.max(downloaded), 100);
     Ok(dest)
@@ -486,6 +604,12 @@ mod tests {
             "https://github.com/ReiKatari/STORM_LIMITS/releases/download/1.0.7/STORM_LIMITS_1.0.7_Setup.exe"
         ));
         assert!(!is_allowed_download_url("http://github.com/a.exe"));
+        assert!(!is_allowed_download_url(
+            "https://github.com/attacker/rogue_repo/releases/download/1.0/malware.exe"
+        ));
+        assert!(!is_allowed_download_url(
+            "https://stormgamesworld.ru/evil/payload.exe"
+        ));
         assert!(!is_allowed_download_url(
             "https://evil.example/STORM_LIMITS_1.0.7_Setup.exe"
         ));

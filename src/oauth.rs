@@ -198,8 +198,13 @@ pub fn localized_oauth_copy(lang: &str) -> OAuthCopy {
 struct TokenResponse {
     access_token: String,
     refresh_token: Option<String>,
-    #[allow(dead_code)]
     expires_in: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RefreshedToken {
+    pub access_token: String,
+    pub expires_in_secs: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -277,7 +282,7 @@ pub async fn start_google_login(
     http: &reqwest::Client,
     settings: &AppSettings,
     mut cancel_rx: watch::Receiver<bool>,
-) -> Result<(AccountRecord, String), String> {
+) -> Result<(AccountRecord, RefreshedToken), String> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("Failed to bind local OAuth callback port: {e}"))?;
@@ -328,15 +333,17 @@ pub async fn start_google_login(
         .map_err(|e| format!("Token exchange network error: {e}"))?;
 
     if !token_res.status().is_success() {
-        let status = token_res.status();
+        let status = token_res.status().as_u16();
         let body = token_res.text().await.unwrap_or_default();
-        return Err(format!("OAuth token exchange failed ({status}): {body}"));
+        let err_code = extract_oauth_error_code(&body);
+        return Err(format!("OAuth token exchange failed (HTTP {status}: {err_code})"));
     }
 
     let tokens: TokenResponse = token_res
         .json()
         .await
         .map_err(|e| format!("Invalid token JSON: {e}"))?;
+    let expires_in = tokens.expires_in.unwrap_or(3600).clamp(120, 86_400);
 
     let user_res = http
         .get(USERINFO_URL)
@@ -409,7 +416,52 @@ pub async fn start_google_login(
         last_error: None,
     };
 
-    Ok((account, tokens.access_token))
+    Ok((account, RefreshedToken { access_token: tokens.access_token, expires_in_secs: expires_in }))
+}
+
+fn extract_oauth_error_code(body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(code) = v.get("error").and_then(|x| x.as_str()) {
+            let safe: String = code
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .take(48)
+                .collect();
+            if !safe.is_empty() {
+                return safe;
+            }
+        }
+    }
+    "oauth_error".to_string()
+}
+
+async fn read_http_request_head(stream: &mut tokio::net::TcpStream) -> Option<String> {
+    const MAX_HEAD: usize = 16 * 1024;
+    let mut data = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while data.len() < MAX_HEAD {
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(rem, stream.read(&mut chunk)).await {
+            Ok(Ok(0)) => break,
+            Ok(Ok(n)) => {
+                let take = n.min(MAX_HEAD - data.len());
+                data.extend_from_slice(&chunk[..take]);
+                if data.windows(4).any(|w| w == b"\r\n\r\n") || data.windows(2).any(|w| w == b"\n\n") {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    if data.is_empty() {
+        None
+    } else {
+        Some(String::from_utf8_lossy(&data).into_owned())
+    }
 }
 
 async fn await_oauth_callback(
@@ -433,17 +485,9 @@ async fn await_oauth_callback(
             }
             accepted = listener.accept() => {
                 let (mut stream, _) = accepted.map_err(|e| format!("Callback accept error: {e}"))?;
-                let mut buf = [0u8; 4096];
-                let n = match tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    stream.read(&mut buf),
-                )
-                .await
-                {
-                    Ok(Ok(n)) => n,
-                    _ => continue,
+                let Some(req_text) = read_http_request_head(&mut stream).await else {
+                    continue;
                 };
-                let req_text = String::from_utf8_lossy(&buf[..n]);
                 let first_line = req_text.lines().next().unwrap_or("");
                 let mut parts = first_line.split_whitespace();
                 let method = parts.next().unwrap_or("");
@@ -476,7 +520,7 @@ async fn await_oauth_callback(
                     }
                 }
 
-                // Always validate OAuth state BEFORE handling error/code (prevents unauthenticated DoS/XSS)
+                // Always validate OAuth state BEFORE handling error/code, and continue listening so a stray hit cannot DoS login (P1-402)
                 if state.as_deref() != Some(expected_state) {
                     let _ = send_html_response(
                         &mut stream,
@@ -485,7 +529,7 @@ async fn await_oauth_callback(
                         copy.error_title,
                         copy.state_mismatch,
                     ).await;
-                    return Err("OAuth state mismatch".to_string());
+                    continue;
                 }
 
                 if let Some(e) = err {
@@ -603,12 +647,12 @@ pub async fn refresh_access_token(
     http: &reqwest::Client,
     encrypted_refresh_token: &str,
     settings: &AppSettings,
-) -> Result<String, String> {
-    let refresh_token = storage::dpapi_decrypt(encrypted_refresh_token)?;
+) -> Result<RefreshedToken, String> {
+    let mut refresh_token = storage::dpapi_decrypt(encrypted_refresh_token)?;
     if refresh_token.is_empty() {
         return Err("Refresh token is empty".to_string());
     }
-    let (client_id, client_secret) = resolve_client_creds(settings)?;
+    let (client_id, mut client_secret) = resolve_client_creds(settings)?;
 
     let res = http
         .post(TOKEN_URL)
@@ -619,20 +663,26 @@ pub async fn refresh_access_token(
             ("grant_type", "refresh_token"),
         ])
         .send()
-        .await
-        .map_err(|e| format!("Token refresh network error: {e}"))?;
+        .await;
+    crate::totp::zeroize_string(&mut refresh_token);
+    crate::totp::zeroize_string(&mut client_secret);
+    let res = res.map_err(|_| "Token refresh network error".to_string())?;
 
     if !res.status().is_success() {
-        let status = res.status();
+        let status = res.status().as_u16();
         let body = res.text().await.unwrap_or_default();
-        return Err(format!("Token refresh failed ({status}): {body}"));
+        let err_code = extract_oauth_error_code(&body);
+        return Err(format!("Token refresh failed (HTTP {status}: {err_code})"));
     }
 
     let parsed: TokenResponse = res
         .json()
         .await
-        .map_err(|e| format!("Invalid refresh response: {e}"))?;
-    Ok(parsed.access_token)
+        .map_err(|_| "Invalid refresh response".to_string())?;
+    Ok(RefreshedToken {
+        access_token: parsed.access_token,
+        expires_in_secs: parsed.expires_in.unwrap_or(3600).clamp(120, 86_400),
+    })
 }
 
 #[cfg(test)]

@@ -83,10 +83,11 @@
 
   function normalizeFontId(raw) {
     const v = String(raw || "Century Gothic").trim();
-    if (v === "Orbitron") return "Rajdhani";
-    if (v === "Fira Code") return "Cascadia Code";
-    if (v === "Inter Variable") return "Inter";
-    if (v === "Geist Sans") return "Geist";
+    const lc = v.toLowerCase();
+    if (lc === "inter" || lc === "inter variable") return "Inter Variable";
+    if (lc === "geist" || lc === "geist sans") return "Geist Sans";
+    if (lc === "rajdhani" || lc === "orbitron") return "Orbitron";
+    if (lc === "cascadia code" || lc === "fira code") return "Fira Code";
     return v || "Century Gothic";
   }
 
@@ -95,18 +96,24 @@
     return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : "";
   }
 
+  function whenResetUrl() {
+    return effectiveLang() === "ru"
+      ? "https://whenreset.dev/ru/gemini"
+      : "https://whenreset.dev/gemini";
+  }
+
   const FONTS = [
     { id: "Century Gothic", label: "Century Gothic", family: '"Century Gothic", "Trebuchet MS", sans-serif' },
-    { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
+    { id: "Inter Variable", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
     { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Bahnschrift", "Segoe UI", sans-serif' },
-    { id: "Geist", label: "Geist Sans", family: '"Geist", "Calibri", "Segoe UI", sans-serif' },
+    { id: "Geist Sans", label: "Geist Sans", family: '"Geist", "Calibri", "Segoe UI", sans-serif' },
     { id: "Manrope", label: "Manrope", family: '"Manrope", "Corbel", "Segoe UI", sans-serif' },
     { id: "Outfit", label: "Outfit", family: '"Outfit", "Candara", "Segoe UI", sans-serif' },
     { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Trebuchet MS", "Segoe UI", sans-serif' },
     { id: "Rubik", label: "Rubik", family: '"Rubik", "Verdana", "Segoe UI", sans-serif' },
-    { id: "Rajdhani", label: "Rajdhani", family: '"Rajdhani", "Franklin Gothic Medium", "Segoe UI", sans-serif' },
+    { id: "Orbitron", label: "Orbitron", family: '"Orbitron", "Rajdhani", "Franklin Gothic Medium", "Segoe UI", sans-serif' },
     { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Consolas", monospace' },
-    { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "Cascadia Mono", "Courier New", monospace' }
+    { id: "Fira Code", label: "Fira Code", family: '"Fira Code", "Cascadia Code", "Cascadia Mono", "Courier New", monospace' }
   ];
 
   const STORM_LANGS = window.STORM_LANGS || [];
@@ -116,6 +123,22 @@
   let activeSettingsTab = "appearance";
   let activeMainTab = "home";
   let isWindowMaximized = false;
+  let accountSearchQuery = "";
+  let accountFilterMode = "all";
+  let staticBoot = null;
+  let isWindowVisible = true;
+  let tickerIntervalId = null;
+  let lastRenderedLang = "";
+  let renderFingerprints = {
+    sidebar: "",
+    hero: "",
+    bestBar: "",
+    quickStrip: "",
+    activeDetails: "",
+    whenreset: "",
+    accounts: "",
+    eco: ""
+  };
 
   function detectOsLangFromState() {
     const osLang = (appState && appState.os_language) || (navigator.language || "en");
@@ -135,19 +158,33 @@
     return I18N[raw] ? raw : "en";
   }
 
-  function tr(key) {
+  function tr(key, args) {
     const lang = effectiveLang();
     const dict = I18N[lang] || I18N.en;
-    return dict[key] || I18N.en[key] || key;
+    let out = dict[key] || I18N.en[key] || key;
+    if (args && typeof args === "object") {
+      Object.keys(args).forEach((k) => {
+        out = out.replace(new RegExp(`\\{${k}\\}`, "g"), String(args[k] != null ? args[k] : ""));
+      });
+    }
+    return out;
   }
 
-  function pluralRu(n, one, few, many) {
+  function pluralSlavic(n, one, few, many) {
     const abs = Math.abs(n) % 100;
     const mod10 = abs % 10;
     if (abs > 10 && abs < 20) return many;
     if (mod10 > 1 && mod10 < 5) return few;
     if (mod10 === 1) return one;
     return many;
+  }
+
+  function formatModelsCountWord(count) {
+    const lang = effectiveLang();
+    if (lang === "ru" || lang === "uk" || lang === "be") {
+      return pluralSlavic(count, tr("models_count_one"), tr("models_count_few"), tr("models_count_many"));
+    }
+    return count === 1 ? tr("models_count_one") : tr("models_count_many");
   }
 
   let appState = null;
@@ -254,7 +291,7 @@
     return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
   }
 
-  const SIDEBAR_WIDTH_DEFAULT = 272;
+  const SIDEBAR_WIDTH_DEFAULT = 268;
   const SIDEBAR_WIDTH_MIN = 224;
   const SIDEBAR_WIDTH_MAX = 420;
 
@@ -271,6 +308,8 @@
     const classes = [`theme-${settings.theme || "midnight"}`];
     if (settings.compact_mode) classes.push("compact-mode");
     if (settings.sidebar_collapsed) classes.push("sidebar-collapsed");
+    if (settings.reduced_motion) classes.push("reduced-motion");
+    if (!isWindowVisible || document.hidden) classes.push("app-hidden");
     document.body.className = classes.join(" ");
 
     const sbWidth = settings.sidebar_width ? clampSidebarWidth(settings.sidebar_width) : SIDEBAR_WIDTH_DEFAULT;
@@ -419,21 +458,44 @@
     }
   }
 
-  function translateStaticUi() {
+  function translateStaticUi(force) {
+    const curLang = effectiveLang();
+    if (!force && lastRenderedLang === curLang) return;
+    lastRenderedLang = curLang;
     document.getElementById("brandSubtitle").textContent = tr("subtitle");
     document.getElementById("btnCompact").title = tr("tip_compact");
     document.getElementById("btnRefreshAll").title = tr("tip_refresh");
     document.getElementById("btnSettings").title = tr("tip_settings");
     document.getElementById("btnWinMin").title = tr("tip_min");
+    document.getElementById("btnWinMin").setAttribute("aria-label", tr("tip_min"));
     syncWindowMaxIcon();
     document.getElementById("btnWinClose").title = tr("tip_close");
+    document.getElementById("btnWinClose").setAttribute("aria-label", tr("tip_close"));
     const sbToggle = document.getElementById("btnToggleSidebar");
-    if (sbToggle) sbToggle.title = tr("tip_sidebar");
+    if (sbToggle) {
+      sbToggle.title = tr("tip_sidebar");
+      sbToggle.setAttribute("aria-label", tr("tip_sidebar"));
+    }
     const sbResizer = document.getElementById("sidebarResizer");
-    if (sbResizer) sbResizer.title = tr("resize_sidebar_tip");
+    if (sbResizer) {
+      sbResizer.title = tr("resize_sidebar_tip");
+      sbResizer.setAttribute("aria-label", tr("resize_sidebar_tip"));
+    }
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
       if (key) el.textContent = tr(key);
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-title");
+      if (key) {
+        const val = tr(key);
+        el.title = val;
+        if (el.hasAttribute("aria-label")) el.setAttribute("aria-label", val);
+      }
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-placeholder");
+      if (key) el.setAttribute("placeholder", tr(key));
     });
     populateLanguageSelect();
     if (appState && appState.settings) {
@@ -704,7 +766,7 @@
             <button class="totp-code-btn" data-copy-totp="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("vault_totp_short"))}">${escapeHtml(acc.totp_code)}</button>
             <div class="vault-btns">
               <span class="totp-timer-badge ${timerCls}" data-totp-secs>${secs}${escapeHtml(tr("secs_short"))}</span>
-              <button class="vault-mini-btn" data-copy-totp-key="${escapeHtml(acc.id)}" type="button" title="Key">
+              <button class="vault-mini-btn" data-copy-totp-key="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy_totp_key"))}" aria-label="${escapeHtml(tr("tip_copy_totp_key"))}">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><path d="M11.2 11.8 20.5 2.5m-3.5 3.5 3 3m-5.5-1 2.5 2.5" stroke="var(--ico-orange)"/></svg>
               </button>
             </div>
@@ -763,7 +825,7 @@
           <span class="vault-lbl">${escapeHtml(tr("vault_login_label"))}</span>
           <span class="vault-val mono" title="${escapeHtml(loginTxt)}">${escapeHtml(loginTxt)}</span>
           <div class="vault-btns">
-            <button class="vault-mini-btn" data-copy-login="${escapeHtml(acc.id)}" type="button" title="Copy">
+            <button class="vault-mini-btn" data-copy-login="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy"))}" aria-label="${escapeHtml(tr("tip_copy"))}">
               <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
             </button>
           </div>
@@ -774,7 +836,7 @@
           <div class="vault-btns">
             ${
               acc.recovery_email
-                ? `<button class="vault-mini-btn" data-copy-recovery="${escapeHtml(acc.id)}" type="button" title="Copy">
+                ? `<button class="vault-mini-btn" data-copy-recovery="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy"))}" aria-label="${escapeHtml(tr("tip_copy"))}">
                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
                    </button>`
                 : ""
@@ -783,14 +845,14 @@
         </div>
         <div class="vault-row">
           <span class="vault-lbl">${escapeHtml(tr("vault_password_label"))}</span>
-          <span class="vault-val mono" style="${acc.has_password ? "" : "color:var(--muted);"}">${escapeHtml(pwDisplay)}</span>
+          <span class="vault-val mono" data-vault-pw-val="${escapeHtml(acc.id)}" style="${acc.has_password ? "" : "color:var(--muted);"}">${escapeHtml(pwDisplay)}</span>
           <div class="vault-btns">
             ${
               acc.has_password
-                ? `<button class="vault-mini-btn" data-peek-pw="${escapeHtml(acc.id)}" type="button" title="Peek">
+                ? `<button class="vault-mini-btn" data-peek-pw="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_show_secret"))}" aria-label="${escapeHtml(tr("tip_show_secret"))}">
                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>
                    </button>
-                   <button class="vault-mini-btn" data-copy-pw="${escapeHtml(acc.id)}" type="button" title="Copy">
+                   <button class="vault-mini-btn" data-copy-pw="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy"))}" aria-label="${escapeHtml(tr("tip_copy"))}">
                      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
                    </button>`
                 : ""
@@ -1121,11 +1183,7 @@
 
     modelsCard.classList.remove("hidden");
     modelsSub.textContent = `${acc.effective_label} (${acc.email})`;
-    const lang = effectiveLang();
-    const word =
-      lang === "ru"
-        ? pluralRu(models.length, tr("models_count_one"), tr("models_count_few"), tr("models_count_many"))
-        : tr("models_count_many");
+    const word = formatModelsCountWord(models.length);
     modelsCountPill.textContent = `${models.length} ${word}`;
 
     modelsGrid.innerHTML = models
@@ -1159,7 +1217,7 @@
     const fullView = document.getElementById("whenResetFullView");
 
     if (!wr) {
-      const loadingHtml = `<div class="card-sub">whenreset.dev/ru/gemini...</div>`;
+      const loadingHtml = `<div class="card-sub">whenreset.dev...</div>`;
       compactCard.innerHTML = `<div class="card-head"><h2 class="card-title">${escapeHtml(tr("wr_title"))}</h2></div>${loadingHtml}`;
       fullView.innerHTML = `<div class="card">${loadingHtml}</div>`;
       return;
@@ -1192,7 +1250,7 @@
           <h2 class="card-title">${escapeHtml(tr("wr_title"))}</h2>
           <p class="card-sub">${wr.last_reset_at ? `${escapeHtml(tr("reset_at_label"))}: ${escapeHtml(formatLocalReset(wr.last_reset_at))}` : ""}</p>
         </div>
-        <button class="btn-3d btn-ghost btn-sm" data-open-url="https://whenreset.dev/ru/gemini" type="button">whenreset.dev</button>
+        <button class="btn-3d btn-ghost btn-sm" data-open-url="${escapeHtml(whenResetUrl())}" type="button">whenreset.dev</button>
       </div>
       ${statsHtml}
       ${
@@ -1216,7 +1274,7 @@
             <span class="wr-event-date">${escapeHtml(formatLocalReset(ev.published_at))}</span>
           </div>
           <div class="wr-event-desc">${escapeHtml(ev.description)}</div>
-          <button class="wr-link-btn" data-open-url="${escapeHtml(ev.url || "https://whenreset.dev/ru/gemini")}" type="button">${escapeHtml(ev.url || "whenreset.dev")}</button>
+          <button class="wr-link-btn" data-open-url="${escapeHtml(ev.url || whenResetUrl())}" type="button">${escapeHtml(ev.url || "whenreset.dev")}</button>
         </div>`
       )
       .join("");
@@ -1228,11 +1286,163 @@
       </div>`;
   }
 
+  function renderBestAccountBar() {
+    const bar = document.getElementById("bestAccountBar");
+    const accBtn = document.getElementById("btnSelectBestAccounts");
+    const best = appState && appState.best_account;
+    const ecoApps = (appState && appState.ecosystem_apps) || [];
+    const antigravity = ecoApps.find((a) => a.slug === "ANTIGRAVITY");
+
+    if (accBtn) {
+      const showAccBtn = Boolean(best && (appState.accounts || []).length >= 2 && best.account_id !== appState.active_account_id);
+      accBtn.classList.toggle("hidden", !showAccBtn);
+    }
+
+    if (!bar) return;
+    if (appState.settings && appState.settings.compact_mode) {
+      bar.classList.add("hidden");
+      return;
+    }
+    const showBest = Boolean(best && (appState.accounts || []).length >= 2 && best.account_id !== appState.active_account_id);
+    if (!showBest && !antigravity) {
+      bar.classList.add("hidden");
+      return;
+    }
+
+    const fp = `${effectiveLang()}|${showBest ? `${best.account_id}:${best.five_hour_pct}:${best.weekly_pct}` : ""}|${antigravity ? `${antigravity.slug}:${antigravity.running}` : ""}`;
+    if (renderFingerprints.bestBar === fp) {
+      bar.classList.remove("hidden");
+      return;
+    }
+    renderFingerprints.bestBar = fp;
+    bar.classList.remove("hidden");
+
+    const bestHtml = showBest
+      ? `<div class="best-acc-left">
+           <span class="pill-tag pill-emerald">${escapeHtml(tr("best_account_badge"))}</span>
+           <strong>${escapeHtml(best.account_label)}</strong>
+           <span class="card-sub tabular">${escapeHtml(tr("five_hour_short"))}: ${best.five_hour_pct}% - ${escapeHtml(tr("weekly_short"))}: ${best.weekly_pct}%</span>
+         </div>`
+      : `<div class="best-acc-left">
+           <span class="pill-tag">${escapeHtml(tr("eco_hub_title"))}</span>
+           <span class="card-sub">${escapeHtml(tr("eco_connected_badge"))}</span>
+         </div>`;
+
+    const actions = [];
+    if (showBest) {
+      actions.push(`<button class="btn-3d btn-emerald btn-sm" id="btnBestSwitchHome" type="button">${escapeHtml(tr("best_account_switch"))}</button>`);
+    }
+    if (antigravity) {
+      actions.push(`<button class="btn-3d btn-ghost btn-sm" data-launch-eco="ANTIGRAVITY" type="button"><span class="eco-run-dot ${antigravity.running ? "online" : ""}"></span><span>${escapeHtml(tr("launch_antigravity_btn"))}</span></button>`);
+    }
+    bar.innerHTML = `${bestHtml}<div class="best-acc-actions">${actions.join("")}</div>`;
+  }
+
+  function renderEcosystemHub() {
+    const grid = document.getElementById("ecosystemAppsGrid");
+    const feedLine = document.getElementById("ecoFeedPathLine");
+    if (feedLine && staticBoot && staticBoot.status_feed_path) {
+      feedLine.innerHTML = `${escapeHtml(tr("eco_feed_label"))}: <code>${escapeHtml(staticBoot.status_feed_path)}</code>`;
+    }
+    if (!grid) return;
+    const apps = (appState && appState.ecosystem_apps) || [];
+    const fp = `${effectiveLang()}|${JSON.stringify(apps)}`;
+    if (renderFingerprints.eco === fp && grid.childElementCount > 0) return;
+    renderFingerprints.eco = fp;
+
+    if (apps.length === 0) {
+      grid.innerHTML = `<div class="card-sub">${escapeHtml(tr("eco_no_apps"))}</div>`;
+      return;
+    }
+
+    function ecoAppIconSvg(app) {
+      const slug = String(app && app.slug || "").toUpperCase();
+      if (slug === "ANTIGRAVITY" || (app && app.category === "ide")) {
+        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><polyline points="2 12 12 17 22 12" stroke="var(--ico-cyan)"/><polyline points="2 17 12 22 22 17" stroke="var(--ico-emerald)"/></svg>`;
+      }
+      if (slug.includes("CONNECT")) {
+        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-sky)" fill-opacity="0.2" stroke="var(--ico-sky)"/><path d="M3.6 9h16.8M3.6 15h16.8" stroke="var(--ico-cyan)"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" stroke="var(--ico-emerald)"/></svg>`;
+      }
+      if (slug.includes("ARCHIV")) {
+        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8" fill="var(--ico-amber)" fill-opacity="0.2" stroke="var(--ico-amber)"/><rect x="2" y="3" width="20" height="5" rx="1.5" fill="var(--ico-orange)" fill-opacity="0.28" stroke="var(--ico-orange)"/><path d="M10 12h4" stroke="var(--ico-amber)"/></svg>`;
+      }
+      if (slug.includes("TORRENT")) {
+        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.2" stroke="var(--ico-emerald)"/><path d="M12 7v8" stroke="var(--ico-cyan)"/><polyline points="8.5 12 12 15.5 15.5 12" stroke="var(--ico-sky)"/><line x1="8" y1="18" x2="16" y2="18" stroke="var(--ico-teal)"/></svg>`;
+      }
+      if (slug.includes("READER")) {
+        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22V5.5z" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5a2.5 2.5 0 0 1 2.5 2V5.5z" fill="var(--ico-pink)" fill-opacity="0.22" stroke="var(--ico-pink)"/></svg>`;
+      }
+      if (slug.includes("OPTIMIZ")) {
+        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9" fill="var(--ico-teal)" fill-opacity="0.18" stroke="var(--ico-teal)"/><path d="M12 12l5-5" stroke="var(--ico-amber)" stroke-width="2.2"/><circle cx="12" cy="12" r="2" fill="var(--ico-orange)" stroke="var(--ico-orange)"/></svg>`;
+      }
+      return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M13 7l-4 5h4l-1 5 4-5h-4l1-5z" fill="var(--ico-amber)" fill-opacity="0.34" stroke="var(--ico-amber)"/></svg>`;
+    }
+
+    grid.innerHTML = apps
+      .map((app) => {
+        const ico = ecoAppIconSvg(app);
+        const statusTxt = app.running ? tr("eco_running") : (app.version || tr("eco_launch"));
+        return `
+          <button class="hv-icon-tile eco-app-tile" data-launch-eco="${escapeHtml(app.slug)}" type="button">
+            ${ico}
+            <span class="hv-icon-label-slot"><span class="hv-icon-label">${escapeHtml(app.name)}</span></span>
+            <span class="eco-app-meta"><span class="eco-run-dot ${app.running ? "online" : ""}"></span><span>${escapeHtml(statusTxt)}</span></span>
+          </button>`;
+      })
+      .join("");
+
+    if (window.StormUniformIconGrid) {
+      requestAnimationFrame(() => window.StormUniformIconGrid.sync(grid));
+    }
+  }
+
+  function filterAccountsForTab(accounts) {
+    const q = accountSearchQuery.trim().toLowerCase();
+    return accounts.filter((acc) => {
+      if (q) {
+        const hay = `${acc.effective_label || ""} ${acc.email || ""} ${acc.tier || ""} ${acc.comment || ""} ${acc.recovery_email || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      const snap = acc.last_snapshot;
+      const w5 = snap ? snap.five_hour : null;
+      const ww = snap ? snap.weekly : null;
+      if (accountFilterMode === "ready") {
+        const f5 = w5 ? w5.remaining_fraction : 1;
+        const fw = ww ? ww.remaining_fraction : 1;
+        return !acc.last_error && f5 >= 0.8 && fw >= 0.2 && !(w5 && (w5.is_exhausted || w5.blocked_by_weekly)) && !(ww && ww.is_exhausted);
+      }
+      if (accountFilterMode === "resetting") {
+        const active5 = Boolean(w5 && w5.reset_time && !w5.not_started && !w5.blocked_by_weekly);
+        const activeW = Boolean(ww && ww.reset_time && !ww.not_started);
+        return active5 || activeW;
+      }
+      if (accountFilterMode === "expiring") {
+        return (acc.days_until_expiry != null && acc.days_until_expiry <= 14) ||
+               (acc.days_until_password_remind != null && acc.days_until_password_remind <= 14);
+      }
+      if (accountFilterMode === "errors") {
+        return Boolean(acc.last_error) || Boolean(w5 && w5.is_exhausted) || Boolean(ww && ww.is_exhausted);
+      }
+      return true;
+    });
+  }
+
   function renderAccountsTab() {
     const grid = document.getElementById("accountsGrid");
-    const accounts = getSortedAccounts();
-    if (accounts.length === 0) {
+    const sorted = getSortedAccounts();
+    const accounts = filterAccountsForTab(sorted);
+    const bestId = appState && appState.best_account ? appState.best_account.account_id : "";
+
+    document.querySelectorAll("[data-acc-filter]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-acc-filter") === accountFilterMode);
+    });
+
+    if (sorted.length === 0) {
       grid.innerHTML = `<div class="card"><p class="card-sub">${escapeHtml(tr("onboarding_desc"))}</p></div>`;
+      return;
+    }
+    if (accounts.length === 0) {
+      grid.innerHTML = `<div class="card"><p class="card-sub">${escapeHtml(tr("filter_empty"))}</p></div>`;
       return;
     }
 
@@ -1286,6 +1496,7 @@
               <div class="hv-card-badges">
                 <span class="pill-tag">${escapeHtml(acc.tier || "Antigravity")}</span>
                 ${active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>` : ""}
+                ${bestId && acc.id === bestId && !active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("best_account_badge"))}</span>` : ""}
               </div>
             </div>
             <div class="acc-quota-group">
@@ -1371,7 +1582,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${appState.version || "1.0.18"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${(staticBoot && staticBoot.version) || appState.version || "1.1.0"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1415,19 +1626,36 @@
     };
   }
 
-  function renderGuideTab() {
+  function renderTelemetryOnly(ramMb, threadCount) {
+    const sbTel = document.getElementById("sbTelemetry");
+    if (!sbTel || !appState) return;
+    const ram = Number(ramMb != null ? ramMb : (appState.ram_mb || 0));
+    const threads = Number(threadCount != null ? threadCount : (appState.thread_count || 0));
+    const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
+    const parts = [];
+    if (ram > 0) {
+      parts.push(`${escapeHtml(tr("ram_label"))}: <strong>${ram} ${escapeHtml(tr("mb_unit"))}</strong>`);
+    }
+    if (threads > 0) {
+      parts.push(`${escapeHtml(tr("threads_label"))}: <strong>${threads}</strong>`);
+    }
+    parts.push(`<strong>${escapeHtml(modeLabel)}</strong>`);
+    sbTel.innerHTML = parts.join(' <span class="sb-sep">|</span> ');
+  }
+
+  function renderGuideTab(force) {
     if (!window.STORM_GUIDE) return;
     const root = document.getElementById("guideViewRoot");
-    if (root) window.STORM_GUIDE.render(root, guideAdapter());
+    if (root) window.STORM_GUIDE.render(root, guideAdapter(), !!force);
   }
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = appState.version || "1.0.18";
+    const ver = (staticBoot && staticBoot.version) || appState.version || "1.1.0";
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const ai = document.getElementById("aboutIcon");
-    if (ai && appState.app_icon_data_uri) ai.src = appState.app_icon_data_uri;
+    if (ai && staticBoot && staticBoot.app_icon_url) ai.src = staticBoot.app_icon_url;
 
     const modeLabel = appState.is_portable ? tr("portable_mode") : tr("installed_mode");
     const dataDir = appState.data_dir || "%APPDATA%\\STORM LIMITS";
@@ -1504,8 +1732,16 @@
     if (acu) acu.checked = s.auto_check_updates !== false;
     const sep = document.getElementById("setSyncEcosystemProfile");
     if (sep) sep.checked = s.sync_ecosystem_profile !== false;
+    const rm = document.getElementById("setReducedMotion");
+    if (rm) rm.checked = !!s.reduced_motion;
+    const nor = document.getElementById("setNotifyOnReset");
+    if (nor) nor.checked = s.notify_on_reset !== false;
     document.getElementById("setClientId").value = s.custom_oauth_client_id || "";
-    document.getElementById("setClientSecret").value = s.custom_oauth_client_secret || "";
+    const secInput = document.getElementById("setClientSecret");
+    if (secInput) {
+      secInput.value = "";
+      secInput.placeholder = s.has_custom_oauth_client_secret ? tr("vault_saved_mask") : "***";
+    }
 
     document.getElementById("themeChips").innerHTML = THEMES.map(
       (t) => `
@@ -1531,6 +1767,7 @@
 
     applyAppearancePreview();
     renderAboutAndSystem();
+    renderEcosystemHub();
     switchSettingsTab(activeSettingsTab);
     stormSyncAllSelects();
   }
@@ -1641,35 +1878,77 @@
     modalTotpWindowEnd = 0;
 
     openModalById("vaultModal");
-    if (acc.has_password || acc.has_totp_secret) {
-      sendIpc("vault_reveal", { id: acc.id, field: "both", mode: "edit" });
+    // Privacy (P2-401): Do NOT auto-reveal plaintext secrets into DOM inputs on modal open; reveal only on click!
+  }
+
+  function patchVaultPasswordPeek(accId) {
+    const valEl = document.querySelector(`[data-vault-pw-val="${CSS.escape(accId)}"]`);
+    if (!valEl) return;
+    const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+    const peekEntry = peekPasswords[accId];
+    valEl.textContent = peekEntry
+      ? peekEntry.value
+      : (acc && acc.has_password ? tr("vault_saved_mask") : tr("vault_not_set"));
+  }
+
+  function renderActiveTabView(force) {
+    if (!appState) return;
+    const lang = effectiveLang();
+    if (activeMainTab === "home") {
+      const homeKey = `${lang}|${appState.rev}|${appState.active_account_id}|${appState.settings.compact_mode}|${appState.settings.account_sort}`;
+      if (force || renderFingerprints.hero !== homeKey) {
+        renderFingerprints.hero = homeKey;
+        renderHero();
+        renderBestAccountBar();
+        renderQuickStrip();
+        renderActiveAccountDetails();
+        renderWhenResetCards();
+      }
+    } else if (activeMainTab === "accounts") {
+      const accKey = `${lang}|${appState.rev}|${appState.active_account_id}|${appState.settings.account_sort}|${accountSearchQuery}|${accountFilterMode}`;
+      if (force || renderFingerprints.accounts !== accKey) {
+        renderFingerprints.accounts = accKey;
+        renderBestAccountBar();
+        renderAccountsTab();
+      }
+    } else if (activeMainTab === "whenreset") {
+      const wrKey = `${lang}|${JSON.stringify(appState.whenreset || null)}`;
+      if (force || renderFingerprints.whenreset !== wrKey) {
+        renderFingerprints.whenreset = wrKey;
+        renderWhenResetCards();
+      }
+    } else if (activeMainTab === "guide") {
+      renderGuideTab(force);
     }
   }
 
-  function renderAll() {
+  function renderAll(force) {
     if (!appState) return;
-    document.getElementById("titleText").textContent = `STORM LIMITS ${appState.version || "1.0.18"}`;
-    if (appState.app_icon_data_uri) {
-      document.getElementById("titleIcon").src = appState.app_icon_data_uri;
-      document.getElementById("bodyIcon").src = appState.app_icon_data_uri;
-    }
+    const ver = (staticBoot && staticBoot.version) || appState.version || "1.1.0";
+    document.getElementById("titleText").textContent = `STORM LIMITS ${ver}`;
 
     document.getElementById("syncDot").classList.toggle("syncing", !!appState.is_refreshing);
     document.getElementById("refreshSvg").classList.toggle("spinning", !!appState.is_refreshing);
     document.getElementById("oauthModal").classList.toggle("hidden", !appState.oauth_in_progress);
 
     applyThemeAndSettings(appState.settings);
-    translateStaticUi();
+    translateStaticUi(!!force);
     renderGlobalAlert();
-    renderSidebarAccounts();
-    renderSidebarStatusCard();
-    renderHero();
-    renderQuickStrip();
-    renderActiveAccountDetails();
-    renderWhenResetCards();
-    renderAccountsTab();
-    renderGuideTab();
-    renderSettingsModal();
+
+    const sbKey = `${effectiveLang()}|${appState.rev}|${appState.active_account_id}|${appState.settings.account_sort}|${appState.settings.compact_mode}`;
+    if (force || renderFingerprints.sidebar !== sbKey) {
+      renderFingerprints.sidebar = sbKey;
+      renderSidebarAccounts();
+      renderSidebarStatusCard();
+    }
+
+    renderActiveTabView(!!force);
+
+    // Skip rebuilding Settings modal DOM while it is closed (P0-301)
+    const sm = document.getElementById("settingsModal");
+    if (sm && !sm.classList.contains("hidden")) {
+      renderSettingsModal();
+    }
     renderStatusBar();
   }
 
@@ -1678,11 +1957,15 @@
     const next = Object.assign({}, appState.settings, patch);
     appState.settings = next;
     applyThemeAndSettings(next);
-    translateStaticUi();
+    translateStaticUi(Boolean(patch.language));
     renderSidebarStatusCard();
-    renderGuideTab();
+    if (patch.language) {
+      renderAll(true);
+    } else if (activeMainTab === "guide") {
+      renderGuideTab(false);
+    }
     renderStatusBar();
-    sendIpc("update_settings", next);
+    sendIpc("update_settings", patch);
   }
 
   function switchTab(tab) {
@@ -1695,7 +1978,7 @@
     document.getElementById("tabWhenReset").classList.toggle("active", activeMainTab === "whenreset");
     const tg = document.getElementById("tabGuide");
     if (tg) tg.classList.toggle("active", activeMainTab === "guide");
-    if (activeMainTab === "guide") renderGuideTab();
+    renderActiveTabView(true);
   }
 
   const ALL_MODAL_IDS = ["exitConfirmModal", "deleteConfirmModal", "updateErrorModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
@@ -1852,7 +2135,7 @@
   function openUpdateModal(info) {
     activeUpdateInfo = info;
     activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.0.18").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "1.1.0").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
@@ -1968,10 +2251,10 @@
       }
       const timer = setTimeout(() => {
         delete peekPasswords[data.id];
-        renderHero();
+        patchVaultPasswordPeek(data.id);
       }, 5000);
       peekPasswords[data.id] = { value: data.password, timer };
-      renderHero();
+      patchVaultPasswordPeek(data.id);
       return;
     }
     if (data.mode === "copy_password") {
@@ -1983,17 +2266,79 @@
       return;
     }
     if (data.mode === "edit" && document.getElementById("vAccId").value === data.id) {
-      if (data.password) document.getElementById("vPassword").value = data.password;
+      if (data.password) {
+        const pwEl = document.getElementById("vPassword");
+        const pwBtn = document.getElementById("btnTogglePwVis");
+        pwEl.value = data.password;
+        setSecretToggleState(pwEl, pwBtn, true);
+      }
       if (data.totp_secret) {
-        document.getElementById("vTotpSecret").value = data.totp_secret;
+        const totpEl = document.getElementById("vTotpSecret");
+        const totpBtn = document.getElementById("btnToggleTotpVis");
+        totpEl.value = data.totp_secret;
+        setSecretToggleState(totpEl, totpBtn, true);
         sendIpc("totp_preview", { secret: data.totp_secret });
       }
     }
   };
 
+  window.__stormInitStatic = function (boot) {
+    staticBoot = boot || null;
+    if (boot && boot.app_icon_url) {
+      const ti = document.getElementById("titleIcon");
+      const bi = document.getElementById("bodyIcon");
+      const ai = document.getElementById("aboutIcon");
+      if (ti) ti.src = boot.app_icon_url;
+      if (bi) bi.src = boot.app_icon_url;
+      if (ai) ai.src = boot.app_icon_url;
+    }
+  };
+
+  window.__stormPatchTelemetry = function (ramMb, threadCount) {
+    if (appState) {
+      appState.ram_mb = ramMb;
+      appState.thread_count = threadCount;
+    }
+    renderTelemetryOnly(ramMb, threadCount);
+  };
+
+  window.__stormPatchTotp = function (patch) {
+    if (!patch || !patch.account_id) return;
+    if (appState && appState.accounts) {
+      const acc = appState.accounts.find((a) => a.id === patch.account_id);
+      if (acc) {
+        acc.totp_code = patch.totp_code;
+        acc.totp_next_code = patch.totp_next_code;
+        acc.totp_window_end_unix = patch.totp_window_end_unix;
+      }
+    }
+    const box = document.querySelector(`[data-totp-acc="${CSS.escape(patch.account_id)}"]`);
+    if (box) {
+      box.setAttribute("data-totp-end", String(patch.totp_window_end_unix || 0));
+      const btn = box.querySelector(".totp-code-btn");
+      if (btn && patch.totp_code) btn.textContent = patch.totp_code;
+    }
+  };
+
+  window.__stormNavigate = function (target) {
+    if (target === "settings") {
+      renderSettingsModal();
+      openModalById("settingsModal");
+    } else if (target === "accounts" || target === "whenreset" || target === "home" || target === "guide") {
+      switchTab(target);
+    }
+  };
+
+  window.__stormDragState = function (active) {
+    const ov = document.getElementById("globalDropOverlay");
+    const dz = document.getElementById("backupDropzone");
+    if (ov) ov.classList.toggle("hidden", !active);
+    if (dz) dz.classList.toggle("drag-over", !!active);
+  };
+
   window.__stormReceiveState = function (payload) {
     appState = payload;
-    renderAll();
+    renderAll(false);
     if (!uiReadySent) {
       uiReadySent = true;
       requestAnimationFrame(() => requestAnimationFrame(() => sendIpc("ui_ready")));
@@ -2002,6 +2347,11 @@
 
   window.__stormToast = function (kind, text) {
     const stack = document.getElementById("toastStack");
+    if (!stack) return;
+    // Cap visible toast stack at 4 (P2-302)
+    while (stack.childElementCount >= 4) {
+      stack.firstElementChild.remove();
+    }
     const el = document.createElement("div");
     el.className = `toast ${kind || "info"}`;
     el.textContent = text;
@@ -2011,11 +2361,18 @@
     }, 4500);
   };
 
-  setInterval(() => {
+  window.__stormToastI18n = function (kind, key, args) {
+    window.__stormToast(kind, tr(key, args));
+  };
+
+  function runCountdownTick() {
+    if (!isWindowVisible || document.hidden) return;
     document.querySelectorAll("[data-countdown-iso]").forEach((el) => {
+      if (el.offsetParent === null) return;
       const iso = el.getAttribute("data-countdown-iso");
       if (iso) {
-        el.textContent = formatCountdown(iso);
+        const txt = formatCountdown(iso);
+        if (el.textContent !== txt) el.textContent = txt;
       }
     });
 
@@ -2026,6 +2383,7 @@
     let needRefresh = false;
 
     document.querySelectorAll("[data-totp-acc]").forEach((box) => {
+      if (box.offsetParent === null) return;
       const endSec = parseInt(box.getAttribute("data-totp-end"), 10) || 0;
       if (endSec > 0 && nowSec >= endSec && lastTotpRefreshWindow !== endSec) {
         lastTotpRefreshWindow = endSec;
@@ -2064,7 +2422,29 @@
         }
       }
     }
-  }, 1000);
+  }
+
+  function syncTickerActivity() {
+    const active = isWindowVisible && !document.hidden;
+    document.body.classList.toggle("app-hidden", !active);
+    if (active) {
+      if (!tickerIntervalId) {
+        runCountdownTick();
+        tickerIntervalId = setInterval(runCountdownTick, 1000);
+      }
+    } else if (tickerIntervalId) {
+      clearInterval(tickerIntervalId);
+      tickerIntervalId = null;
+    }
+  }
+
+  window.__stormWindowVisibility = function (visible) {
+    isWindowVisible = !!visible;
+    syncTickerActivity();
+  };
+
+  document.addEventListener("visibilitychange", syncTickerActivity);
+  syncTickerActivity();
 
   document.addEventListener("mousedown", (e) => {
     if (e.button !== 0 || e.detail !== 1) return;
@@ -2092,21 +2472,57 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    const inEditable = tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable);
+    const anyModalOpen = ALL_MODAL_IDS.concat(["oauthModal"]).some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains("hidden");
+    });
+
     if (e.key === "Escape") {
       closeTopmostModal();
-    } else if (e.key === "F1") {
+      return;
+    }
+    if (e.key === "F1") {
       e.preventDefault();
       closeTopmostModal();
       switchTab("guide");
-    } else if (activeMainTab === "guide" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
-      const anyModalOpen = ALL_MODAL_IDS.concat(["oauthModal"]).some((id) => {
-        const el = document.getElementById(id);
-        return el && !el.classList.contains("hidden");
-      });
-      if (!anyModalOpen && window.STORM_GUIDE) {
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "k") {
         e.preventDefault();
-        window.STORM_GUIDE.step(e.key === "ArrowRight" ? 1 : -1, guideAdapter());
+        closeTopmostModal();
+        switchTab("accounts");
+        const inp = document.getElementById("accountSearchInput");
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+        return;
       }
+      if (k === "r") {
+        e.preventDefault();
+        sendIpc("refresh_all");
+        return;
+      }
+      if (e.key === ",") {
+        e.preventDefault();
+        renderSettingsModal();
+        openModalById("settingsModal");
+        return;
+      }
+    }
+    if (!inEditable && !anyModalOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === "1") { switchTab("home"); return; }
+      if (e.key === "2") { switchTab("accounts"); return; }
+      if (e.key === "3") { switchTab("whenreset"); return; }
+      if (e.key === "4") { switchTab("guide"); return; }
+    }
+    if (activeMainTab === "guide" && (e.key === "ArrowRight" || e.key === "ArrowLeft") && !anyModalOpen && !inEditable && window.STORM_GUIDE) {
+      e.preventDefault();
+      window.STORM_GUIDE.step(e.key === "ArrowRight" ? 1 : -1, guideAdapter());
     }
   });
 
@@ -2236,7 +2652,7 @@
       if (peekPasswords[accId]) {
         clearTimeout(peekPasswords[accId].timer);
         delete peekPasswords[accId];
-        renderHero();
+        patchVaultPasswordPeek(accId);
       } else {
         sendIpc("vault_reveal", { id: accId, field: "password", mode: "peek" });
       }
@@ -2258,14 +2674,33 @@
         if (secs <= 2 && acc.totp_next_code) {
           const nextRaw = acc.totp_next_code.replace(/\s+/g, "");
           setTimeout(() => {
-            sendIpc("copy_text", { text: nextRaw });
+            sendIpc("copy_text", { text: nextRaw, sensitive: true });
             window.__stormToast("success", tr("vault_smart_wait"));
           }, secs * 1000 + 150);
         } else {
-          sendIpc("copy_text", { text: acc.totp_code.replace(/\s+/g, "") });
+          sendIpc("copy_text", { text: acc.totp_code.replace(/\s+/g, ""), sensitive: true });
           window.__stormToast("success", tr("vault_copied"));
         }
       }
+      return;
+    }
+
+    const filterBtn = e.target.closest("[data-acc-filter]");
+    if (filterBtn) {
+      accountFilterMode = filterBtn.getAttribute("data-acc-filter") || "all";
+      renderAccountsTab();
+      return;
+    }
+
+    const launchEcoBtn = e.target.closest("[data-launch-eco]");
+    if (launchEcoBtn) {
+      sendIpc("launch_ecosystem_app", { slug: launchEcoBtn.getAttribute("data-launch-eco") });
+      return;
+    }
+
+    if (e.target.closest("#btnBestSwitchHome") || e.target.closest("#btnSelectBestAccounts")) {
+      sendIpc("select_best_account");
+      switchTab("home");
       return;
     }
 
@@ -2420,13 +2855,25 @@
   document.getElementById("btnTogglePwVis").addEventListener("click", () => {
     const el = document.getElementById("vPassword");
     const btn = document.getElementById("btnTogglePwVis");
-    setSecretToggleState(el, btn, el.type === "password");
+    const accId = document.getElementById("vAccId").value;
+    const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+    if (el.type === "password" && !el.value && acc && acc.has_password) {
+      sendIpc("vault_reveal", { id: accId, field: "password", mode: "edit" });
+    } else {
+      setSecretToggleState(el, btn, el.type === "password");
+    }
   });
 
   document.getElementById("btnToggleTotpVis").addEventListener("click", () => {
     const el = document.getElementById("vTotpSecret");
     const btn = document.getElementById("btnToggleTotpVis");
-    setSecretToggleState(el, btn, el.type === "password");
+    const accId = document.getElementById("vAccId").value;
+    const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
+    if (el.type === "password" && !el.value && acc && acc.has_totp_secret) {
+      sendIpc("vault_reveal", { id: accId, field: "totp_secret", mode: "edit" });
+    } else {
+      setSecretToggleState(el, btn, el.type === "password");
+    }
   });
 
   document.getElementById("btnClearPwRemind").addEventListener("click", () => {
@@ -2488,7 +2935,7 @@
   });
   document.getElementById("btnCancelOAuth").addEventListener("click", () => sendIpc("oauth_cancel"));
   document.getElementById("btnBannerRefresh").addEventListener("click", () => sendIpc("refresh_all"));
-  document.getElementById("btnBannerOpenWr").addEventListener("click", () => sendIpc("open_url", { url: "https://whenreset.dev/ru/gemini" }));
+  document.getElementById("btnBannerOpenWr").addEventListener("click", () => sendIpc("open_url", { url: whenResetUrl() }));
   document.getElementById("btnBannerDismiss").addEventListener("click", () => {
     if (appState && appState.whenreset) {
       appState.whenreset.is_new_unseen = false;
@@ -2500,8 +2947,17 @@
     if (navDot) navDot.classList.add("hidden");
     sendIpc("ack_global_reset");
   });
-  document.getElementById("btnWrOpenSite").addEventListener("click", () => sendIpc("open_url", { url: "https://whenreset.dev/ru/gemini" }));
+  document.getElementById("btnWrOpenSite").addEventListener("click", () => sendIpc("open_url", { url: whenResetUrl() }));
   document.getElementById("btnWrForceRefresh").addEventListener("click", () => sendIpc("refresh_whenreset"));
+  const btnRefEco = document.getElementById("btnRefreshEcosystem");
+  if (btnRefEco) btnRefEco.addEventListener("click", () => sendIpc("refresh_ecosystem_apps"));
+  const searchInp = document.getElementById("accountSearchInput");
+  if (searchInp) {
+    searchInp.addEventListener("input", (e) => {
+      accountSearchQuery = e.target.value || "";
+      renderAccountsTab();
+    });
+  }
 
   document.getElementById("manualForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -2631,18 +3087,12 @@
   }
   document.getElementById("btnStartUpdate").addEventListener("click", () => {
     if (!activeUpdateInfo) return;
-    const url = activeUpdateMirror === "storm"
-      ? (activeUpdateInfo.sgw_download_url || activeUpdateInfo.download_url)
-      : (activeUpdateInfo.github_download_url || activeUpdateInfo.download_url);
-    const assetName = activeUpdateMirror === "storm"
-      ? (activeUpdateInfo.sgw_asset_name || activeUpdateInfo.asset_name)
-      : (activeUpdateInfo.github_asset_name || activeUpdateInfo.asset_name);
     const btn = document.getElementById("btnStartUpdate");
     const btnTxt = document.getElementById("btnStartUpdateText");
     if (btn) btn.disabled = true;
     if (btnTxt) btnTxt.textContent = tr("update_downloading");
     document.getElementById("updProgWrap").classList.remove("hidden");
-    sendIpc("download_update", { url, asset_name: assetName });
+    sendIpc("download_update", { mirror: activeUpdateMirror === "github" ? "github" : "sgw" });
   });
   document.getElementById("btnSkipUpdate").addEventListener("click", () => {
     if (activeUpdateInfo && activeUpdateInfo.latest_version) {
@@ -2666,7 +3116,6 @@
 
   document.getElementById("setLang").addEventListener("change", (e) => {
     updateLiveSettings({ language: e.target.value });
-    renderAll();
   });
   document.getElementById("setScale").addEventListener("change", (e) => updateLiveSettings({ scale: e.target.value }));
   document.getElementById("setRefresh").addEventListener("change", (e) => updateLiveSettings({ refresh_interval_secs: parseInt(e.target.value, 10) || 180 }));
@@ -2675,8 +3124,77 @@
   document.getElementById("setAutoCheckUpdates").addEventListener("change", (e) => updateLiveSettings({ auto_check_updates: e.target.checked }));
   const sepEl = document.getElementById("setSyncEcosystemProfile");
   if (sepEl) sepEl.addEventListener("change", (e) => updateLiveSettings({ sync_ecosystem_profile: e.target.checked }));
+  const rmEl = document.getElementById("setReducedMotion");
+  if (rmEl) rmEl.addEventListener("change", (e) => updateLiveSettings({ reduced_motion: e.target.checked }));
+  const norEl = document.getElementById("setNotifyOnReset");
+  if (norEl) norEl.addEventListener("change", (e) => updateLiveSettings({ notify_on_reset: e.target.checked }));
   document.getElementById("setClientId").addEventListener("change", (e) => updateLiveSettings({ custom_oauth_client_id: e.target.value || null }));
-  document.getElementById("setClientSecret").addEventListener("change", (e) => updateLiveSettings({ custom_oauth_client_secret: e.target.value || null }));
+  document.getElementById("setClientSecret").addEventListener("change", (e) => {
+    const val = (e.target.value || "").trim();
+    if (val) {
+      updateLiveSettings({ custom_oauth_client_secret: val });
+    } else {
+      updateLiveSettings({ clear_custom_oauth_client_secret: true });
+    }
+  });
+
+  // Law 71 End-to-End HTML5 Drag-and-Drop JSON Backup Import (File.text(), zero file.path!)
+  (function bindLaw71JsonDrop() {
+    let dragDepth = 0;
+    const handleFiles = async (files) => {
+      if (!files || !files.length) return;
+      const file = files[0];
+      const name = String(file.name || "").toLowerCase();
+      if (!name.endsWith(".json")) {
+        window.__stormToast("error", tr("toast_drop_json_only"));
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        window.__stormToast("error", tr("toast_drop_too_large"));
+        return;
+      }
+      try {
+        const text = await file.text();
+        sendIpc("import_backup_json", { json: text });
+      } catch (_) {
+        window.__stormToast("error", tr("toast_drop_read_error"));
+      }
+    };
+
+    window.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      dragDepth++;
+      window.__stormDragState(true);
+    });
+    window.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    });
+    window.addEventListener("dragleave", (e) => {
+      e.preventDefault();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) window.__stormDragState(false);
+    });
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      window.__stormDragState(false);
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleFiles(e.dataTransfer.files);
+      }
+    });
+
+    const dz = document.getElementById("backupDropzone");
+    if (dz) {
+      dz.addEventListener("click", () => sendIpc("import_backup"));
+      dz.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          sendIpc("import_backup");
+        }
+      });
+    }
+  })();
 
   (function bindAppearanceLivePreview() {
     const groups = [

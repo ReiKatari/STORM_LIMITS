@@ -63,9 +63,15 @@
   const Guide = {
     chapterIdx: 0,
     pinIdx: 0,
+    lastRenderKey: "",
 
-    render(root, app) {
+    render(root, app, force) {
       if (!root) return;
+      const langKey = (document.documentElement.lang || "en") + ":" + this.chapterIdx + ":" + this.pinIdx;
+      if (!force && this.lastRenderKey === langKey && root.childElementCount > 0) {
+        return;
+      }
+      this.lastRenderKey = langKey;
       const ch = CHAPTERS[this.chapterIdx] || CHAPTERS[0];
       const activePin = ch.pins[this.pinIdx] || ch.pins[0];
 
@@ -93,6 +99,10 @@
             </div>
             <div class="guide-kb-strip">
               <strong class="guide-kb-title">${app.esc(app.t("kb_title"))}:</strong>
+              <span><kbd>Ctrl+K</kbd> ${app.esc(app.t("kb_search"))}</span>
+              <span><kbd>Ctrl+R</kbd> ${app.esc(app.t("kb_refresh"))}</span>
+              <span><kbd>Ctrl+,</kbd> ${app.esc(app.t("tip_settings"))}</span>
+              <span><kbd>1-4</kbd> ${app.esc(app.t("kb_tabs"))}</span>
               <span><kbd>F1</kbd> ${app.esc(app.t("kb_guide_f1"))}</span>
               <span><kbd>&larr;/&rarr;</kbd> ${app.esc(app.t("kb_guide_arrows"))}</span>
               <span><kbd>Esc</kbd> ${app.esc(app.t("kb_esc"))}</span>
@@ -122,24 +132,24 @@
         b.onclick = () => {
           this.chapterIdx = Number(b.dataset.gch);
           this.pinIdx = 0;
-          this.render(root, app);
+          this.render(root, app, true);
         };
       });
       root.querySelectorAll("[data-gpin]").forEach((el) => {
         el.onclick = () => {
           this.pinIdx = Number(el.dataset.gpin);
-          this.render(root, app);
+          this.render(root, app, true);
         };
       });
       const prev = document.getElementById("btnGuidePrev");
       if (prev) prev.onclick = () => {
         this.pinIdx = (this.pinIdx - 1 + ch.pins.length) % ch.pins.length;
-        this.render(root, app);
+        this.render(root, app, true);
       };
       const next = document.getElementById("btnGuideNext");
       if (next) next.onclick = () => {
         this.pinIdx = (this.pinIdx + 1) % ch.pins.length;
-        this.render(root, app);
+        this.render(root, app, true);
       };
       const jump = document.getElementById("btnGuideJump");
       if (jump) jump.onclick = () => {
@@ -155,7 +165,7 @@
       const ch = CHAPTERS[this.chapterIdx] || CHAPTERS[0];
       this.pinIdx = (this.pinIdx + delta + ch.pins.length) % ch.pins.length;
       const root = document.getElementById("guideViewRoot");
-      if (root) this.render(root, app);
+      if (root) this.render(root, app, true);
     }
   };
 

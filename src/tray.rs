@@ -20,8 +20,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
 };
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
@@ -39,6 +39,7 @@ use crate::models::{theme_tray_colors, TrayThemeColors, UserEvent};
 const WM_TRAY_ICON: u32 = WM_APP + 42;
 const WM_UPDATE_TOOLTIP: u32 = WM_APP + 43;
 const WM_EXIT_TRAY_THREAD: u32 = WM_APP + 44;
+const WM_SHOW_BALLOON: u32 = WM_APP + 45;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const CMD_OPEN: usize = 1001;
@@ -63,6 +64,7 @@ struct TraySharedState {
     colors: TrayThemeColors,
     language: String,
     tooltip: String,
+    balloon: Option<(String, String)>,
 }
 
 pub struct TrayHandle {
@@ -78,12 +80,32 @@ impl TrayHandle {
         }
     }
 
+    /// Deduplicates `Shell_NotifyIconW(NIM_MODIFY)` calls when tooltip text is unchanged (P1-202).
     pub fn update_tooltip(&self, tooltip: &str) {
+        let changed = if let Ok(mut s) = self.shared.lock() {
+            if s.tooltip == tooltip {
+                false
+            } else {
+                s.tooltip = tooltip.to_string();
+                true
+            }
+        } else {
+            false
+        };
+        if changed {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_UPDATE_TOOLTIP, 0, 0);
+            }
+        }
+    }
+
+    /// Shows a native Windows tray balloon notification (`NIF_INFO`, P1-503).
+    pub fn show_balloon(&self, title: &str, body: &str) {
         if let Ok(mut s) = self.shared.lock() {
-            s.tooltip = tooltip.to_string();
+            s.balloon = Some((title.to_string(), body.to_string()));
         }
         unsafe {
-            PostMessageW(self.hwnd as HWND, WM_UPDATE_TOOLTIP, 0, 0);
+            PostMessageW(self.hwnd as HWND, WM_SHOW_BALLOON, 0, 0);
         }
     }
 
@@ -101,6 +123,73 @@ struct ThreadCtx {
     menu_hwnd: HWND,
     hovered_idx: i32,
     tracking_mouse: bool,
+    cached_dpi: u32,
+    cached_font_bold: HFONT,
+    cached_font_norm: HFONT,
+}
+
+impl ThreadCtx {
+    unsafe fn ensure_fonts(&mut self, hwnd: HWND) -> (HFONT, HFONT) {
+        let dpi = {
+            let d = GetDpiForWindow(hwnd);
+            if d == 0 { 96 } else { d }
+        };
+        if self.cached_dpi == dpi
+            && !self.cached_font_bold.is_null()
+            && !self.cached_font_norm.is_null()
+        {
+            return (self.cached_font_bold, self.cached_font_norm);
+        }
+        self.destroy_fonts();
+        let font_height_9pt = -((9 * dpi as i32 + 36) / 72);
+        let font_name = to_wide("Segoe UI");
+        self.cached_font_bold = CreateFontW(
+            font_height_9pt,
+            0,
+            0,
+            0,
+            FW_BOLD as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            OUT_DEFAULT_PRECIS as u32,
+            CLIP_DEFAULT_PRECIS as u32,
+            CLEARTYPE_QUALITY as u32,
+            (DEFAULT_PITCH | FF_SWISS) as u32,
+            font_name.as_ptr(),
+        );
+        self.cached_font_norm = CreateFontW(
+            font_height_9pt,
+            0,
+            0,
+            0,
+            FW_NORMAL as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            OUT_DEFAULT_PRECIS as u32,
+            CLIP_DEFAULT_PRECIS as u32,
+            CLEARTYPE_QUALITY as u32,
+            (DEFAULT_PITCH | FF_SWISS) as u32,
+            font_name.as_ptr(),
+        );
+        self.cached_dpi = dpi;
+        (self.cached_font_bold, self.cached_font_norm)
+    }
+
+    unsafe fn destroy_fonts(&mut self) {
+        if !self.cached_font_bold.is_null() {
+            DeleteObject(self.cached_font_bold);
+            self.cached_font_bold = ptr::null_mut();
+        }
+        if !self.cached_font_norm.is_null() {
+            DeleteObject(self.cached_font_norm);
+            self.cached_font_norm = ptr::null_mut();
+        }
+        self.cached_dpi = 0;
+    }
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -323,6 +412,7 @@ pub fn spawn_tray(
         colors: theme_tray_colors(theme, accent),
         language: language.to_string(),
         tooltip: "STORM LIMITS".to_string(),
+        balloon: None,
     }));
     let shared_clone = Arc::clone(&shared);
     let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
@@ -417,6 +507,9 @@ pub fn spawn_tray(
                 menu_hwnd,
                 hovered_idx: -1,
                 tracking_mouse: false,
+                cached_dpi: 0,
+                cached_font_bold: ptr::null_mut(),
+                cached_font_norm: ptr::null_mut(),
             });
             let ctx_ptr = Box::into_raw(ctx);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
@@ -431,7 +524,8 @@ pub fn spawn_tray(
                 DispatchMessageW(&msg);
             }
 
-            let _ = Box::from_raw(ctx_ptr);
+            let mut boxed = Box::from_raw(ctx_ptr);
+            boxed.destroy_fonts();
         })
         .expect("Failed to spawn tray thread");
 
@@ -620,7 +714,7 @@ unsafe extern "system" fn menu_wnd_proc(
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
             if !ctx_ptr.is_null() && !hdc.is_null() {
-                let ctx = &*ctx_ptr;
+                let ctx = &mut *ctx_ptr;
                 let (colors, lang) = ctx
                     .shared
                     .lock()
@@ -653,44 +747,7 @@ unsafe extern "system" fn menu_wnd_proc(
                 SelectObject(mem_dc, old_pen);
                 DeleteObject(border_pen);
 
-                let dpi = {
-                    let d = GetDpiForWindow(hwnd);
-                    if d == 0 { 96 } else { d }
-                };
-                let font_height_9pt = -((9 * dpi as i32 + 36) / 72);
-                let font_name = to_wide("Segoe UI");
-                let font_bold: HFONT = CreateFontW(
-                    font_height_9pt,
-                    0,
-                    0,
-                    0,
-                    FW_BOLD as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET as u32,
-                    OUT_DEFAULT_PRECIS as u32,
-                    CLIP_DEFAULT_PRECIS as u32,
-                    CLEARTYPE_QUALITY as u32,
-                    (DEFAULT_PITCH | FF_SWISS) as u32,
-                    font_name.as_ptr(),
-                );
-                let font_norm: HFONT = CreateFontW(
-                    font_height_9pt,
-                    0,
-                    0,
-                    0,
-                    FW_NORMAL as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET as u32,
-                    OUT_DEFAULT_PRECIS as u32,
-                    CLIP_DEFAULT_PRECIS as u32,
-                    CLEARTYPE_QUALITY as u32,
-                    (DEFAULT_PITCH | FF_SWISS) as u32,
-                    font_name.as_ptr(),
-                );
+                let (font_bold, font_norm) = ctx.ensure_fonts(hwnd);
 
                 SetBkMode(mem_dc, TRANSPARENT as i32);
                 SetTextColor(mem_dc, colors.text);
@@ -760,9 +817,6 @@ unsafe extern "system" fn menu_wnd_proc(
                     }
                 }
 
-                DeleteObject(font_bold);
-                DeleteObject(font_norm);
-
                 BitBlt(hdc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY);
                 SelectObject(mem_dc, old_bmp);
                 DeleteObject(mem_bmp);
@@ -805,8 +859,30 @@ unsafe extern "system" fn tray_wnd_proc(
                     .lock()
                     .map(|s| s.tooltip.clone())
                     .unwrap_or_else(|_| "STORM LIMITS".to_string());
+                ctx.nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 write_tip(&mut ctx.nid, &tip);
                 Shell_NotifyIconW(NIM_MODIFY, &ctx.nid);
+            }
+            0
+        }
+        WM_SHOW_BALLOON => {
+            if !ctx_ptr.is_null() {
+                let ctx = &mut *ctx_ptr;
+                let pending = ctx.shared.lock().ok().and_then(|mut s| s.balloon.take());
+                if let Some((title, body)) = pending {
+                    ctx.nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO;
+                    ctx.nid.dwInfoFlags = NIIF_INFO;
+                    ctx.nid.szInfoTitle.fill(0);
+                    for (i, ch) in title.encode_utf16().take(63).enumerate() {
+                        ctx.nid.szInfoTitle[i] = ch;
+                    }
+                    ctx.nid.szInfo.fill(0);
+                    for (i, ch) in body.encode_utf16().take(255).enumerate() {
+                        ctx.nid.szInfo[i] = ch;
+                    }
+                    Shell_NotifyIconW(NIM_MODIFY, &ctx.nid);
+                    ctx.nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+                }
             }
             0
         }

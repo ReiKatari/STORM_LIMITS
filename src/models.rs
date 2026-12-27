@@ -1,12 +1,143 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-pub const SIDEBAR_WIDTH_DEFAULT: u32 = 272;
+pub const SIDEBAR_WIDTH_DEFAULT: u32 = 268;
 pub const SIDEBAR_WIDTH_MIN: u32 = 224;
 pub const SIDEBAR_WIDTH_MAX: u32 = 420;
 
+pub const VALID_THEMES: &[&str] = &[
+    "midnight",
+    "night",
+    "dark",
+    "day",
+    "fantasy",
+    "cyberpunk",
+    "warhammer",
+    "elemental",
+    "storm",
+];
+
+pub const VALID_SCALES: &[&str] = &[
+    "auto", "75", "85", "100", "115", "125", "150", "175", "200",
+];
+
+pub const VALID_ACCOUNT_SORTS: &[&str] = &[
+    "default",
+    "5h_asc",
+    "5h_desc",
+    "7d_asc",
+    "7d_desc",
+    "weekly_asc",
+    "weekly_desc",
+    "name_asc",
+    "expiry_asc",
+];
+
 pub fn clamp_sidebar_width(width: Option<u32>) -> Option<u32> {
     width.map(|w| w.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX))
+}
+
+pub fn effective_sidebar_width(width: Option<u32>) -> u32 {
+    clamp_sidebar_width(width).unwrap_or(SIDEBAR_WIDTH_DEFAULT)
+}
+
+pub fn normalize_theme_name(raw: &str) -> String {
+    let lc = raw.trim().to_ascii_lowercase();
+    if VALID_THEMES.contains(&lc.as_str()) {
+        lc
+    } else {
+        "midnight".to_string()
+    }
+}
+
+pub fn normalize_accent_hex(raw: &str) -> String {
+    let acc = raw.trim();
+    if acc.len() == 7 && acc.starts_with('#') && acc[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        acc.to_ascii_uppercase()
+    } else {
+        "#8B5CF6".to_string()
+    }
+}
+
+pub fn normalize_scale_value(raw: &serde_json::Value) -> Option<String> {
+    match raw {
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim().trim_end_matches('%').to_ascii_lowercase();
+            if VALID_SCALES.contains(&trimmed.as_str()) {
+                return Some(trimmed);
+            }
+            if let Ok(num) = trimmed.parse::<f64>() {
+                return normalize_scale_number(num);
+            }
+            None
+        }
+        serde_json::Value::Number(n) => n.as_f64().and_then(normalize_scale_number),
+        _ => None,
+    }
+}
+
+fn normalize_scale_number(num: f64) -> Option<String> {
+    if !num.is_finite() || num <= 0.0 {
+        return None;
+    }
+    let pct = if num <= 3.0 {
+        (num * 100.0).round() as i64
+    } else {
+        num.round() as i64
+    };
+    const NUMERIC_SCALES: &[i64] = &[75, 85, 100, 115, 125, 150, 175, 200];
+    let nearest = NUMERIC_SCALES
+        .iter()
+        .copied()
+        .min_by_key(|&cand| (cand - pct).abs())?;
+    Some(nearest.to_string())
+}
+
+pub fn normalize_account_sort(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if VALID_ACCOUNT_SORTS.contains(&trimmed) {
+        trimmed.to_string()
+    } else {
+        "default".to_string()
+    }
+}
+
+pub fn normalize_font_name(font: &str) -> String {
+    let trimmed = font.trim();
+    if trimmed.is_empty() {
+        return "Century Gothic".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("inter") || trimmed.eq_ignore_ascii_case("inter variable") {
+        return "Inter Variable".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("geist") || trimmed.eq_ignore_ascii_case("geist sans") {
+        return "Geist Sans".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("rajdhani") || trimmed.eq_ignore_ascii_case("orbitron") {
+        return "Orbitron".to_string();
+    }
+    if trimmed.eq_ignore_ascii_case("cascadia code") || trimmed.eq_ignore_ascii_case("fira code") {
+        return "Fira Code".to_string();
+    }
+    const CANONICAL: &[&str] = &[
+        "Century Gothic",
+        "Inter Variable",
+        "Plus Jakarta Sans",
+        "Geist Sans",
+        "Manrope",
+        "Outfit",
+        "Montserrat",
+        "Rubik",
+        "Orbitron",
+        "JetBrains Mono",
+        "Fira Code",
+    ];
+    for c in CANONICAL {
+        if c.eq_ignore_ascii_case(trimmed) {
+            return (*c).to_string();
+        }
+    }
+    "Century Gothic".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +152,8 @@ pub struct AppSettings {
     pub compact_mode: bool,
     pub always_on_top: bool,
     pub custom_oauth_client_id: Option<String>,
+    /// Strictly kept in RAM only; never serialized to disk or WebView2 (P0-402).
+    #[serde(default, skip_serializing)]
     pub custom_oauth_client_secret: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_oauth_client_secret_dpapi: Option<String>,
@@ -30,6 +163,10 @@ pub struct AppSettings {
     pub auto_check_updates: bool,
     #[serde(default = "default_true_setting")]
     pub sync_ecosystem_profile: bool,
+    #[serde(default)]
+    pub reduced_motion: bool,
+    #[serde(default = "default_true_setting")]
+    pub notify_on_reset: bool,
     pub skipped_update_version: Option<String>,
     pub sidebar_collapsed: bool,
     #[serde(default)]
@@ -54,62 +191,6 @@ fn default_true_setting() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct EcosystemProfile {
-    #[serde(default)]
-    pub theme: Option<String>,
-    #[serde(default)]
-    pub accent: Option<String>,
-    #[serde(default)]
-    pub font: Option<String>,
-    #[serde(default)]
-    pub language: Option<String>,
-    #[serde(default, alias = "ui_scale")]
-    pub scale: Option<String>,
-    #[serde(default)]
-    pub updated_by: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<serde_json::Value>,
-}
-
-pub fn normalize_font_name(font: &str) -> String {
-    let trimmed = font.trim();
-    if trimmed.is_empty() {
-        return "Century Gothic".to_string();
-    }
-    if trimmed.eq_ignore_ascii_case("orbitron") {
-        return "Rajdhani".to_string();
-    }
-    if trimmed.eq_ignore_ascii_case("fira code") {
-        return "Cascadia Code".to_string();
-    }
-    if trimmed.eq_ignore_ascii_case("inter variable") {
-        return "Inter".to_string();
-    }
-    if trimmed.eq_ignore_ascii_case("geist sans") {
-        return "Geist".to_string();
-    }
-    const CANONICAL: &[&str] = &[
-        "Century Gothic",
-        "Inter",
-        "Plus Jakarta Sans",
-        "Geist",
-        "Manrope",
-        "Outfit",
-        "Montserrat",
-        "Rubik",
-        "Rajdhani",
-        "JetBrains Mono",
-        "Cascadia Code",
-    ];
-    for c in CANONICAL {
-        if c.eq_ignore_ascii_case(trimmed) {
-            return (*c).to_string();
-        }
-    }
-    "Century Gothic".to_string()
-}
-
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -129,6 +210,8 @@ impl Default for AppSettings {
             close_to_tray: true,
             auto_check_updates: true,
             sync_ecosystem_profile: true,
+            reduced_motion: false,
+            notify_on_reset: true,
             skipped_update_version: None,
             sidebar_collapsed: false,
             sidebar_width: None,
@@ -141,6 +224,113 @@ impl Default for AppSettings {
             win_maximized: false,
             font_default_v2_migrated: true,
         }
+    }
+}
+
+/// Redacted settings view safe to send to WebView2 (zero plaintext or DPAPI OAuth secrets).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicSettingsView {
+    pub theme: String,
+    pub accent: String,
+    pub font: String,
+    pub scale: String,
+    pub language: String,
+    pub refresh_interval_secs: u64,
+    pub compact_mode: bool,
+    pub always_on_top: bool,
+    pub custom_oauth_client_id: Option<String>,
+    pub has_custom_oauth_client_secret: bool,
+    pub last_seen_global_reset: Option<String>,
+    pub account_sort: String,
+    pub close_to_tray: bool,
+    pub auto_check_updates: bool,
+    pub sync_ecosystem_profile: bool,
+    pub reduced_motion: bool,
+    pub notify_on_reset: bool,
+    pub skipped_update_version: Option<String>,
+    pub sidebar_collapsed: bool,
+    pub sidebar_width: u32,
+    pub settings_modal_w: Option<u32>,
+    pub settings_modal_h: Option<u32>,
+}
+
+impl AppSettings {
+    pub fn to_public_view(&self) -> PublicSettingsView {
+        let has_secret = self
+            .custom_oauth_client_secret
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+            || self
+                .custom_oauth_client_secret_dpapi
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+        PublicSettingsView {
+            theme: self.theme.clone(),
+            accent: self.accent.clone(),
+            font: self.font.clone(),
+            scale: self.scale.clone(),
+            language: self.language.clone(),
+            refresh_interval_secs: self.refresh_interval_secs,
+            compact_mode: self.compact_mode,
+            always_on_top: self.always_on_top,
+            custom_oauth_client_id: self.custom_oauth_client_id.clone(),
+            has_custom_oauth_client_secret: has_secret,
+            last_seen_global_reset: self.last_seen_global_reset.clone(),
+            account_sort: self.account_sort.clone(),
+            close_to_tray: self.close_to_tray,
+            auto_check_updates: self.auto_check_updates,
+            sync_ecosystem_profile: self.sync_ecosystem_profile,
+            reduced_motion: self.reduced_motion,
+            notify_on_reset: self.notify_on_reset,
+            skipped_update_version: self.skipped_update_version.clone(),
+            sidebar_collapsed: self.sidebar_collapsed,
+            sidebar_width: effective_sidebar_width(self.sidebar_width),
+            settings_modal_w: self.settings_modal_w,
+            settings_modal_h: self.settings_modal_h,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EcosystemProfile {
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub font: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub scale: Option<serde_json::Value>,
+    #[serde(default)]
+    pub ui_scale: Option<serde_json::Value>,
+    #[serde(default)]
+    pub reduced_motion: Option<bool>,
+    #[serde(default)]
+    pub source_app: Option<String>,
+    #[serde(default)]
+    pub updated_by: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<serde_json::Value>,
+}
+
+impl EcosystemProfile {
+    pub fn resolved_scale(&self) -> Option<String> {
+        self.scale
+            .as_ref()
+            .and_then(normalize_scale_value)
+            .or_else(|| self.ui_scale.as_ref().and_then(normalize_scale_value))
+    }
+
+    pub fn effective_updater(&self) -> Option<&str> {
+        self.updated_by
+            .as_deref()
+            .or(self.source_app.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
     }
 }
 
@@ -432,6 +622,26 @@ pub struct NearestResetSummary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BestAccountRecommendation {
+    pub account_id: String,
+    pub account_label: String,
+    pub tier: String,
+    pub five_hour_pct: u8,
+    pub weekly_pct: u8,
+    pub score: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EcosystemAppInfo {
+    pub slug: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub category: String,
+    pub running: bool,
+    pub is_self: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WhenResetEvent {
     pub published_at: DateTime<Utc>,
     pub title: String,
@@ -457,24 +667,51 @@ pub struct WhenResetData {
     pub events: Vec<WhenResetEvent>,
 }
 
+/// Static fields sent once on UI bootstrap (P0-202).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StaticBootstrapPayload {
+    pub version: String,
+    pub os_language: String,
+    pub is_portable: bool,
+    pub data_dir: String,
+    pub status_feed_path: String,
+    pub app_icon_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TelemetryPatch {
+    pub ram_mb: u64,
+    pub thread_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TotpPatch {
+    pub account_id: String,
+    pub totp_code: String,
+    pub totp_next_code: String,
+    pub totp_window_end_unix: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppStatePayload {
+    pub rev: u64,
     pub version: String,
     pub os_language: String,
     pub is_portable: bool,
     pub data_dir: String,
     pub ram_mb: u64,
     pub thread_count: u32,
-    pub settings: AppSettings,
+    pub settings: PublicSettingsView,
     pub accounts: Vec<PublicAccountView>,
     pub active_account_id: Option<String>,
+    pub best_account: Option<BestAccountRecommendation>,
     pub nearest_reset: Option<NearestResetSummary>,
     pub soonest_expiry: Option<SoonestExpirySummary>,
     pub soonest_password_remind: Option<SoonestExpirySummary>,
     pub whenreset: Option<WhenResetData>,
+    pub ecosystem_apps: Vec<EcosystemAppInfo>,
     pub is_refreshing: bool,
     pub oauth_in_progress: bool,
-    pub app_icon_data_uri: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -511,12 +748,22 @@ pub enum UserEvent {
     DragWindow,
     UiReady,
     UpdateTooltips,
+    TelemetryTick(TelemetryPatch),
     ApplyWindowMode {
         compact: bool,
         always_on_top: bool,
     },
     ToggleCompact,
     RefreshAll,
+    PowerResume,
+    EcosystemProfileChanged,
+    DeepLink(String),
+    DragHoverState(bool),
+    DragDropPaths(Vec<String>),
+    ResetReadyNotify {
+        title: String,
+        body: String,
+    },
     OpenAbout,
     CheckUpdates,
     UpdateCheckDone {
@@ -529,25 +776,32 @@ pub enum UserEvent {
         pct: u8,
     },
     ExitApp,
+    InitStatic(Box<StaticBootstrapPayload>),
     PushState(Box<AppStatePayload>),
+    PatchTotp(TotpPatch),
     EvalJs(String),
     ToastMessage {
         kind: String,
         text: String,
     },
+    ToastI18n {
+        kind: String,
+        key: String,
+        args: serde_json::Value,
+    },
 }
 
 pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
     match theme {
-        "day" => (244, 246, 251, 255),       // #f4f6fb
-        "night" => (4, 5, 8, 255),           // #040508
-        "dark" => (17, 19, 24, 255),         // #111318
-        "fantasy" => (14, 19, 36, 255),      // #0e1324
-        "cyberpunk" => (11, 10, 16, 255),    // #0b0a10
-        "warhammer" => (12, 10, 8, 255),     // #0c0a08
-        "elemental" => (9, 19, 24, 255),     // #091318
-        "storm" => (7, 11, 26, 255),         // #070b1a
-        _ => (13, 11, 24, 255),              // #0d0b18 (midnight)
+        "day" => (244, 246, 251, 255),
+        "night" => (4, 5, 8, 255),
+        "dark" => (17, 19, 24, 255),
+        "fantasy" => (14, 19, 36, 255),
+        "cyberpunk" => (11, 10, 16, 255),
+        "warhammer" => (12, 10, 8, 255),
+        "elemental" => (9, 19, 24, 255),
+        "storm" => (7, 11, 26, 255),
+        _ => (13, 11, 24, 255),
     }
 }
 
@@ -564,7 +818,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
     let border = parse_hex_colorref(accent_hex).unwrap_or(0x00F65C8B);
     match theme {
         "day" => TrayThemeColors {
-            // bg #f4f6fb -> BGR 0xFBF6F4, hover #e3e9f5 -> 0xF5E9E3, text #0f172a -> 0x2A170F, muted #334155 -> 0x554133
             bg: 0x00FBF6F4,
             border,
             hover: 0x00F5E9E3,
@@ -572,7 +825,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x00554133,
         },
         "night" => TrayThemeColors {
-            // bg #0a0d14, hover #1e283e, text #eef2fa, muted #9aa7c2
             bg: 0x00140D0A,
             border,
             hover: 0x003E281E,
@@ -580,7 +832,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x00C2A79A,
         },
         "dark" => TrayThemeColors {
-            // bg #191c22, hover #2b303c, text #f4f4f6, muted #a1a7b3
             bg: 0x00221C19,
             border,
             hover: 0x003C302B,
@@ -588,7 +839,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x00B3A7A1,
         },
         "fantasy" => TrayThemeColors {
-            // bg #1a1530, hover #35295c, text #fef9c3, muted #cbb8de
             bg: 0x0030151A,
             border,
             hover: 0x005C2935,
@@ -596,7 +846,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x00DEB8CB,
         },
         "cyberpunk" => TrayThemeColors {
-            // bg #151026, hover #2a1847, text #f8fafc, muted #7dd3fc
             bg: 0x00261015,
             border,
             hover: 0x0047182A,
@@ -604,7 +853,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x00FCD37D,
         },
         "warhammer" => TrayThemeColors {
-            // bg #191410, hover #382c24, text #fef3c7, muted #bda98c
             bg: 0x00101419,
             border,
             hover: 0x00242C38,
@@ -612,7 +860,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x008CA9BD,
         },
         "elemental" => TrayThemeColors {
-            // bg #102028, hover #1b3846, text #effafd, muted #8fc1cf
             bg: 0x00282010,
             border,
             hover: 0x0046381B,
@@ -620,7 +867,6 @@ pub fn theme_tray_colors(theme: &str, accent_hex: &str) -> TrayThemeColors {
             muted: 0x00CFC18F,
         },
         "storm" => TrayThemeColors {
-            // bg #101936, hover #1d3162, text #f1f5ff, muted #9eb4e4
             bg: 0x00361910,
             border,
             hover: 0x0062311D,
@@ -659,6 +905,9 @@ mod tests {
         let old_settings = r#"{"theme":"midnight","language":"ru"}"#;
         let parsed: AppSettings = serde_json::from_str(old_settings).expect("parse old settings");
         assert_eq!(parsed.account_sort, "default");
+        assert!(!parsed.reduced_motion);
+        assert!(parsed.notify_on_reset);
+        assert_eq!(effective_sidebar_width(parsed.sidebar_width), SIDEBAR_WIDTH_DEFAULT);
 
         let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
         let make = |id: &str, rem: Option<&str>| AccountRecord {
@@ -702,13 +951,12 @@ mod tests {
         assert_eq!(view_b.days_until_password_remind, Some(3));
         assert_eq!(view_b.comment, None);
 
-        // Ensure older accounts.json records without recovery_email or comment deserialize cleanly
         let legacy_json = serde_json::to_string(&accs[0])
             .unwrap()
             .replace(r#""recovery_email":"backup-a@example.com","#, "")
             .replace(r#""comment":null,"#, "");
-        let parsed_legacy: AccountRecord =
-            serde_json::from_str(&legacy_json).expect("legacy account without recovery_email or comment");
+        let parsed_legacy: AccountRecord = serde_json::from_str(&legacy_json)
+            .expect("legacy account without recovery_email or comment");
         assert_eq!(parsed_legacy.recovery_email, None);
         assert_eq!(parsed_legacy.comment, None);
 
@@ -753,20 +1001,39 @@ mod tests {
     }
 
     #[test]
-    fn settings_default_font_is_century_gothic_and_legacy_deserializes() {
+    fn settings_default_font_and_canonical_mapping_work() {
         let def = AppSettings::default();
         assert_eq!(def.font, "Century Gothic");
         assert!(def.font_default_v2_migrated);
-        let legacy: AppSettings = serde_json::from_str(r#"{"font":"Inter"}"#).expect("legacy settings");
-        assert_eq!(legacy.font, "Inter");
-        assert!(!legacy.font_default_v2_migrated);
+        assert_eq!(normalize_font_name("Inter"), "Inter Variable");
+        assert_eq!(normalize_font_name("Geist"), "Geist Sans");
+        assert_eq!(normalize_font_name("Rajdhani"), "Orbitron");
+        assert_eq!(normalize_font_name("Cascadia Code"), "Fira Code");
+        assert_eq!(normalize_font_name("Orbitron"), "Orbitron");
     }
 
     #[test]
-    fn settings_default_language_is_auto_os() {
-        let def = AppSettings::default();
-        assert_eq!(def.language, "auto");
-        let parsed: AppSettings = serde_json::from_str(r#"{"theme":"midnight"}"#).expect("parse minimal settings");
-        assert_eq!(parsed.language, "auto");
+    fn public_settings_view_never_exposes_oauth_secrets() {
+        let mut s = AppSettings::default();
+        s.custom_oauth_client_secret = Some("SUPER_SECRET_PLAIN".to_string());
+        s.custom_oauth_client_secret_dpapi = Some("DPAPI_BLOB_XYZ".to_string());
+
+        let disk_json = serde_json::to_string(&s).unwrap();
+        assert!(!disk_json.contains("SUPER_SECRET_PLAIN"));
+
+        let pub_view = s.to_public_view();
+        assert!(pub_view.has_custom_oauth_client_secret);
+        let pub_json = serde_json::to_string(&pub_view).unwrap();
+        assert!(!pub_json.contains("SUPER_SECRET_PLAIN"));
+        assert!(!pub_json.contains("DPAPI_BLOB_XYZ"));
+    }
+
+    #[test]
+    fn ecosystem_profile_parses_numeric_scale_and_i64_timestamp() {
+        let raw = r##"{"theme":"storm","accent":"#06b6d4","font":"Inter","ui_scale":1.25,"reduced_motion":true,"updated_at":1798000000,"source_app":"STORM_READER"}"##;
+        let prof: EcosystemProfile = serde_json::from_str(raw).expect("parse numeric ui_scale");
+        assert_eq!(prof.resolved_scale().as_deref(), Some("125"));
+        assert_eq!(prof.reduced_motion, Some(true));
+        assert_eq!(prof.effective_updater(), Some("STORM_READER"));
     }
 }

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
 use std::ptr;
@@ -8,7 +9,6 @@ use windows_sys::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 
-// {56FDF344-FD6D-11d0-958A-006097C9A090}
 const CLSID_TASKBAR_LIST: GUID = GUID {
     data1: 0x56FDF344,
     data2: 0xFD6D,
@@ -16,7 +16,6 @@ const CLSID_TASKBAR_LIST: GUID = GUID {
     data4: [0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90],
 };
 
-// {ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf}
 const IID_ITASKBAR_LIST3: GUID = GUID {
     data1: 0xEA1AFB91,
     data2: 0x9E28,
@@ -31,6 +30,7 @@ struct ComObject {
 
 pub struct TaskbarController {
     ptr: *mut ComObject,
+    last_tooltip: RefCell<Option<String>>,
 }
 
 impl TaskbarController {
@@ -47,11 +47,13 @@ impl TaskbarController {
             );
             if hr >= 0 && !raw.is_null() {
                 let obj = raw as *mut ComObject;
-                // ITaskbarList::HrInit is slot 3
                 let hr_init: unsafe extern "system" fn(*mut c_void) -> HRESULT =
                     std::mem::transmute(*(*obj).vtbl.add(3));
                 if hr_init(raw) >= 0 {
-                    return Self { ptr: obj };
+                    return Self {
+                        ptr: obj,
+                        last_tooltip: RefCell::new(None),
+                    };
                 }
                 let release: unsafe extern "system" fn(*mut c_void) -> u32 =
                     std::mem::transmute(*(*obj).vtbl.add(2));
@@ -59,24 +61,32 @@ impl TaskbarController {
             }
             Self {
                 ptr: ptr::null_mut(),
+                last_tooltip: RefCell::new(None),
             }
         }
     }
 
+    /// Deduplicates COM `SetThumbnailTooltip` calls so identical tooltips incur zero COM overhead (P1-202).
     pub fn set_thumbnail_tooltip(&self, hwnd: isize, text: &str) {
         if self.ptr.is_null() || hwnd == 0 {
             return;
+        }
+        {
+            let prev = self.last_tooltip.borrow();
+            if prev.as_deref() == Some(text) {
+                return;
+            }
         }
         let wide: Vec<u16> = OsStr::new(text)
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
         unsafe {
-            // ITaskbarList3::SetThumbnailTooltip is slot 19
             let set_tip: unsafe extern "system" fn(*mut c_void, HWND, PCWSTR) -> HRESULT =
                 std::mem::transmute(*(*self.ptr).vtbl.add(19));
             let _ = set_tip(self.ptr as *mut c_void, hwnd as HWND, wide.as_ptr());
         }
+        *self.last_tooltip.borrow_mut() = Some(text.to_string());
     }
 }
 

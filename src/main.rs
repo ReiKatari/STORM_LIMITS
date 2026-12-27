@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ecosystem;
 mod embedded_fonts;
 mod models;
 mod oauth;
@@ -11,14 +12,15 @@ mod tray;
 mod updater;
 mod whenreset;
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -26,43 +28,66 @@ use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
-use tao::window::{Icon, Window, WindowBuilder};
+use tao::window::{Window, WindowBuilder};
 use tokio::sync::watch;
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, HWND, LPARAM, LRESULT, WPARAM,
+};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData, COPYDATASTRUCT,
 };
-use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextW, IsIconic, SetForegroundWindow,
-    ShowWindow, GWL_EXSTYLE, SW_RESTORE, SW_SHOW, WS_EX_TOOLWINDOW,
+    CallWindowProcW, ChangeWindowMessageFilterEx, EnumChildWindows, EnumWindows, GetClassNameW,
+    GetWindowLongPtrW, GetWindowTextW, IsIconic, LoadImageW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, GWLP_WNDPROC, ICON_BIG, ICON_SMALL, IMAGE_ICON,
+    LR_SHARED, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW, WM_COPYDATA, WM_DROPFILES, WM_SETICON,
+    WS_EX_TOOLWINDOW,
 };
-use wry::http::{header::CONTENT_TYPE, Response};
-use wry::{WebContext, WebViewBuilder};
+use wry::http::{
+    header::{CACHE_CONTROL, CONTENT_TYPE},
+    Response,
+};
+use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
+use crate::ecosystem::StormDeepLink;
 use crate::models::{
-    AccountRecord, AppSettings, AppStatePayload, UpdateInfo, UserEvent, WhenResetData, WindowKind,
+    AccountRecord, AppSettings, AppStatePayload, EcosystemAppInfo, StaticBootstrapPayload,
+    TelemetryPatch, TotpPatch, UpdateInfo, UserEvent, WhenResetData, WindowKind,
 };
+use crate::totp::zeroize_string;
 
 const APP_TITLE: &str = "STORM LIMITS";
+const COPYDATA_MAGIC_STLM: usize = 0x5354_4C4D;
+const WM_COPYGLOBALDATA: u32 = 0x0049;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_APMRESUMESUSPEND: usize = 0x0007;
+const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
+
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
 const GUIDE_VAULT_PNG: &[u8] = include_bytes!("../assets/guide/vault.png");
 const GUIDE_WHENRESET_PNG: &[u8] = include_bytes!("../assets/guide/whenreset.png");
 const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
-const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
-const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
-const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
-const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
-const UI_UNIFORM_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
-const UI_APP_JS: &str = include_str!("../ui/app.js");
+const UI_INDEX_HTML: &[u8] = include_bytes!("../ui/index.html");
+const UI_STYLES_CSS: &[u8] = include_bytes!("../ui/styles.css");
+const UI_I18N_JS: &[u8] = include_bytes!("../ui/i18n.js");
+const UI_GUIDE_JS: &[u8] = include_bytes!("../ui/guide.js");
+const UI_UNIFORM_ICON_GRID_JS: &[u8] = include_bytes!("../ui/storm_uniform_icon_grid.js");
+const UI_APP_JS: &[u8] = include_bytes!("../ui/app.js");
+
+static STATE_REV: AtomicU64 = AtomicU64::new(1);
 
 #[repr(C)]
 struct ProcessMemoryCounters {
@@ -137,6 +162,176 @@ extern "system" {
     fn GetOpenFileNameW(lpofn: *mut OpenFileNameW) -> i32;
 }
 
+#[link(name = "shell32")]
+extern "system" {
+    fn DragAcceptFiles(hwnd: HWND, f_accept: i32);
+    fn DragQueryFileW(hdrop: *mut std::ffi::c_void, i_file: u32, lpsz_file: *mut u16, cch: u32) -> u32;
+    fn DragFinish(hdrop: *mut std::ffi::c_void);
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn RevokeDragDrop(hwnd: HWND) -> i32;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(
+        process_handle: *mut std::ffi::c_void,
+        desired_access: u32,
+        token_handle: *mut *mut std::ffi::c_void,
+    ) -> i32;
+    fn GetTokenInformation(
+        token_handle: *mut std::ffi::c_void,
+        token_information_class: u32,
+        token_information: *mut std::ffi::c_void,
+        token_information_length: u32,
+        return_length: *mut u32,
+    ) -> i32;
+}
+
+fn is_process_elevated() -> bool {
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_ELEVATION_CLASS: u32 = 20;
+    unsafe {
+        let mut token: *mut std::ffi::c_void = ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 || token.is_null() {
+            return false;
+        }
+        let mut elevated: u32 = 0;
+        let mut ret_len: u32 = 0;
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_ELEVATION_CLASS,
+            &mut elevated as *mut u32 as *mut std::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+            &mut ret_len,
+        );
+        CloseHandle(token);
+        ok != 0 && elevated != 0
+    }
+}
+
+struct SubclassState {
+    orig_wndproc: isize,
+    proxy: EventLoopProxy<UserEvent>,
+}
+
+static SUBCLASS_STATE: OnceLock<SubclassState> = OnceLock::new();
+
+unsafe extern "system" fn main_window_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if let Some(sc) = SUBCLASS_STATE.get() {
+        match msg {
+            WM_POWERBROADCAST => {
+                if wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND {
+                    let _ = sc.proxy.send_event(UserEvent::PowerResume);
+                }
+            }
+            WM_COPYDATA => {
+                let cds_ptr = lparam as *const COPYDATASTRUCT;
+                if !cds_ptr.is_null() {
+                    let cds = &*cds_ptr;
+                    if cds.dwData == COPYDATA_MAGIC_STLM
+                        && !cds.lpData.is_null()
+                        && cds.cbData > 0
+                        && cds.cbData <= 2048
+                    {
+                        let slice =
+                            std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+                        if let Ok(arg) = std::str::from_utf8(slice) {
+                            let clean = arg.trim().to_string();
+                            if !clean.is_empty() {
+                                let _ = sc.proxy.send_event(UserEvent::DeepLink(clean));
+                            }
+                        }
+                        return 1;
+                    }
+                }
+            }
+            WM_DROPFILES => {
+                let hdrop = wparam as *mut std::ffi::c_void;
+                if !hdrop.is_null() {
+                    let count = DragQueryFileW(hdrop, u32::MAX, ptr::null_mut(), 0).min(16);
+                    let mut paths = Vec::with_capacity(count as usize);
+                    for i in 0..count {
+                        let len = DragQueryFileW(hdrop, i, ptr::null_mut(), 0);
+                        if len > 0 && len < 4096 {
+                            let mut buf = vec![0u16; (len + 1) as usize];
+                            let copied = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), len + 1);
+                            if copied > 0 {
+                                let p = String::from_utf16_lossy(&buf[..copied as usize]);
+                                if !p.trim().is_empty() {
+                                    paths.push(p);
+                                }
+                            }
+                        }
+                    }
+                    DragFinish(hdrop);
+                    if !paths.is_empty() {
+                        let _ = sc.proxy.send_event(UserEvent::DragDropPaths(paths));
+                    }
+                    return 0;
+                }
+            }
+            _ => {}
+        }
+        let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+            std::mem::transmute(sc.orig_wndproc);
+        return CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
+    }
+    0
+}
+
+/// Installs Win32 subclass for WM_POWERBROADCAST (P1-502), WM_COPYDATA deep links (P1-104),
+/// and Law 71 elevated UIPI WM_DROPFILES fallback (P0-502).
+fn install_main_window_subclass(win_hwnd: isize, proxy: EventLoopProxy<UserEvent>) {
+    let hwnd = win_hwnd as HWND;
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        // Always permit WM_COPYDATA so secondary instances can forward storm:// URIs cleanly
+        let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, ptr::null_mut());
+
+        // Law 71 elevated fallback: if process was somehow launched elevated (TokenElevation=1),
+        // revoke WebView2 OLE drop target on child HWNDs and enable UIPI-allowed WM_DROPFILES.
+        if is_process_elevated() {
+            let _ = ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, ptr::null_mut());
+            let _ = ChangeWindowMessageFilterEx(
+                hwnd,
+                WM_COPYGLOBALDATA,
+                MSGFLT_ALLOW,
+                ptr::null_mut(),
+            );
+            unsafe extern "system" fn revoke_child_cb(child: HWND, _: LPARAM) -> BOOL {
+                let _ = RevokeDragDrop(child);
+                1
+            }
+            let _ = RevokeDragDrop(hwnd);
+            EnumChildWindows(hwnd, Some(revoke_child_cb), 0);
+            DragAcceptFiles(hwnd, 1);
+        }
+
+        let prev = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+        if prev != 0 {
+            let _ = SUBCLASS_STATE.set(SubclassState {
+                orig_wndproc: prev,
+                proxy,
+            });
+            SetWindowLongPtrW(
+                hwnd,
+                GWLP_WNDPROC,
+                main_window_subclass_proc as *const () as isize,
+            );
+        }
+    }
+}
+
 fn process_telemetry() -> (u64, u32) {
     let ram_mb = unsafe {
         let mut pmc: ProcessMemoryCounters = std::mem::zeroed();
@@ -181,7 +376,11 @@ fn pick_backup_file(save: bool, default_name: &str) -> Option<std::path::PathBuf
     let def_ext: Vec<u16> = "json\0".encode_utf16().collect();
     let mut file_buf = vec![0u16; 1024];
     if save {
-        for (i, ch) in default_name.encode_utf16().take(file_buf.len() - 1).enumerate() {
+        for (i, ch) in default_name
+            .encode_utf16()
+            .take(file_buf.len() - 1)
+            .enumerate()
+        {
             file_buf[i] = ch;
         }
     }
@@ -213,7 +412,10 @@ fn pick_backup_file(save: bool, default_name: &str) -> Option<std::path::PathBuf
     if ok == 0 {
         return None;
     }
-    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let len = file_buf
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(file_buf.len());
     let s = String::from_utf16_lossy(&file_buf[..len]);
     if s.trim().is_empty() {
         None
@@ -227,14 +429,16 @@ struct BackendState {
     accounts: Vec<AccountRecord>,
     active_account_id: Option<String>,
     whenreset: Option<WhenResetData>,
+    ecosystem_apps: Vec<EcosystemAppInfo>,
     is_refreshing: bool,
     oauth_in_progress: bool,
     oauth_cancel_tx: Option<watch::Sender<bool>>,
-    app_icon_data_uri: String,
     last_accounts_refresh: Option<Instant>,
     last_whenreset_refresh: Option<Instant>,
     last_update_info: Option<UpdateInfo>,
-    startup_notice: Option<(String, String)>,
+    startup_notice: Option<(String, String, Value)>,
+    cached_telemetry: (u64, u32),
+    pending_deep_link: Option<String>,
 }
 
 #[derive(Clone)]
@@ -253,15 +457,31 @@ struct IpcMessage {
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
-fn activate_existing_instance() -> bool {
+fn collect_launch_arg() -> Option<String> {
+    std::env::args()
+        .skip(1)
+        .map(|s| s.trim().to_string())
+        .find(|s| !s.is_empty() && !s.starts_with("--"))
+}
+
+/// Single-instance activation with `WM_COPYDATA` CLI/URI argument forwarding (P1-104, P1-501).
+fn activate_existing_instance(forward_arg: Option<&str>) -> bool {
     unsafe {
         let name = to_wide("Local\\STORM_LIMITS_SINGLE_INSTANCE_V1");
         let _mutex = CreateMutexW(ptr::null(), 1, name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
+            let mut arg_bytes: Vec<u8> = forward_arg
+                .map(|s| s.as_bytes().iter().copied().take(2048).collect())
+                .unwrap_or_default();
+            let mut ctx = (&mut arg_bytes) as *mut Vec<u8>;
+
+            unsafe extern "system" fn enum_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
                 let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
                 if (ex_style & WS_EX_TOOLWINDOW) != 0 {
                     return 1;
@@ -285,22 +505,57 @@ fn activate_existing_instance() -> bool {
                             ShowWindow(hwnd, SW_SHOW);
                         }
                         SetForegroundWindow(hwnd);
+                        let bytes_ptr = lp as *mut Vec<u8>;
+                        if !bytes_ptr.is_null() {
+                            let bytes = &*bytes_ptr;
+                            if !bytes.is_empty() {
+                                let cds = COPYDATASTRUCT {
+                                    dwData: COPYDATA_MAGIC_STLM,
+                                    cbData: bytes.len() as u32,
+                                    lpData: bytes.as_ptr() as *mut _,
+                                };
+                                SendMessageW(
+                                    hwnd,
+                                    WM_COPYDATA,
+                                    0,
+                                    &cds as *const COPYDATASTRUCT as LPARAM,
+                                );
+                            }
+                        }
                         return 0;
                     }
                 }
                 1
             }
-            EnumWindows(Some(enum_proc), 0);
+            EnumWindows(Some(enum_proc), (&mut ctx as *mut *mut Vec<u8>) as LPARAM);
+            let _ = ctx;
             return true;
         }
     }
     false
 }
 
-fn load_window_icon() -> Option<Icon> {
-    let img = image::load_from_memory(ICON_PNG_BYTES).ok()?.into_rgba8();
-    let (w, h) = img.dimensions();
-    Icon::from_rgba(img.into_raw(), w, h).ok()
+/// Loads embedded Win32 AppIcon.ico resource ID 1 directly (zero `image` crate bloat, P2-201).
+fn apply_native_window_icon(hwnd: isize) {
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let hinst = GetModuleHandleW(ptr::null());
+        let big = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 32, 32, LR_SHARED);
+        if !big.is_null() {
+            SendMessageW(hwnd as HWND, WM_SETICON, ICON_BIG as WPARAM, big as LPARAM);
+        }
+        let small = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 16, 16, LR_SHARED);
+        if !small.is_null() {
+            SendMessageW(
+                hwnd as HWND,
+                WM_SETICON,
+                ICON_SMALL as WPARAM,
+                small as LPARAM,
+            );
+        }
+    }
 }
 
 fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<LogicalPosition<f64>>) {
@@ -327,17 +582,19 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
     (LogicalSize::new(1280.0, 800.0), None)
 }
 
-fn apply_dwm_window_attributes(hwnd: isize, theme: &str) {
+fn apply_dwm_window_attributes(hwnd: isize, theme: &str, last_dark: &mut Option<i32>) {
+    let dark: i32 = if theme == "day" { 0 } else { 1 };
+    if *last_dark == Some(dark) {
+        return;
+    }
+    *last_dark = Some(dark);
     unsafe {
-        // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-        let dark: i32 = if theme == "day" { 0 } else { 1 };
         let _ = DwmSetWindowAttribute(
             hwnd as HWND,
             20,
             &dark as *const i32 as *const _,
             std::mem::size_of::<i32>() as u32,
         );
-        // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
         let corner_round: u32 = 2;
         let _ = DwmSetWindowAttribute(
             hwnd as HWND,
@@ -357,7 +614,11 @@ fn is_saved_rect_visible(window: &Window, x: i32, y: i32, w: u32, h: u32) -> boo
     for m in window.available_monitors() {
         let pos = m.position();
         let sz = m.size();
-        if cx >= pos.x && cx <= pos.x + sz.width as i32 && cy >= pos.y && cy <= pos.y + sz.height as i32 {
+        if cx >= pos.x
+            && cx <= pos.x + sz.width as i32
+            && cy >= pos.y
+            && cy <= pos.y + sz.height as i32
+        {
             return true;
         }
     }
@@ -371,7 +632,12 @@ fn apply_saved_window_geometry(window: &Window, settings: &AppSettings) {
     }
     window.set_always_on_top(settings.always_on_top);
     window.set_min_inner_size(Some(LogicalSize::new(1140.0, 680.0)));
-    if let (Some(x), Some(y), Some(w), Some(h)) = (settings.win_x, settings.win_y, settings.win_w, settings.win_h) {
+    if let (Some(x), Some(y), Some(w), Some(h)) = (
+        settings.win_x,
+        settings.win_y,
+        settings.win_w,
+        settings.win_h,
+    ) {
         if is_saved_rect_visible(window, x, y, w, h) {
             window.set_inner_size(tao::dpi::PhysicalSize::new(w, h));
             window.set_outer_position(tao::dpi::PhysicalPosition::new(x, y));
@@ -391,10 +657,10 @@ fn apply_saved_window_geometry(window: &Window, settings: &AppSettings) {
     }
 }
 
-fn persist_window_geometry(window: &Window, state: &Arc<Mutex<BackendState>>) {
+fn persist_window_geometry(window: &Window, ctrl: &AppController) {
     let is_max = window.is_maximized();
     let is_min = window.is_minimized();
-    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
     if st.settings.compact_mode || is_min {
         return;
     }
@@ -421,7 +687,7 @@ fn persist_window_geometry(window: &Window, state: &Arc<Mutex<BackendState>>) {
     if changed {
         let snapshot = st.settings.clone();
         drop(st);
-        let _ = storage::save_settings(&snapshot);
+        ctrl.persist_settings_async(snapshot, false);
     }
 }
 
@@ -441,13 +707,106 @@ fn apply_window_mode(window: &Window, compact: bool, always_on_top: bool) {
     }
 }
 
+fn detect_reset_ready_alerts(
+    prev_accounts: &[AccountRecord],
+    next_accounts: &[AccountRecord],
+    lang: &str,
+) -> Vec<(String, String)> {
+    let mut alerts = Vec::new();
+    for next in next_accounts {
+        let Some(prev) = prev_accounts.iter().find(|a| a.id == next.id) else {
+            continue;
+        };
+        let (Some(ps), Some(ns)) = (prev.last_snapshot.as_ref(), next.last_snapshot.as_ref()) else {
+            continue;
+        };
+        let check_window = |p: Option<&models::QuotaWindow>, n: Option<&models::QuotaWindow>| {
+            let (Some(pw), Some(nw)) = (p, n) else {
+                return false;
+            };
+            let was_low = pw.is_exhausted || pw.remaining_fraction < 0.99;
+            let now_full = !nw.is_exhausted && !nw.blocked_by_weekly && nw.remaining_fraction >= 0.995;
+            was_low && now_full
+        };
+        if check_window(ps.five_hour.as_ref(), ns.five_hour.as_ref()) {
+            alerts.push(format_reset_ready_balloon(
+                &next.effective_label(),
+                WindowKind::FiveHour,
+                lang,
+            ));
+        } else if check_window(ps.weekly.as_ref(), ns.weekly.as_ref()) {
+            alerts.push(format_reset_ready_balloon(
+                &next.effective_label(),
+                WindowKind::Weekly,
+                lang,
+            ));
+        }
+    }
+    alerts
+}
+
 impl AppController {
+    fn persist_settings_async(&self, snapshot: AppSettings, sync_eco: bool) {
+        self.rt.spawn_blocking(move || {
+            let _ = if sync_eco {
+                storage::save_settings(&snapshot)
+            } else {
+                storage::save_settings_local_only(&snapshot)
+            };
+        });
+    }
+
+    fn persist_accounts_async(&self, snapshot: Vec<AccountRecord>, allow_empty: bool) {
+        let ctrl = self.clone();
+        self.rt.spawn_blocking(move || {
+            let res = if allow_empty {
+                storage::save_accounts_allow_empty(&snapshot)
+            } else {
+                storage::save_accounts(&snapshot)
+            };
+            if let Err(err) = res {
+                ctrl.send_toast_i18n("error", "toast_save_accounts_failed", json!({ "err": err }));
+            }
+        });
+    }
+
+    fn emit_status_feed_async(&self) {
+        let feed = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let now = Utc::now();
+            let nearest = quota::compute_nearest_reset(&st.accounts, now);
+            ecosystem::build_limits_status_feed(
+                &st.accounts,
+                st.active_account_id.as_deref(),
+                nearest.as_ref(),
+                st.whenreset.as_ref(),
+            )
+        };
+        self.rt.spawn_blocking(move || {
+            ecosystem::emit_limits_status_feed_if_changed(&feed);
+        });
+    }
+
+    fn static_bootstrap_payload(&self) -> StaticBootstrapPayload {
+        StaticBootstrapPayload {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            os_language: storage::detect_os_language(),
+            is_portable: storage::is_portable_mode(),
+            data_dir: storage::app_data_dir().to_string_lossy().to_string(),
+            status_feed_path: ecosystem::limits_status_path()
+                .to_string_lossy()
+                .to_string(),
+            app_icon_url: "/icon.png".to_string(),
+        }
+    }
+
     fn snapshot_payload(&self) -> AppStatePayload {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let now = Utc::now();
         let today = chrono::Local::now().date_naive();
         let now_unix = now.timestamp().max(0) as u64;
         let nearest_reset = quota::compute_nearest_reset(&st.accounts, now);
+        let best_account = ecosystem::compute_best_ready_account(&st.accounts);
         let soonest_expiry = models::compute_soonest_expiry(&st.accounts, today);
         let soonest_password_remind = models::compute_soonest_password_remind(&st.accounts, today);
         let active_id = st
@@ -456,18 +815,22 @@ impl AppController {
             .filter(|id| st.accounts.iter().any(|a| &a.id == id))
             .or_else(|| st.accounts.first().map(|a| a.id.clone()));
 
+        // Active-scoped TOTP: decrypt & compute TOTP only for the active account during full push (P0-202)
         let accounts = st
             .accounts
             .iter()
             .map(|a| {
                 let mut view = a.to_public_view(today);
-                if let Some(ref enc_totp) = a.encrypted_totp_secret {
-                    if !enc_totp.is_empty() {
-                        if let Ok(sec) = storage::dpapi_decrypt(enc_totp) {
-                            if let Ok(snap) = totp::generate_totp(&sec, now_unix) {
-                                view.totp_code = Some(snap.code_formatted);
-                                view.totp_next_code = Some(snap.next_code_formatted);
-                                view.totp_window_end_unix = Some(snap.window_end_unix);
+                if active_id.as_deref() == Some(a.id.as_str()) {
+                    if let Some(ref enc_totp) = a.encrypted_totp_secret {
+                        if !enc_totp.is_empty() {
+                            if let Ok(mut sec) = storage::dpapi_decrypt(enc_totp) {
+                                if let Ok(snap) = totp::generate_totp(&sec, now_unix) {
+                                    view.totp_code = Some(snap.code_formatted);
+                                    view.totp_next_code = Some(snap.next_code_formatted);
+                                    view.totp_window_end_unix = Some(snap.window_end_unix);
+                                }
+                                zeroize_string(&mut sec);
                             }
                         }
                     }
@@ -476,30 +839,33 @@ impl AppController {
             })
             .collect();
 
-        let (ram_mb, thread_count) = process_telemetry();
+        let (ram_mb, thread_count) = st.cached_telemetry;
         AppStatePayload {
+            rev: STATE_REV.fetch_add(1, Ordering::Relaxed),
             version: env!("CARGO_PKG_VERSION").to_string(),
             os_language: storage::detect_os_language(),
             is_portable: storage::is_portable_mode(),
             data_dir: storage::app_data_dir().to_string_lossy().to_string(),
             ram_mb,
             thread_count,
-            settings: st.settings.clone(),
+            settings: st.settings.to_public_view(),
             accounts,
             active_account_id: active_id,
+            best_account,
             nearest_reset,
             soonest_expiry,
             soonest_password_remind,
             whenreset: st.whenreset.clone(),
+            ecosystem_apps: st.ecosystem_apps.clone(),
             is_refreshing: st.is_refreshing,
             oauth_in_progress: st.oauth_in_progress,
-            app_icon_data_uri: st.app_icon_data_uri.clone(),
         }
     }
 
     fn push_state(&self) {
         let payload = self.snapshot_payload();
         let _ = self.proxy.send_event(UserEvent::PushState(Box::new(payload)));
+        self.emit_status_feed_async();
     }
 
     fn send_toast(&self, kind: &str, text: &str) {
@@ -509,9 +875,38 @@ impl AppController {
         });
     }
 
+    fn send_toast_i18n(&self, kind: &str, key: &str, args: Value) {
+        let _ = self.proxy.send_event(UserEvent::ToastI18n {
+            kind: kind.to_string(),
+            key: key.to_string(),
+            args,
+        });
+    }
+
+    fn spawn_refresh_ecosystem_apps(&self) {
+        let ctrl = self.clone();
+        self.rt.spawn_blocking(move || {
+            let apps = ecosystem::discover_ecosystem_apps();
+            let changed = {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                let prev = serde_json::to_vec(&st.ecosystem_apps).ok();
+                let next = serde_json::to_vec(&apps).ok();
+                if prev != next {
+                    st.ecosystem_apps = apps;
+                    true
+                } else {
+                    false
+                }
+            };
+            if changed {
+                ctrl.push_state();
+            }
+        });
+    }
+
     fn spawn_refresh_all(&self, force_whenreset: bool) {
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.is_refreshing {
                 return;
             }
@@ -525,8 +920,8 @@ impl AppController {
 
         let ctrl = self.clone();
         self.rt.spawn(async move {
-            let (mut accounts, settings, last_seen) = {
-                let st = ctrl.state.lock().unwrap();
+            let (accounts_before, settings, last_seen) = {
+                let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 (
                     st.accounts.clone(),
                     st.settings.clone(),
@@ -535,8 +930,8 @@ impl AppController {
             };
 
             let sem = Arc::new(tokio::sync::Semaphore::new(4));
-            let mut tasks = Vec::new();
-            for mut acc in accounts.drain(..) {
+            let mut tasks = Vec::with_capacity(accounts_before.len());
+            for mut acc in accounts_before.clone() {
                 let http = ctrl.http.clone();
                 let sets = settings.clone();
                 let sem_cl = Arc::clone(&sem);
@@ -547,11 +942,8 @@ impl AppController {
                 }));
             }
 
-            let wr_fut = whenreset::fetch_whenreset(
-                &ctrl.http,
-                last_seen.as_deref(),
-                force_whenreset,
-            );
+            let wr_fut =
+                whenreset::fetch_whenreset(&ctrl.http, last_seen.as_deref(), force_whenreset);
 
             let mut updated_accounts = Vec::with_capacity(tasks.len());
             for t in tasks {
@@ -561,9 +953,8 @@ impl AppController {
             }
             let wr = wr_fut.await;
 
-            {
-                let mut st = ctrl.state.lock().unwrap();
-                // Preserve any newly added/renamed accounts while merging refreshed snapshots
+            let (to_save, notify_enabled, eff_lang, merged_after) = {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 let mut any_updated = false;
                 for u in updated_accounts {
                     if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == u.id) {
@@ -582,12 +973,33 @@ impl AppController {
                         any_updated = true;
                     }
                 }
-                if any_updated && !st.accounts.is_empty() {
-                    let _ = storage::save_accounts(&st.accounts);
-                }
+                let save_opt = if any_updated && !st.accounts.is_empty() {
+                    Some(st.accounts.clone())
+                } else {
+                    None
+                };
                 st.whenreset = Some(wr);
                 st.is_refreshing = false;
                 st.last_whenreset_refresh = Some(Instant::now());
+                let notify = st.settings.notify_on_reset;
+                let lang = storage::resolve_effective_language(&st.settings.language);
+                let after = st.accounts.clone();
+                (save_opt, notify, lang, after)
+            };
+
+            if let Some(snapshot) = to_save {
+                ctrl.persist_accounts_async(snapshot, false);
+            }
+            if notify_enabled {
+                for (title, body) in
+                    detect_reset_ready_alerts(&accounts_before, &merged_after, &eff_lang)
+                {
+                    let _ = ctrl.proxy.send_event(UserEvent::ResetReadyNotify {
+                        title: title.clone(),
+                        body: body.clone(),
+                    });
+                    ctrl.send_toast("success", &body);
+                }
             }
             ctrl.push_state();
         });
@@ -595,7 +1007,7 @@ impl AppController {
 
     fn spawn_refresh_single(&self, account_id: String) {
         {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.is_refreshing = true;
         }
         self.push_state();
@@ -603,7 +1015,7 @@ impl AppController {
         let ctrl = self.clone();
         self.rt.spawn(async move {
             let (acc_opt, settings) = {
-                let st = ctrl.state.lock().unwrap();
+                let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 (
                     st.accounts.iter().find(|a| a.id == account_id).cloned(),
                     st.settings.clone(),
@@ -611,23 +1023,47 @@ impl AppController {
             };
 
             if let Some(mut acc) = acc_opt {
+                let prev_clone = acc.clone();
                 let res = quota::refresh_account(&ctrl.http, &mut acc, &settings).await;
                 if let Err(ref e) = res {
                     ctrl.send_toast("error", e);
                 }
-                let mut st = ctrl.state.lock().unwrap();
-                let mut found = false;
-                if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == acc.id) {
-                    *existing = acc;
-                    found = true;
+                let (to_save, notify, eff_lang, updated_clone) = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut found = false;
+                    if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == acc.id) {
+                        *existing = acc.clone();
+                        found = true;
+                    }
+                    let save_opt = if found && !st.accounts.is_empty() {
+                        Some(st.accounts.clone())
+                    } else {
+                        None
+                    };
+                    st.is_refreshing = false;
+                    (
+                        save_opt,
+                        st.settings.notify_on_reset,
+                        storage::resolve_effective_language(&st.settings.language),
+                        acc,
+                    )
+                };
+                if let Some(snapshot) = to_save {
+                    ctrl.persist_accounts_async(snapshot, false);
                 }
-                if found && !st.accounts.is_empty() {
-                    let _ = storage::save_accounts(&st.accounts);
+                if notify {
+                    for (title, body) in
+                        detect_reset_ready_alerts(&[prev_clone], &[updated_clone], &eff_lang)
+                    {
+                        let _ = ctrl.proxy.send_event(UserEvent::ResetReadyNotify {
+                            title,
+                            body: body.clone(),
+                        });
+                        ctrl.send_toast("success", &body);
+                    }
                 }
-            }
-
-            {
-                let mut st = ctrl.state.lock().unwrap();
+            } else {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.is_refreshing = false;
             }
             ctrl.push_state();
@@ -638,7 +1074,7 @@ impl AppController {
         let ctrl = self.clone();
         self.rt.spawn(async move {
             let last_seen = {
-                let mut st = ctrl.state.lock().unwrap();
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 if force {
                     st.is_refreshing = true;
                 }
@@ -649,7 +1085,7 @@ impl AppController {
             }
             let wr = whenreset::fetch_whenreset(&ctrl.http, last_seen.as_deref(), force).await;
             {
-                let mut st = ctrl.state.lock().unwrap();
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.whenreset = Some(wr);
                 st.last_whenreset_refresh = Some(Instant::now());
                 if force {
@@ -662,7 +1098,7 @@ impl AppController {
 
     fn spawn_oauth_login(&self) {
         let (settings, rx) = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.oauth_in_progress {
                 return;
             }
@@ -676,23 +1112,27 @@ impl AppController {
         let ctrl = self.clone();
         self.rt.spawn(async move {
             match oauth::start_google_login(&ctrl.http, &settings, rx).await {
-                Ok((mut account, access_token)) => {
+                Ok((mut account, refreshed)) => {
+                    quota::cache_access_token(
+                        &account.id,
+                        &refreshed.access_token,
+                        refreshed.expires_in_secs,
+                    );
                     let _ = quota::refresh_account_with_token(
                         &ctrl.http,
                         &mut account,
-                        &access_token,
+                        &refreshed.access_token,
                     )
                     .await;
                     let email = account.email.clone();
                     let acc_id = account.id.clone();
-                    let save_err = {
-                        let mut st = ctrl.state.lock().unwrap();
+                    let snapshot = {
+                        let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(pos) = st
                             .accounts
                             .iter()
                             .position(|a| a.id == acc_id || a.email.eq_ignore_ascii_case(&email))
                         {
-                            // Keep custom alias, vault credentials, and overrides if re-authenticating same account
                             let prev = &st.accounts[pos];
                             account.alias = prev.alias.clone();
                             account.vault_login = prev.vault_login.clone();
@@ -715,30 +1155,15 @@ impl AppController {
                         st.active_account_id = Some(acc_id);
                         st.oauth_in_progress = false;
                         st.oauth_cancel_tx = None;
-                        storage::save_accounts(&st.accounts).err()
+                        st.accounts.clone()
                     };
-                    if let Some(err) = save_err {
-                        ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-                    }
-                    let eff_lang = storage::resolve_effective_language(&settings.language);
-                    let added_msg = match eff_lang.as_str() {
-                        "ru" => format!("Аккаунт добавлен: {email}"),
-                        "de" => format!("Konto hinzugefuegt: {email}"),
-                        "fr" => format!("Compte ajoute: {email}"),
-                        "es" => format!("Cuenta agregada: {email}"),
-                        "it" => format!("Account aggiunto: {email}"),
-                        "pt-BR" => format!("Conta adicionada: {email}"),
-                        "zh" => format!("已添加账号: {email}"),
-                        "ja" => format!("アカウントを追加しました: {email}"),
-                        "hi" => format!("खाता जोड़ा गया: {email}"),
-                        _ => format!("Account added: {email}"),
-                    };
-                    ctrl.send_toast("success", &added_msg);
+                    ctrl.persist_accounts_async(snapshot, false);
+                    ctrl.send_toast_i18n("success", "toast_account_added", json!({ "email": email }));
                     ctrl.push_state();
                 }
                 Err(e) => {
                     {
-                        let mut st = ctrl.state.lock().unwrap();
+                        let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                         st.oauth_in_progress = false;
                         st.oauth_cancel_tx = None;
                     }
@@ -748,12 +1173,13 @@ impl AppController {
             }
         });
     }
+
     fn spawn_check_updates(&self, manual: bool) {
         let ctrl = self.clone();
         self.rt.spawn(async move {
             let info = updater::check_for_updates(&ctrl.http).await;
             let skipped = {
-                let mut st = ctrl.state.lock().unwrap();
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.last_update_info = Some(info.clone());
                 st.settings.skipped_update_version.clone()
             };
@@ -772,24 +1198,40 @@ impl AppController {
         });
     }
 
-    fn spawn_download_update(&self, url_override: Option<String>, asset_override: Option<String>) {
+    /// Downloads ONLY from verified mirror URLs cached by `check_for_updates` (no untrusted IPC url_override, P0-401).
+    fn spawn_download_update(&self, mirror_choice: Option<String>) {
         let ctrl = self.clone();
         self.rt.spawn(async move {
-            let mut info = match ctrl.state.lock().unwrap().last_update_info.clone() {
+            let mut info = match ctrl
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .last_update_info
+                .clone()
+            {
                 Some(i) => i,
                 None => {
-                    ctrl.send_toast("error", "No update metadata available");
+                    ctrl.send_toast_i18n("error", "toast_no_update_metadata", json!({}));
                     let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
                         "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError('No metadata');".to_string(),
                     ));
                     return;
                 }
             };
-            if let Some(u) = url_override.filter(|s| !s.trim().is_empty()) {
-                info.download_url = u;
-            }
-            if let Some(a) = asset_override.filter(|s| !s.trim().is_empty()) {
-                info.asset_name = a;
+            match mirror_choice.as_deref() {
+                Some("stormgamesworld") | Some("sgw") if !info.sgw_download_url.is_empty() => {
+                    info.download_url = info.sgw_download_url.clone();
+                    if !info.sgw_asset_name.is_empty() {
+                        info.asset_name = info.sgw_asset_name.clone();
+                    }
+                }
+                Some("github") if !info.github_download_url.is_empty() => {
+                    info.download_url = info.github_download_url.clone();
+                    if !info.github_asset_name.is_empty() {
+                        info.asset_name = info.github_asset_name.clone();
+                    }
+                }
+                _ => {}
             }
             let proxy_prog = ctrl.proxy.clone();
             match updater::download_installer(&ctrl.http, &info, move |downloaded, total, pct| {
@@ -803,7 +1245,11 @@ impl AppController {
             {
                 Ok(installer_path) => {
                     if let Err(e) = open::that(&installer_path) {
-                        ctrl.send_toast("error", &format!("Failed to launch installer: {e}"));
+                        ctrl.send_toast_i18n(
+                            "error",
+                            "toast_installer_launch_failed",
+                            json!({ "err": e.to_string() }),
+                        );
                         let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
                             "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError('Launch failed');".to_string(),
                         ));
@@ -822,6 +1268,143 @@ impl AppController {
             }
         });
     }
+
+    fn import_backup_raw(&self, raw: String) {
+        let ctrl_bg = self.clone();
+        self.rt.spawn_blocking(move || {
+            let res = {
+                let mut st = ctrl_bg.state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut accounts_clone = st.accounts.clone();
+                let mut settings_clone = st.settings.clone();
+                match storage::import_safe_backup_json(
+                    &raw,
+                    &mut accounts_clone,
+                    &mut settings_clone,
+                ) {
+                    Ok(count) => {
+                        let now = Utc::now();
+                        for acc in &mut accounts_clone {
+                            if acc.is_manual {
+                                quota::refresh_manual_account(acc, now);
+                            } else {
+                                quota::apply_overrides(acc, now);
+                            }
+                        }
+                        st.accounts = accounts_clone.clone();
+                        st.settings = settings_clone.clone();
+                        Ok((count, accounts_clone, settings_clone))
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+            match res {
+                Ok((count, accounts_snap, settings_snap)) => {
+                    let _ = storage::save_accounts(&accounts_snap);
+                    let _ = storage::save_settings(&settings_snap);
+                    ctrl_bg.push_state();
+                    ctrl_bg.send_toast_i18n("success", "toast_backup_imported", json!({ "count": count }));
+                }
+                Err(err) => {
+                    ctrl_bg.send_toast("error", &err);
+                }
+            }
+        });
+    }
+
+    fn import_backup_from_path(&self, path: &Path) {
+        let is_json = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("json"))
+            .unwrap_or(false);
+        if !is_json {
+            self.send_toast_i18n("error", "toast_drop_json_only", json!({}));
+            return;
+        }
+        let path_owned = path.to_path_buf();
+        let ctrl_bg = self.clone();
+        self.rt.spawn_blocking(move || match storage::read_backup_file_guarded(&path_owned) {
+            Ok(raw) => ctrl_bg.import_backup_raw(raw),
+            Err(err) => ctrl_bg.send_toast("error", &err),
+        });
+    }
+
+    fn handle_deep_link(&self, raw: &str) {
+        // Also support dropping or passing a local `.json` backup path via CLI
+        let p = Path::new(raw.trim().trim_matches('"'));
+        if p.is_absolute()
+            && p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("json"))
+                .unwrap_or(false)
+            && p.is_file()
+        {
+            self.import_backup_from_path(p);
+            return;
+        }
+
+        let Some(link) = ecosystem::parse_storm_uri(raw) else {
+            return;
+        };
+        match link {
+            StormDeepLink::Open => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+            }
+            StormDeepLink::Refresh => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                self.spawn_refresh_all(true);
+            }
+            StormDeepLink::Settings => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                let _ = self.proxy.send_event(UserEvent::EvalJs(
+                    "window.__stormNavigate && window.__stormNavigate('settings');".to_string(),
+                ));
+            }
+            StormDeepLink::Accounts => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                let _ = self.proxy.send_event(UserEvent::EvalJs(
+                    "window.__stormNavigate && window.__stormNavigate('accounts');".to_string(),
+                ));
+            }
+            StormDeepLink::WhenReset => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                let _ = self.proxy.send_event(UserEvent::EvalJs(
+                    "window.__stormNavigate && window.__stormNavigate('whenreset');".to_string(),
+                ));
+            }
+            StormDeepLink::BestAccount => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                let best_opt = {
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(best) = ecosystem::compute_best_ready_account(&st.accounts) {
+                        st.active_account_id = Some(best.account_id.clone());
+                        Some(best.account_label)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(label) = best_opt {
+                    self.push_state();
+                    self.send_toast_i18n("success", "toast_best_selected", json!({ "label": label }));
+                }
+            }
+            StormDeepLink::SelectAccount(id) => {
+                let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                let found = {
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if st.accounts.iter().any(|a| a.id == id) {
+                        st.active_account_id = Some(id);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if found {
+                    self.push_state();
+                }
+            }
+        }
+    }
 }
 
 fn format_short_duration(secs: i64, lang: &str) -> String {
@@ -834,6 +1417,13 @@ fn format_short_duration(secs: i64, lang: &str) -> String {
         "ru" | "uk" | "be" => ("д", "ч", "м"),
         "de" => ("T", "Std", "Min"),
         "fr" => ("j", "h", "m"),
+        "es" | "pt-BR" => ("d", "h", "m"),
+        "it" => ("g", "h", "m"),
+        "vi" => ("n", "g", "p"),
+        "ar" => ("ي", "س", "د"),
+        "ur" => ("دن", "گھ", "من"),
+        "hi" => ("दि", "घं", "मि"),
+        "bn" => ("দি", "ঘ", "মি"),
         "zh" => ("天", "时", "分"),
         "ja" => ("日", "時", "分"),
         _ => ("d", "h", "m"),
@@ -853,6 +1443,16 @@ fn format_window_tag(kind: WindowKind, lang: &str) -> &'static str {
         (WindowKind::Weekly, "ru" | "uk" | "be") => "7д",
         (WindowKind::FiveHour, "de") => "5Std",
         (WindowKind::Weekly, "de") => "7T",
+        (WindowKind::FiveHour, "fr") => "5h",
+        (WindowKind::Weekly, "fr") => "7j",
+        (WindowKind::FiveHour, "it") => "5h",
+        (WindowKind::Weekly, "it") => "7g",
+        (WindowKind::FiveHour, "zh") => "5时",
+        (WindowKind::Weekly, "zh") => "7天",
+        (WindowKind::FiveHour, "ja") => "5時",
+        (WindowKind::Weekly, "ja") => "7日",
+        (WindowKind::FiveHour, "ar") => "5س",
+        (WindowKind::Weekly, "ar") => "7ي",
         (WindowKind::FiveHour, _) => "5h",
         (WindowKind::Weekly, _) => "7d",
         (WindowKind::Other, _) => "Q",
@@ -870,6 +1470,18 @@ fn format_tray_tooltip(accounts: &[AccountRecord], lang: &str) -> String {
             "ru" => "Ближайший",
             "uk" => "Найближчий",
             "be" => "Бліжэйшы",
+            "de" => "Naechster",
+            "es" => "Proximo",
+            "fr" => "Prochain",
+            "it" => "Prossimo",
+            "pt-BR" => "Proximo",
+            "vi" => "Tiep theo",
+            "ar" => "التالي",
+            "ur" => "اگلا",
+            "hi" => "अगला",
+            "bn" => "পরবর্তী",
+            "ja" => "次回",
+            "zh" => "下次",
             _ => "Next",
         };
         format!(
@@ -879,6 +1491,29 @@ fn format_tray_tooltip(accounts: &[AccountRecord], lang: &str) -> String {
     } else {
         APP_TITLE.to_string()
     }
+}
+
+fn format_reset_ready_balloon(label: &str, kind: WindowKind, lang: &str) -> (String, String) {
+    let tag = format_window_tag(kind, lang);
+    let body = match lang {
+        "ru" => format!("Лимит {tag} восстановлен до 100% - {label}"),
+        "uk" => format!("Ліміт {tag} відновлено до 100% - {label}"),
+        "be" => format!("Ліміт {tag} адноўлены да 100% - {label}"),
+        "de" => format!("Limit {tag} auf 100% zurueckgesetzt - {label}"),
+        "es" => format!("Limite {tag} restaurado al 100% - {label}"),
+        "fr" => format!("Limite {tag} reinitialisee a 100% - {label}"),
+        "it" => format!("Limite {tag} ripristinato al 100% - {label}"),
+        "pt-BR" => format!("Limite {tag} restaurado para 100% - {label}"),
+        "vi" => format!("Gioi han {tag} da khoi phuc 100% - {label}"),
+        "ar" => format!("تمت إعادة تعيين حد {tag} إلى 100% - {label}"),
+        "ur" => format!("{tag} حد 100% بحال ہو گئی - {label}"),
+        "hi" => format!("{tag} सीमा 100% पर रीसेट हो गई - {label}"),
+        "bn" => format!("{tag} সীমা 100% পুনরুদ্ধার হয়েছে - {label}"),
+        "ja" => format!("{tag}の上限が100%に回復しました - {label}"),
+        "zh" => format!("{tag} 额度已恢复至 100% - {label}"),
+        _ => format!("{tag} quota reset to 100% - {label}"),
+    };
+    (APP_TITLE.to_string(), body)
 }
 
 fn format_taskbar_tooltip() -> &'static str {
@@ -892,22 +1527,20 @@ fn main() {
         let _ = SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr());
     }
 
-    if activate_existing_instance() {
+    let launch_arg = collect_launch_arg();
+    if activate_existing_instance(launch_arg.as_deref()) {
         return;
     }
 
     let settings = storage::load_settings();
-    let eff_boot_lang = storage::resolve_effective_language(&settings.language);
     let load_report = storage::load_accounts_with_recovery();
     let mut accounts = load_report.accounts;
     let startup_notice = if let Some(ref src) = load_report.recovered_from {
-        let count = accounts.len();
-        let msg = if eff_boot_lang == "ru" {
-            format!("Аккаунты автоматически восстановлены из {src} ({count})")
-        } else {
-            format!("Accounts automatically recovered from {src} ({count})")
-        };
-        Some(("success".to_string(), msg))
+        Some((
+            "success".to_string(),
+            "toast_accounts_recovered".to_string(),
+            json!({ "src": src, "count": accounts.len() }),
+        ))
     } else if load_report.load_error.is_some() {
         let qname = load_report
             .quarantined_path
@@ -915,15 +1548,15 @@ fn main() {
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
             .unwrap_or("accounts.corrupt.json");
-        let msg = if eff_boot_lang == "ru" {
-            format!("Поврежденный файл аккаунтов сохранен в {qname} (резервная копия не найдена)")
-        } else {
-            format!("Corrupted accounts file saved to {qname} (no backup found)")
-        };
-        Some(("error".to_string(), msg))
+        Some((
+            "error".to_string(),
+            "toast_accounts_corrupt".to_string(),
+            json!({ "file": qname }),
+        ))
     } else {
         None
     };
+
     let now = Utc::now();
     for acc in &mut accounts {
         if acc.is_manual {
@@ -940,21 +1573,6 @@ fn main() {
         whenreset::apply_alert_flags(wr, settings.last_seen_global_reset.as_deref(), now);
     }
     let active_account_id = accounts.first().map(|a| a.id.clone());
-    let app_icon_data_uri = format!("data:image/png;base64,{}", B64.encode(ICON_PNG_BYTES));
-    let bundled_html = Arc::new(
-        UI_INDEX_HTML
-            .replace(
-                "<!--STORM_CSS-->",
-                &format!("<style>\n{}\n{UI_STYLES_CSS}\n</style>", embedded_fonts::UI_FONTS_CSS),
-            )
-            .replace(
-                "<!--STORM_JS-->",
-                &format!(
-                    "<script>\n{UI_I18N_JS}\n</script>\n<script>\n{UI_UNIFORM_ICON_GRID_JS}\n</script>\n<script>\n{UI_GUIDE_JS}\n</script>\n<script>\n{UI_APP_JS}\n</script>"
-                ),
-            )
-            .replace("src=\"/icon.png\"", &format!("src=\"{app_icon_data_uri}\"")),
-    );
 
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
@@ -964,9 +1582,13 @@ fn main() {
             .expect("Failed to start Tokio runtime"),
     );
 
+    // Tuned HTTP/2 + gzip/deflate pooled client (P0-203)
     let http = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(20))
+        .tcp_nodelay(true)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .pool_max_idle_per_host(6)
         .build()
         .expect("Failed to build HTTP client");
 
@@ -981,19 +1603,22 @@ fn main() {
         &init_eff_lang,
     );
 
+    let initial_telemetry = process_telemetry();
     let state = Arc::new(Mutex::new(BackendState {
         settings: settings.clone(),
         accounts,
         active_account_id,
         whenreset: cached_whenreset,
+        ecosystem_apps: Vec::new(),
         is_refreshing: false,
         oauth_in_progress: false,
         oauth_cancel_tx: None,
-        app_icon_data_uri,
         last_accounts_refresh: None,
         last_whenreset_refresh: None,
         last_update_info: None,
         startup_notice,
+        cached_telemetry: initial_telemetry,
+        pending_deep_link: launch_arg,
     }));
 
     let ctrl = AppController {
@@ -1003,22 +1628,24 @@ fn main() {
         proxy: proxy.clone(),
     };
 
-    let mut wb = WindowBuilder::new()
+    let window = WindowBuilder::new()
         .with_title(APP_TITLE)
         .with_decorations(false)
         .with_transparent(false)
-        .with_visible(false);
-    if let Some(icon) = load_window_icon() {
-        wb = wb.with_window_icon(Some(icon));
-    }
-    let window = wb.build(&event_loop).expect("Failed to create main window");
+        .with_visible(false)
+        .build(&event_loop)
+        .expect("Failed to create main window");
     let win_hwnd = window.hwnd();
-    apply_dwm_window_attributes(win_hwnd, &settings.theme);
+    apply_native_window_icon(win_hwnd);
+    let mut last_dwm_dark: Option<i32> = None;
+    let mut last_topmost: Option<bool> = None;
+    apply_dwm_window_attributes(win_hwnd, &settings.theme, &mut last_dwm_dark);
     apply_saved_window_geometry(&window, &settings);
+    install_main_window_subclass(win_hwnd, proxy.clone());
 
     let taskbar_ctrl = taskbar::TaskbarController::new();
     {
-        let st = state.lock().unwrap();
+        let st = state.lock().unwrap_or_else(|e| e.into_inner());
         let eff_lang = storage::resolve_effective_language(&st.settings.language);
         let tray_tip = format_tray_tooltip(&st.accounts, &eff_lang);
         tray_handle.update_tooltip(&tray_tip);
@@ -1026,41 +1653,120 @@ fn main() {
     }
 
     let ipc_ctrl = ctrl.clone();
-    let html_for_proto = Arc::clone(&bundled_html);
+    let dnd_proxy = proxy.clone();
     let mut web_context = WebContext::new(Some(storage::webview_data_dir()));
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_background_color(models::theme_bg_rgba(&settings.theme))
         .with_custom_protocol("storm".to_string(), move |_id, request| {
             let path = request.uri().path();
-            let (mime, body): (&str, Vec<u8>) = match path {
-                "/styles.css" => ("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()),
-                "/storm_uniform_icon_grid.js" => (
-                    "application/javascript; charset=utf-8",
-                    UI_UNIFORM_ICON_GRID_JS.as_bytes().to_vec(),
-                ),
-                "/app.js" => (
-                    "application/javascript; charset=utf-8",
-                    UI_APP_JS.as_bytes().to_vec(),
-                ),
-                "/icon.png" => ("image/png", ICON_PNG_BYTES.to_vec()),
-                "/guide/main.png" => ("image/png", GUIDE_MAIN_PNG.to_vec()),
-                "/guide/vault.png" => ("image/png", GUIDE_VAULT_PNG.to_vec()),
-                "/guide/whenreset.png" => ("image/png", GUIDE_WHENRESET_PNG.to_vec()),
-                "/guide/settings.png" => ("image/png", GUIDE_SETTINGS_PNG.to_vec()),
-                p if p.starts_with("/fonts/") => {
-                    if let Some(bytes) = embedded_fonts::get_font(p) {
-                        ("font/woff2", bytes.to_vec())
-                    } else {
-                        ("text/plain; charset=utf-8", Vec::new())
+            let (status, mime, body, cache_immutable): (u16, &str, Cow<'static, [u8]>, bool) =
+                match path {
+                    "/" | "/index.html" => (
+                        200,
+                        "text/html; charset=utf-8",
+                        Cow::Borrowed(UI_INDEX_HTML),
+                        false,
+                    ),
+                    "/fonts.css" => (
+                        200,
+                        "text/css; charset=utf-8",
+                        Cow::Borrowed(embedded_fonts::UI_FONTS_CSS.as_bytes()),
+                        true,
+                    ),
+                    "/styles.css" => (
+                        200,
+                        "text/css; charset=utf-8",
+                        Cow::Borrowed(UI_STYLES_CSS),
+                        true,
+                    ),
+                    "/i18n.js" => (
+                        200,
+                        "application/javascript; charset=utf-8",
+                        Cow::Borrowed(UI_I18N_JS),
+                        true,
+                    ),
+                    "/storm_uniform_icon_grid.js" => (
+                        200,
+                        "application/javascript; charset=utf-8",
+                        Cow::Borrowed(UI_UNIFORM_ICON_GRID_JS),
+                        true,
+                    ),
+                    "/guide.js" => (
+                        200,
+                        "application/javascript; charset=utf-8",
+                        Cow::Borrowed(UI_GUIDE_JS),
+                        true,
+                    ),
+                    "/app.js" => (
+                        200,
+                        "application/javascript; charset=utf-8",
+                        Cow::Borrowed(UI_APP_JS),
+                        true,
+                    ),
+                    "/icon.png" => (200, "image/png", Cow::Borrowed(ICON_PNG_BYTES), true),
+                    "/guide/main.png" => (200, "image/png", Cow::Borrowed(GUIDE_MAIN_PNG), true),
+                    "/guide/vault.png" => (200, "image/png", Cow::Borrowed(GUIDE_VAULT_PNG), true),
+                    "/guide/whenreset.png" => {
+                        (200, "image/png", Cow::Borrowed(GUIDE_WHENRESET_PNG), true)
                     }
+                    "/guide/settings.png" => {
+                        (200, "image/png", Cow::Borrowed(GUIDE_SETTINGS_PNG), true)
+                    }
+                    p if p.starts_with("/fonts/") => {
+                        if let Some(bytes) = embedded_fonts::get_font(p) {
+                            (200, "font/woff2", Cow::Borrowed(bytes), true)
+                        } else {
+                            (404, "text/plain; charset=utf-8", Cow::Borrowed(b""), false)
+                        }
+                    }
+                    _ => (
+                        404,
+                        "text/plain; charset=utf-8",
+                        Cow::Borrowed(b"Not Found"),
+                        false,
+                    ),
+                };
+            let mut builder = Response::builder()
+                .status(status)
+                .header(CONTENT_TYPE, mime);
+            if path == "/" || path == "/index.html" {
+                builder = builder.header(
+                    "Content-Security-Policy",
+                    "default-src 'self' http://storm.localhost storm:; style-src 'self' 'unsafe-inline' http://storm.localhost storm:; script-src 'self' http://storm.localhost storm:; img-src 'self' http://storm.localhost storm: data: https:; font-src 'self' http://storm.localhost storm: data:; connect-src 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none';",
+                );
+            }
+            if cache_immutable {
+                builder = builder.header(CACHE_CONTROL, "public, max-age=31536000, immutable");
+            }
+            builder.body(body).unwrap()
+        })
+        .with_navigation_handler(|uri| {
+            uri.starts_with("http://storm.localhost/")
+                || uri == "http://storm.localhost"
+                || uri.starts_with("storm://")
+        })
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+        .with_drag_drop_handler(move |event| match event {
+            DragDropEvent::Enter { .. } | DragDropEvent::Over { .. } => {
+                let _ = dnd_proxy.send_event(UserEvent::DragHoverState(true));
+                true
+            }
+            DragDropEvent::Leave => {
+                let _ = dnd_proxy.send_event(UserEvent::DragHoverState(false));
+                true
+            }
+            DragDropEvent::Drop { paths, .. } => {
+                let _ = dnd_proxy.send_event(UserEvent::DragHoverState(false));
+                let list: Vec<String> = paths
+                    .into_iter()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .collect();
+                if !list.is_empty() {
+                    let _ = dnd_proxy.send_event(UserEvent::DragDropPaths(list));
                 }
-                _ => ("text/html; charset=utf-8", html_for_proto.as_bytes().to_vec()),
-            };
-            Response::builder()
-                .status(200)
-                .header(CONTENT_TYPE, mime)
-                .body(body.into())
-                .unwrap()
+                true
+            }
+            _ => false,
         })
         .with_url("http://storm.localhost/index.html")
         .with_ipc_handler(move |req| {
@@ -1072,6 +1778,77 @@ fn main() {
         })
         .build(&window)
         .expect("Failed to build WebView2");
+
+    // Background ecosystem self-registration + sibling app discovery (P1-103)
+    {
+        let eco_ctrl = ctrl.clone();
+        rt.spawn_blocking(move || {
+            ecosystem::register_self_in_ecosystem();
+            let apps = ecosystem::discover_ecosystem_apps();
+            {
+                let mut st = eco_ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                st.ecosystem_apps = apps;
+            }
+            eco_ctrl.emit_status_feed_async();
+            eco_ctrl.push_state();
+        });
+    }
+
+    // Live background watcher for %AppData%\STORM\ecosystem_profile.json (P1-101)
+    {
+        let watch_ctrl = ctrl.clone();
+        rt.spawn(async move {
+            let eco_path = storage::ecosystem_profile_path();
+            let watcher = Arc::new(Mutex::new(ecosystem::ProfileWatcherState::default()));
+            // Seed initial hash
+            {
+                let w = Arc::clone(&watcher);
+                let p = eco_path.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let mut guard = w.lock().unwrap_or_else(|e| e.into_inner());
+                    let _ = guard.check_external_change(&p);
+                })
+                .await;
+            }
+            let mut interval = tokio::time::interval(Duration::from_secs(2));
+            loop {
+                interval.tick().await;
+                let sync_enabled = watch_ctrl
+                    .state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .settings
+                    .sync_ecosystem_profile;
+                if !sync_enabled {
+                    continue;
+                }
+                let w = Arc::clone(&watcher);
+                let p = eco_path.clone();
+                let ext_profile = tokio::task::spawn_blocking(move || {
+                    let mut guard = w.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.check_external_change(&p)
+                })
+                .await
+                .ok()
+                .flatten();
+
+                if let Some(prof) = ext_profile {
+                    let changed_snapshot = {
+                        let mut st = watch_ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                        if storage::apply_ecosystem_profile(&mut st.settings, &prof) {
+                            Some(st.settings.clone())
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(snap) = changed_snapshot {
+                        watch_ctrl.persist_settings_async(snap, false);
+                        let _ = watch_ctrl.proxy.send_event(UserEvent::EcosystemProfileChanged);
+                    }
+                }
+            }
+        });
+    }
 
     // Safety fallback to reveal window even if WebView2 init takes longer than usual
     let show_proxy = proxy.clone();
@@ -1089,17 +1866,40 @@ fn main() {
         });
     }
 
-    // Periodic background refresh & tooltip loop
+    // Periodic background refresh, 10s telemetry cache & tooltip loop (P0-202, P1-202)
     let bg_ctrl = ctrl.clone();
     rt.spawn(async move {
         tokio::time::sleep(Duration::from_millis(500)).await;
         bg_ctrl.spawn_refresh_all(false);
 
         let mut ticker = tokio::time::interval(Duration::from_secs(10));
+        let mut tick_count: u64 = 0;
         loop {
             ticker.tick().await;
+            tick_count += 1;
+
+            // Sample RAM & thread count off-thread on 10s cadence (P0-202)
+            let telem = tokio::task::spawn_blocking(process_telemetry)
+                .await
+                .unwrap_or((0, 0));
+            {
+                let mut st = bg_ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                st.cached_telemetry = telem;
+            }
+            let _ = bg_ctrl
+                .proxy
+                .send_event(UserEvent::TelemetryTick(TelemetryPatch {
+                    ram_mb: telem.0,
+                    thread_count: telem.1,
+                }));
+
+            // Refresh ecosystem running-status every 30s
+            if tick_count % 3 == 0 {
+                bg_ctrl.spawn_refresh_ecosystem_apps();
+            }
+
             let (should_acc, should_wr) = {
-                let st = bg_ctrl.state.lock().unwrap();
+                let st = bg_ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 let iv = st.settings.refresh_interval_secs.max(60);
                 let acc_due = st
                     .last_accounts_refresh
@@ -1140,10 +1940,18 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                persist_window_geometry(&window, &ctrl.state);
-                let close_to_tray = ctrl.state.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
+                persist_window_geometry(&window, &ctrl);
+                let close_to_tray = ctrl
+                    .state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .settings
+                    .close_to_tray;
                 if close_to_tray {
                     window.set_visible(false);
+                    let _ = webview.evaluate_script(
+                        "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
+                    );
                 } else {
                     let _ = webview.evaluate_script(
                         "window.__stormRequestExit && window.__stormRequestExit();",
@@ -1156,20 +1964,42 @@ fn main() {
                         shown_once = true;
                         window.set_visible(true);
                         window.set_focus();
+                        let _ = webview.evaluate_script(
+                            "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
+                        );
+                    }
+                    let pending = ctrl
+                        .state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .pending_deep_link
+                        .take();
+                    if let Some(arg) = pending {
+                        ctrl.handle_deep_link(&arg);
                     }
                 }
                 UserEvent::ShowWindow => {
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_title(APP_TITLE);
                     window.set_focus();
+                    let _ = webview.evaluate_script(
+                        "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
+                    );
                 }
                 UserEvent::HideToTray => {
-                    persist_window_geometry(&window, &ctrl.state);
-                    let close_to_tray = ctrl.state.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
+                    persist_window_geometry(&window, &ctrl);
+                    let close_to_tray = ctrl
+                        .state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .settings
+                        .close_to_tray;
                     if close_to_tray {
                         window.set_visible(false);
+                        let _ = webview.evaluate_script(
+                            "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
+                        );
                     } else {
                         let _ = webview.evaluate_script(
                             "window.__stormRequestExit && window.__stormRequestExit();",
@@ -1177,8 +2007,10 @@ fn main() {
                     }
                 }
                 UserEvent::MinimizeWindow => {
-                    window.set_title(APP_TITLE);
                     window.set_minimized(true);
+                    let _ = webview.evaluate_script(
+                        "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
+                    );
                 }
                 UserEvent::ToggleMaximizeWindow => {
                     let next_max = !window.is_maximized();
@@ -1195,15 +2027,21 @@ fn main() {
                     always_on_top,
                 } => {
                     apply_window_mode(&window, compact, always_on_top);
+                    last_topmost = Some(always_on_top || compact);
                 }
                 UserEvent::ToggleCompact => {
-                    let (compact, top) = {
-                        let mut st = ctrl.state.lock().unwrap();
+                    let (compact, top, snap) = {
+                        let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                         st.settings.compact_mode = !st.settings.compact_mode;
-                        let _ = storage::save_settings(&st.settings);
-                        (st.settings.compact_mode, st.settings.always_on_top)
+                        (
+                            st.settings.compact_mode,
+                            st.settings.always_on_top,
+                            st.settings.clone(),
+                        )
                     };
+                    ctrl.persist_settings_async(snap, false);
                     apply_window_mode(&window, compact, top);
+                    last_topmost = Some(top || compact);
                     shown_once = true;
                     window.set_visible(true);
                     window.set_focus();
@@ -1212,11 +2050,34 @@ fn main() {
                 UserEvent::RefreshAll => {
                     ctrl.spawn_refresh_all(true);
                 }
+                UserEvent::PowerResume => {
+                    ctrl.push_state();
+                    ctrl.spawn_refresh_all(false);
+                }
+                UserEvent::EcosystemProfileChanged => {
+                    ctrl.push_state();
+                }
+                UserEvent::DeepLink(arg) => {
+                    ctrl.handle_deep_link(&arg);
+                }
+                UserEvent::DragHoverState(active) => {
+                    let flag = if active { "true" } else { "false" };
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormDragState && window.__stormDragState({flag});"
+                    ));
+                }
+                UserEvent::DragDropPaths(paths) => {
+                    if let Some(first) = paths.first() {
+                        ctrl.import_backup_from_path(Path::new(first));
+                    }
+                }
+                UserEvent::ResetReadyNotify { title, body } => {
+                    tray_handle.show_balloon(&title, &body);
+                }
                 UserEvent::OpenAbout => {
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_title(APP_TITLE);
                     window.set_focus();
                     let _ = webview.evaluate_script(
                         "window.__stormOpenAbout && window.__stormOpenAbout();",
@@ -1226,7 +2087,6 @@ fn main() {
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window.set_title(APP_TITLE);
                     window.set_focus();
                     ctrl.spawn_check_updates(true);
                 }
@@ -1250,22 +2110,42 @@ fn main() {
                     let _ = webview.evaluate_script(&script);
                 }
                 UserEvent::ExitApp => {
-                    persist_window_geometry(&window, &ctrl.state);
+                    persist_window_geometry(&window, &ctrl);
                     tray_handle.shutdown();
                     *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::UpdateTooltips => {
                     let tray_tip = {
-                        let st = ctrl.state.lock().unwrap();
+                        let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                         let eff_lang = storage::resolve_effective_language(&st.settings.language);
                         format_tray_tooltip(&st.accounts, &eff_lang)
                     };
                     tray_handle.update_tooltip(&tray_tip);
-                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
-                    window.set_title(APP_TITLE);
+                }
+                UserEvent::TelemetryTick(patch) => {
+                    if window.is_visible() && !window.is_minimized() {
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormPatchTelemetry && window.__stormPatchTelemetry({},{});",
+                            patch.ram_mb, patch.thread_count
+                        ));
+                    }
+                }
+                UserEvent::InitStatic(boot) => {
+                    if let Ok(json) = serde_json::to_string(&*boot) {
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormInitStatic && window.__stormInitStatic({json});"
+                        ));
+                    }
+                }
+                UserEvent::PatchTotp(patch) => {
+                    if let Ok(json) = serde_json::to_string(&patch) {
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormPatchTotp && window.__stormPatchTotp({json});"
+                        ));
+                    }
                 }
                 UserEvent::PushState(payload) => {
-                    apply_dwm_window_attributes(win_hwnd, &payload.settings.theme);
+                    apply_dwm_window_attributes(win_hwnd, &payload.settings.theme, &mut last_dwm_dark);
                     let eff_lang = storage::resolve_effective_language(&payload.settings.language);
                     tray_handle.update_theme(
                         &payload.settings.theme,
@@ -1273,19 +2153,21 @@ fn main() {
                         &eff_lang,
                     );
                     let tray_tip = {
-                        let st = ctrl.state.lock().unwrap();
+                        let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                         format_tray_tooltip(&st.accounts, &eff_lang)
                     };
                     tray_handle.update_tooltip(&tray_tip);
-                    taskbar_ctrl.set_thumbnail_tooltip(win_hwnd, format_taskbar_tooltip());
-                    window.set_title(APP_TITLE);
 
-                    let compact = payload.settings.compact_mode;
-                    let top = payload.settings.always_on_top;
-                    window.set_always_on_top(top || compact);
+                    let desired_top = payload.settings.always_on_top || payload.settings.compact_mode;
+                    if last_topmost != Some(desired_top) {
+                        window.set_always_on_top(desired_top);
+                        last_topmost = Some(desired_top);
+                    }
 
                     if let Ok(json) = serde_json::to_string(&*payload) {
-                        let script = format!("window.__stormReceiveState && window.__stormReceiveState({json});");
+                        let script = format!(
+                            "window.__stormReceiveState && window.__stormReceiveState({json});"
+                        );
                         let _ = webview.evaluate_script(&script);
                     }
                 }
@@ -1300,6 +2182,15 @@ fn main() {
                     );
                     let _ = webview.evaluate_script(&script);
                 }
+                UserEvent::ToastI18n { kind, key, args } => {
+                    let k_json = serde_json::to_string(&kind).unwrap_or_else(|_| "\"info\"".into());
+                    let key_json = serde_json::to_string(&key).unwrap_or_else(|_| "\"\"".into());
+                    let args_json = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
+                    let script = format!(
+                        "window.__stormToastI18n && window.__stormToastI18n({k_json}, {key_json}, {args_json});"
+                    );
+                    let _ = webview.evaluate_script(&script);
+                }
             },
             _ => {}
         }
@@ -1309,16 +2200,18 @@ fn main() {
 fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
     match msg.cmd.as_str() {
         "init" => {
+            let boot = ctrl.static_bootstrap_payload();
+            let _ = ctrl.proxy.send_event(UserEvent::InitStatic(Box::new(boot)));
             ctrl.push_state();
         }
         "ui_ready" => {
             let _ = ctrl.proxy.send_event(UserEvent::UiReady);
             let notice = {
-                let mut st = ctrl.state.lock().unwrap();
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.startup_notice.take()
             };
-            if let Some((kind, text)) = notice {
-                ctrl.send_toast(&kind, &text);
+            if let Some((kind, key, args)) = notice {
+                ctrl.send_toast_i18n(&kind, &key, args);
             }
         }
         "window_minimize" => {
@@ -1340,7 +2233,7 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.spawn_oauth_login();
         }
         "oauth_cancel" => {
-            let mut st = ctrl.state.lock().unwrap();
+            let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(tx) = st.oauth_cancel_tx.take() {
                 let _ = tx.send(true);
             }
@@ -1350,91 +2243,138 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "select_account" => {
             if let Some(id) = msg.payload.get("id").and_then(|x| x.as_str()) {
-                let mut st = ctrl.state.lock().unwrap();
-                st.active_account_id = Some(id.to_string());
-                drop(st);
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                if st.accounts.iter().any(|a| a.id == id) {
+                    st.active_account_id = Some(id.to_string());
+                    drop(st);
+                    ctrl.push_state();
+                }
+            }
+        }
+        "select_best_account" => {
+            let chosen = {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(best) = ecosystem::compute_best_ready_account(&st.accounts) {
+                    st.active_account_id = Some(best.account_id.clone());
+                    Some(best.account_label)
+                } else {
+                    None
+                }
+            };
+            if let Some(label) = chosen {
                 ctrl.push_state();
+                ctrl.send_toast_i18n("success", "toast_best_selected", json!({ "label": label }));
             }
         }
         "rename_account" => {
             let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
-            let alias = msg.payload.get("alias").and_then(|x| x.as_str()).map(|s| s.trim().to_string());
+            let alias: Option<String> = msg
+                .payload
+                .get("alias")
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim().chars().take(80).collect::<String>())
+                .filter(|s| !s.is_empty());
             if !id.is_empty() {
-                let save_err = {
-                    let mut st = ctrl.state.lock().unwrap();
+                let snapshot = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
-                        acc.alias = alias.filter(|s| !s.is_empty());
+                        acc.alias = alias;
                     }
-                    storage::save_accounts(&st.accounts).err()
+                    st.accounts.clone()
                 };
-                if let Some(err) = save_err {
-                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-                }
+                ctrl.persist_accounts_async(snapshot, false);
                 ctrl.push_state();
             }
         }
         "delete_account" => {
             let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
             if !id.is_empty() {
-                let save_err = {
-                    let mut st = ctrl.state.lock().unwrap();
+                quota::invalidate_access_token(id);
+                let snapshot = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                     st.accounts.retain(|a| a.id != id);
                     if st.active_account_id.as_deref() == Some(id) {
                         st.active_account_id = st.accounts.first().map(|a| a.id.clone());
                     }
-                    storage::save_accounts_allow_empty(&st.accounts).err()
+                    st.accounts.clone()
                 };
-                if let Some(err) = save_err {
-                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-                }
+                ctrl.persist_accounts_async(snapshot, true);
                 ctrl.push_state();
             }
         }
         "add_manual_account" => {
-            let label = msg
-                .payload
-                .get("label")
-                .and_then(|x| x.as_str())
-                .unwrap_or("Manual Account")
-                .trim()
-                .to_string();
-            let email = msg
+            let label: String = {
+                let raw: String = msg
+                    .payload
+                    .get("label")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("Manual Account")
+                    .trim()
+                    .chars()
+                    .take(80)
+                    .collect();
+                if raw.is_empty() {
+                    "Manual Account".to_string()
+                } else {
+                    raw
+                }
+            };
+            let email: String = msg
                 .payload
                 .get("email")
                 .and_then(|x| x.as_str())
                 .unwrap_or("")
                 .trim()
-                .to_string();
-            let tier = msg
-                .payload
-                .get("tier")
-                .and_then(|x| x.as_str())
-                .unwrap_or("Gemini Pro")
-                .trim()
-                .to_string();
-            let tier = if tier.is_empty() {
-                "Gemini Pro".to_string()
-            } else {
-                tier
+                .chars()
+                .take(160)
+                .collect();
+            let tier: String = {
+                let t: String = msg
+                    .payload
+                    .get("tier")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("Gemini Pro")
+                    .trim()
+                    .chars()
+                    .take(64)
+                    .collect();
+                if t.is_empty() {
+                    "Gemini Pro".to_string()
+                } else {
+                    t
+                }
             };
             let rem_5h = msg
                 .payload
                 .get("five_hour_percent")
                 .and_then(|x| x.as_f64())
+                .filter(|v| v.is_finite())
                 .map(|p| (p / 100.0).clamp(0.0, 1.0));
             let rem_w = msg
                 .payload
                 .get("weekly_percent")
                 .and_then(|x| x.as_f64())
+                .filter(|v| v.is_finite())
                 .map(|p| (p / 100.0).clamp(0.0, 1.0));
-            let mins_5h = msg.payload.get("five_hour_minutes").and_then(|x| x.as_i64());
-            let hours_w = msg.payload.get("weekly_hours").and_then(|x| x.as_i64());
+            // Strictly clamp manual timer inputs to prevent chrono::Duration overflow panic (P1-403)
+            let mins_5h = msg
+                .payload
+                .get("five_hour_minutes")
+                .and_then(|x| x.as_i64())
+                .filter(|m| *m > 0)
+                .map(|m| m.clamp(1, 300));
+            let hours_w = msg
+                .payload
+                .get("weekly_hours")
+                .and_then(|x| x.as_i64())
+                .filter(|h| *h > 0)
+                .map(|h| h.clamp(1, 168));
 
             let now = Utc::now();
             let r5: Option<DateTime<Utc>> =
-                mins_5h.filter(|m| *m > 0).map(|m| now + chrono::Duration::minutes(m));
+                mins_5h.and_then(|m| now.checked_add_signed(chrono::Duration::minutes(m)));
             let rw: Option<DateTime<Utc>> =
-                hours_w.filter(|h| *h > 0).map(|h| now + chrono::Duration::hours(h));
+                hours_w.and_then(|h| now.checked_add_signed(chrono::Duration::hours(h)));
 
             let id = format!("manual-{}", now.timestamp_millis());
             let mut acc = AccountRecord {
@@ -1472,15 +2412,13 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             };
             quota::refresh_manual_account(&mut acc, now);
 
-            let save_err = {
-                let mut st = ctrl.state.lock().unwrap();
+            let snapshot = {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.accounts.push(acc);
                 st.active_account_id = Some(id);
-                storage::save_accounts(&st.accounts).err()
+                st.accounts.clone()
             };
-            if let Some(err) = save_err {
-                ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-            }
+            ctrl.persist_accounts_async(snapshot, false);
             ctrl.push_state();
         }
         "set_account_timers" => {
@@ -1500,16 +2438,18 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     .payload
                     .get("five_hour_percent")
                     .and_then(|x| x.as_f64())
+                    .filter(|v| v.is_finite())
                     .map(|p| (p / 100.0).clamp(0.0, 1.0));
                 let pw = msg
                     .payload
                     .get("weekly_percent")
                     .and_then(|x| x.as_f64())
+                    .filter(|v| v.is_finite())
                     .map(|p| (p / 100.0).clamp(0.0, 1.0));
 
                 let now = Utc::now();
-                let (lang, save_err) = {
-                    let mut st = ctrl.state.lock().unwrap();
+                let snapshot = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
                         if acc.is_manual {
                             acc.manual_5h_reset = r5;
@@ -1525,34 +2465,18 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             quota::apply_overrides(acc, now);
                         }
                     }
-                    let err = storage::save_accounts(&st.accounts).err();
-                    (storage::resolve_effective_language(&st.settings.language), err)
+                    st.accounts.clone()
                 };
-                if let Some(err) = save_err {
-                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-                } else {
-                    let msg_txt = match lang.as_str() {
-                        "ru" => "Таймеры аккаунта сохранены",
-                        "de" => "Konto-Timer gespeichert",
-                        "fr" => "Minuteurs enregistres",
-                        "es" => "Temporizadores guardados",
-                        "it" => "Timer salvati",
-                        "pt-BR" => "Timers salvos",
-                        "zh" => "账号计时器已保存",
-                        "ja" => "タイマーを保存しました",
-                        "hi" => "खाता टाइमर सहेजे गए",
-                        _ => "Account timers saved",
-                    };
-                    ctrl.send_toast("success", msg_txt);
-                }
+                ctrl.persist_accounts_async(snapshot, false);
+                ctrl.send_toast_i18n("success", "toast_timers_saved", json!({}));
                 ctrl.push_state();
             }
         }
         "clear_account_timers" => {
             let id = msg.payload.get("id").and_then(|x| x.as_str()).unwrap_or("");
             if !id.is_empty() {
-                let (is_manual, save_err) = {
-                    let mut st = ctrl.state.lock().unwrap();
+                let (is_manual, snapshot) = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                     let mut manual = false;
                     if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
                         manual = acc.is_manual;
@@ -1573,12 +2497,9 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             }
                         }
                     }
-                    let err = storage::save_accounts(&st.accounts).err();
-                    (manual, err)
+                    (manual, st.accounts.clone())
                 };
-                if let Some(err) = save_err {
-                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-                }
+                ctrl.persist_accounts_async(snapshot, false);
                 if is_manual {
                     ctrl.push_state();
                 } else {
@@ -1597,63 +2518,241 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         "refresh_whenreset" => {
             ctrl.spawn_refresh_whenreset(true);
         }
+        "refresh_ecosystem_apps" => {
+            ctrl.spawn_refresh_ecosystem_apps();
+        }
+        "launch_ecosystem_app" => {
+            if let Some(slug) = msg.payload.get("slug").and_then(|x| x.as_str()) {
+                let slug_owned = slug.trim().to_string();
+                let ctrl_bg = ctrl.clone();
+                ctrl.rt.spawn_blocking(move || match ecosystem::launch_ecosystem_app(&slug_owned) {
+                    Ok(name) => {
+                        ctrl_bg.send_toast_i18n(
+                            "success",
+                            "toast_ecosystem_launched",
+                            json!({ "name": name }),
+                        );
+                        std::thread::sleep(Duration::from_millis(600));
+                        ctrl_bg.spawn_refresh_ecosystem_apps();
+                    }
+                    Err(err) => {
+                        ctrl_bg.send_toast("error", &err);
+                    }
+                });
+            }
+        }
         "ack_global_reset" => {
-            let mut st = ctrl.state.lock().unwrap();
-            let seen_iso = if let Some(ref mut wr) = st.whenreset {
-                wr.is_new_unseen = false;
-                wr.is_recent_alert = false;
-                let iso = wr
-                    .last_reset_at
-                    .or_else(|| wr.events.first().map(|e| e.published_at))
-                    .unwrap_or_else(Utc::now)
-                    .to_rfc3339();
-                let _ = storage::save_whenreset_cache(wr);
-                iso
-            } else {
-                Utc::now().to_rfc3339()
+            let (wr_to_save, settings_to_save) = {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut wr_clone = None;
+                let seen_iso = if let Some(ref mut wr) = st.whenreset {
+                    wr.is_new_unseen = false;
+                    wr.is_recent_alert = false;
+                    let iso = wr
+                        .last_reset_at
+                        .or_else(|| wr.events.first().map(|e| e.published_at))
+                        .unwrap_or_else(Utc::now)
+                        .to_rfc3339();
+                    wr_clone = Some(wr.clone());
+                    iso
+                } else {
+                    Utc::now().to_rfc3339()
+                };
+                st.settings.last_seen_global_reset = Some(seen_iso);
+                (wr_clone, st.settings.clone())
             };
-            st.settings.last_seen_global_reset = Some(seen_iso);
-            let _ = storage::save_settings(&st.settings);
-            drop(st);
+            if let Some(wr) = wr_to_save {
+                ctrl.rt.spawn_blocking(move || {
+                    let _ = storage::save_whenreset_cache(&wr);
+                });
+            }
+            ctrl.persist_settings_async(settings_to_save, false);
             ctrl.push_state();
         }
         "update_settings" => {
-            if let Ok(mut new_settings) = serde_json::from_value::<AppSettings>(msg.payload) {
-                new_settings.font_default_v2_migrated = true;
-                new_settings.sidebar_width = models::clamp_sidebar_width(new_settings.sidebar_width);
-                let mode_changed;
-                let (compact, top);
-                let to_save;
+            // Strictly allowlist & validate incoming settings patch fields (never accept raw DPAPI blobs from JS, P0-402)
+            let Some(obj) = msg.payload.as_object() else {
+                return;
+            };
+            let mode_changed;
+            let mut eco_field_changed = false;
+            let (compact, top, to_save);
+            {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                let s = &mut st.settings;
+                let prev_compact = s.compact_mode;
+                let prev_top = s.always_on_top;
+
+                if let Some(v) = obj.get("theme").and_then(|x| x.as_str()) {
+                    let norm = models::normalize_theme_name(v);
+                    if s.theme != norm {
+                        s.theme = norm;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("accent").and_then(|x| x.as_str()) {
+                    let norm = models::normalize_accent_hex(v);
+                    if s.accent != norm {
+                        s.accent = norm;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("font").and_then(|x| x.as_str()) {
+                    let norm = models::normalize_font_name(v);
+                    if s.font != norm {
+                        s.font = norm;
+                        s.font_default_v2_migrated = true;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("scale") {
+                    if let Some(norm) = models::normalize_scale_value(v) {
+                        if s.scale != norm {
+                            s.scale = norm;
+                            eco_field_changed = true;
+                        }
+                    }
+                }
+                if let Some(v) = obj.get("language").and_then(|x| x.as_str()) {
+                    let norm = storage::normalize_language_code(v);
+                    if s.language != norm {
+                        s.language = norm;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("reduced_motion").and_then(|x| x.as_bool()) {
+                    if s.reduced_motion != v {
+                        s.reduced_motion = v;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("refresh_interval_secs").and_then(|x| x.as_u64()) {
+                    s.refresh_interval_secs = v.clamp(30, 3600);
+                }
+                if let Some(v) = obj.get("compact_mode").and_then(|x| x.as_bool()) {
+                    s.compact_mode = v;
+                }
+                if let Some(v) = obj.get("always_on_top").and_then(|x| x.as_bool()) {
+                    s.always_on_top = v;
+                }
+                if let Some(v) = obj.get("account_sort").and_then(|x| x.as_str()) {
+                    s.account_sort = models::normalize_account_sort(v);
+                }
+                if let Some(v) = obj.get("close_to_tray").and_then(|x| x.as_bool()) {
+                    s.close_to_tray = v;
+                }
+                if let Some(v) = obj.get("auto_check_updates").and_then(|x| x.as_bool()) {
+                    s.auto_check_updates = v;
+                }
+                if let Some(v) = obj.get("sync_ecosystem_profile").and_then(|x| x.as_bool()) {
+                    if s.sync_ecosystem_profile != v {
+                        s.sync_ecosystem_profile = v;
+                        if v {
+                            eco_field_changed = true;
+                        }
+                    }
+                }
+                if let Some(v) = obj.get("notify_on_reset").and_then(|x| x.as_bool()) {
+                    s.notify_on_reset = v;
+                }
+                if let Some(v) = obj.get("sidebar_collapsed").and_then(|x| x.as_bool()) {
+                    s.sidebar_collapsed = v;
+                }
+                if let Some(v) = obj.get("sidebar_width") {
+                    if v.is_null() {
+                        s.sidebar_width = None;
+                    } else if let Some(w) = v.as_u64() {
+                        s.sidebar_width = models::clamp_sidebar_width(Some(w as u32));
+                    }
+                }
+                if let Some(v) = obj.get("settings_modal_w").and_then(|x| x.as_u64()) {
+                    s.settings_modal_w = Some((v as u32).clamp(600, 1800));
+                }
+                if let Some(v) = obj.get("settings_modal_h").and_then(|x| x.as_u64()) {
+                    s.settings_modal_h = Some((v as u32).clamp(420, 1200));
+                }
+                if let Some(cid_val) = obj.get("custom_oauth_client_id") {
+                    if cid_val.is_null() {
+                        s.custom_oauth_client_id = None;
+                    } else if let Some(cid) = cid_val.as_str() {
+                        let clean: String = cid.trim().chars().take(256).collect();
+                        s.custom_oauth_client_id = if clean.is_empty() { None } else { Some(clean) };
+                    }
+                }
+                if obj
+                    .get("clear_custom_oauth_client_secret")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false)
                 {
-                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-                    new_settings.win_x = st.settings.win_x;
-                    new_settings.win_y = st.settings.win_y;
-                    new_settings.win_w = st.settings.win_w;
-                    new_settings.win_h = st.settings.win_h;
-                    new_settings.win_maximized = st.settings.win_maximized;
-                    mode_changed = st.settings.compact_mode != new_settings.compact_mode
-                        || st.settings.always_on_top != new_settings.always_on_top;
-                    compact = new_settings.compact_mode;
-                    top = new_settings.always_on_top;
-                    st.settings = new_settings;
-                    to_save = st.settings.clone();
+                    if let Some(ref mut old) = s.custom_oauth_client_secret {
+                        zeroize_string(old);
+                    }
+                    s.custom_oauth_client_secret = None;
+                    s.custom_oauth_client_secret_dpapi = None;
+                } else if let Some(new_sec) = obj
+                    .get("custom_oauth_client_secret")
+                    .and_then(|x| x.as_str())
+                    .map(str::trim)
+                    .filter(|sec| !sec.is_empty())
+                {
+                    let clean: String = new_sec.chars().take(256).collect();
+                    s.custom_oauth_client_secret = Some(clean);
                 }
-                let _ = storage::save_settings(&to_save);
-                if mode_changed {
-                    let _ = ctrl.proxy.send_event(UserEvent::ApplyWindowMode {
-                        compact,
-                        always_on_top: top,
-                    });
-                }
-                ctrl.push_state();
+
+                s.font_default_v2_migrated = true;
+                mode_changed = prev_compact != s.compact_mode || prev_top != s.always_on_top;
+                compact = s.compact_mode;
+                top = s.always_on_top;
+                to_save = s.clone();
             }
+            ctrl.persist_settings_async(to_save, eco_field_changed);
+            if mode_changed {
+                let _ = ctrl.proxy.send_event(UserEvent::ApplyWindowMode {
+                    compact,
+                    always_on_top: top,
+                });
+            }
+            ctrl.push_state();
         }
         "totp_refresh" => {
-            ctrl.push_state();
+            // Lightweight differential TOTP patch for active account only (P0-202)
+            let req_id = msg
+                .payload
+                .get("id")
+                .and_then(|x| x.as_str())
+                .map(String::from);
+            let patch = {
+                let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                let target_id = req_id
+                    .or_else(|| st.active_account_id.clone())
+                    .or_else(|| st.accounts.first().map(|a| a.id.clone()));
+                target_id.and_then(|tid| {
+                    let acc = st.accounts.iter().find(|a| a.id == tid)?;
+                    let enc = acc.encrypted_totp_secret.as_deref().filter(|s| !s.is_empty())?;
+                    let mut sec = storage::dpapi_decrypt(enc).ok()?;
+                    let now_unix = Utc::now().timestamp().max(0) as u64;
+                    let snap = totp::generate_totp(&sec, now_unix).ok();
+                    zeroize_string(&mut sec);
+                    snap.map(|s| TotpPatch {
+                        account_id: tid,
+                        totp_code: s.code_formatted,
+                        totp_next_code: s.next_code_formatted,
+                        totp_window_end_unix: s.window_end_unix,
+                    })
+                })
+            };
+            if let Some(p) = patch {
+                let _ = ctrl.proxy.send_event(UserEvent::PatchTotp(p));
+            }
         }
         "copy_text" => {
             if let Some(txt) = msg.payload.get("text").and_then(|x| x.as_str()) {
-                let _ = copy_text_to_clipboard(txt);
+                let sensitive = msg
+                    .payload
+                    .get("sensitive")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
+                copy_text_to_clipboard(txt, sensitive, &ctrl.rt);
             }
         }
         "totp_preview" => {
@@ -1693,8 +2792,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|x| x.as_str())
                 .unwrap_or("peek");
 
-            let (pw, totp_sec, login, recovery_email, exp, pw_remind) = {
-                let st = ctrl.state.lock().unwrap();
+            let (mut pw, mut totp_sec, login, recovery_email, exp, pw_remind) = {
+                let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(acc) = st.accounts.iter().find(|a| a.id == id) {
                     let pw = if field == "password" || field == "both" {
                         acc.encrypted_password
@@ -1727,11 +2826,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
 
             if mode == "copy_password" {
                 if let Some(ref p) = pw {
-                    let _ = copy_text_to_clipboard(p);
+                    copy_text_to_clipboard(p, true, &ctrl.rt);
                 }
             } else if mode == "copy_totp_secret" {
                 if let Some(ref t) = totp_sec {
-                    let _ = copy_text_to_clipboard(t);
+                    copy_text_to_clipboard(t, true, &ctrl.rt);
                 }
             }
 
@@ -1756,7 +2855,14 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     "expires_at": exp
                 })
             };
-            let script = format!("window.__stormVaultRevealed && window.__stormVaultRevealed({data});");
+            if let Some(ref mut p) = pw {
+                zeroize_string(p);
+            }
+            if let Some(ref mut t) = totp_sec {
+                zeroize_string(t);
+            }
+            let script =
+                format!("window.__stormVaultRevealed && window.__stormVaultRevealed({data});");
             let _ = ctrl.proxy.send_event(UserEvent::EvalJs(script));
         }
         "save_account_vault" => {
@@ -1766,13 +2872,13 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     .payload
                     .get("login")
                     .and_then(|x| x.as_str())
-                    .map(|s| s.trim().to_string())
+                    .map(|s| s.trim().chars().take(160).collect::<String>())
                     .filter(|s| !s.is_empty());
                 let recovery_email = msg
                     .payload
                     .get("recovery_email")
                     .and_then(|x| x.as_str())
-                    .map(|s| s.trim().to_string())
+                    .map(|s| s.trim().chars().take(160).collect::<String>())
                     .filter(|s| !s.is_empty());
                 let password_raw = msg
                     .payload
@@ -1822,28 +2928,26 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
 
                 if let Some(ref exp) = expires_raw {
                     if NaiveDate::parse_from_str(exp, "%Y-%m-%d").is_err() {
-                        ctrl.send_toast("error", "Invalid expiration date (YYYY-MM-DD)");
+                        ctrl.send_toast_i18n("error", "toast_invalid_expiry_date", json!({}));
                         return;
                     }
                 }
                 if let Some(ref rem) = pw_remind_raw {
                     if NaiveDate::parse_from_str(rem, "%Y-%m-%d").is_err() {
-                        ctrl.send_toast("error", "Invalid password reminder date (YYYY-MM-DD)");
+                        ctrl.send_toast_i18n("error", "toast_invalid_remind_date", json!({}));
                         return;
                     }
                 }
 
-                let normalized_totp = if !totp_raw.is_empty() {
+                let mut normalized_totp = if !totp_raw.is_empty() {
                     match totp::extract_totp_secret(totp_raw) {
                         Ok(norm) => Some(norm),
                         Err(err) => {
-                            let lang = storage::resolve_effective_language(&ctrl.state.lock().unwrap().settings.language);
-                            let msg_err = if lang == "ru" {
-                                format!("Некорректный ключ аутентификатора: {err}")
-                            } else {
-                                format!("Invalid TOTP key: {err}")
-                            };
-                            ctrl.send_toast("error", &msg_err);
+                            ctrl.send_toast_i18n(
+                                "error",
+                                "toast_invalid_totp_key",
+                                json!({ "err": err }),
+                            );
                             return;
                         }
                     }
@@ -1863,8 +2967,10 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     None
                 };
 
-                let enc_totp = if let Some(ref norm) = normalized_totp {
-                    match storage::dpapi_encrypt(norm) {
+                let enc_totp = if let Some(ref mut norm) = normalized_totp {
+                    let res = storage::dpapi_encrypt(norm);
+                    zeroize_string(norm);
+                    match res {
                         Ok(enc) => Some(enc),
                         Err(e) => {
                             ctrl.send_toast("error", &e);
@@ -1875,8 +2981,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     None
                 };
 
-                let (lang, save_err) = {
-                    let mut st = ctrl.state.lock().unwrap();
+                let snapshot = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(acc) = st.accounts.iter_mut().find(|a| a.id == id) {
                         acc.vault_login = login;
                         acc.recovery_email = recovery_email;
@@ -1903,30 +3009,14 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                             }
                         }
                     }
-                    let err = storage::save_accounts(&st.accounts).err();
-                    (storage::resolve_effective_language(&st.settings.language), err)
+                    st.accounts.clone()
                 };
 
-                if let Some(err) = save_err {
-                    ctrl.send_toast("error", &format!("Failed to save accounts: {err}"));
-                } else {
-                    let ok_msg = match lang.as_str() {
-                        "ru" => "Данные аккаунта сохранены (DPAPI)",
-                        "de" => "Kontodaten gespeichert (DPAPI)",
-                        "fr" => "Donnees du compte enregistrees (DPAPI)",
-                        "es" => "Datos de la cuenta guardados (DPAPI)",
-                        "it" => "Dati account salvati (DPAPI)",
-                        "pt-BR" => "Dados da conta salvos (DPAPI)",
-                        "zh" => "账号凭据已加密保存 (DPAPI)",
-                        "ja" => "アカウント情報を保存しました (DPAPI)",
-                        "hi" => "खाता डेटा सहेजा गया (DPAPI)",
-                        _ => "Account credentials saved (DPAPI)",
-                    };
-                    ctrl.send_toast("success", ok_msg);
-                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
-                        "window.__stormVaultSaved && window.__stormVaultSaved({ok:true});".to_string(),
-                    ));
-                }
+                ctrl.persist_accounts_async(snapshot, false);
+                ctrl.send_toast_i18n("success", "toast_vault_saved", json!({}));
+                let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
+                    "window.__stormVaultSaved && window.__stormVaultSaved({ok:true});".to_string(),
+                ));
                 ctrl.push_state();
             }
         }
@@ -1942,23 +3032,21 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.spawn_check_updates(manual);
         }
         "download_update" => {
-            let url = msg
+            let mirror = msg
                 .payload
-                .get("url")
+                .get("mirror")
                 .and_then(|x| x.as_str())
-                .map(|s| s.to_string());
-            let asset = msg
-                .payload
-                .get("asset_name")
-                .and_then(|x| x.as_str())
-                .map(|s| s.to_string());
-            ctrl.spawn_download_update(url, asset);
+                .map(|s| s.trim().to_ascii_lowercase());
+            ctrl.spawn_download_update(mirror);
         }
         "skip_update_version" => {
             if let Some(ver) = msg.payload.get("version").and_then(|x| x.as_str()) {
-                let mut st = ctrl.state.lock().unwrap();
-                st.settings.skipped_update_version = Some(ver.trim().to_string());
-                let _ = storage::save_settings(&st.settings);
+                let snap = {
+                    let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                    st.settings.skipped_update_version = Some(ver.trim().to_string());
+                    st.settings.clone()
+                };
+                ctrl.persist_settings_async(snap, false);
             }
         }
         "open_url" => {
@@ -1982,24 +3070,13 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let Some(path) = pick_backup_file(true, &default_name) else {
                     return;
                 };
-                let (json_res, lang) = {
-                    let st = ctrl_bg.state.lock().unwrap();
-                    let eff = storage::resolve_effective_language(&st.settings.language);
-                    (
-                        storage::export_safe_backup_json(&st.accounts, &st.settings),
-                        eff,
-                    )
+                let json_res = {
+                    let st = ctrl_bg.state.lock().unwrap_or_else(|e| e.into_inner());
+                    storage::export_safe_backup_json(&st.accounts, &st.settings)
                 };
-                match json_res.and_then(|json| {
-                    std::fs::write(&path, json.as_bytes()).map_err(|e| format!("{e}"))
-                }) {
+                match json_res.and_then(|json| storage::write_bytes_atomic(&path, json.as_bytes())) {
                     Ok(()) => {
-                        let msg = if lang == "ru" {
-                            "Резервная копия сохранена"
-                        } else {
-                            "Backup exported successfully"
-                        };
-                        ctrl_bg.send_toast("success", msg);
+                        ctrl_bg.send_toast_i18n("success", "toast_backup_exported", json!({}));
                     }
                     Err(err) => {
                         ctrl_bg.send_toast("error", &err);
@@ -2013,58 +3090,85 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let Some(path) = pick_backup_file(false, "") else {
                     return;
                 };
-                let raw = match std::fs::read_to_string(&path) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        ctrl_bg.send_toast("error", &format!("{e}"));
-                        return;
-                    }
-                };
-                let res = {
-                    let mut st = ctrl_bg.state.lock().unwrap();
-                    let mut accounts_clone = st.accounts.clone();
-                    let mut settings_clone = st.settings.clone();
-                    match storage::import_safe_backup_json(
-                        &raw,
-                        &mut accounts_clone,
-                        &mut settings_clone,
-                    ) {
-                        Ok(count) => {
-                            let now = Utc::now();
-                            for acc in &mut accounts_clone {
-                                if acc.is_manual {
-                                    quota::refresh_manual_account(acc, now);
-                                } else {
-                                    quota::apply_overrides(acc, now);
-                                }
-                            }
-                            let _ = storage::save_accounts(&accounts_clone);
-                            let _ = storage::save_settings(&settings_clone);
-                            st.accounts = accounts_clone;
-                            st.settings = settings_clone;
-                            let eff = storage::resolve_effective_language(&st.settings.language);
-                            Ok((count, eff))
-                        }
-                        Err(e) => Err(e),
-                    }
-                };
-                match res {
-                    Ok((count, lang)) => {
-                        ctrl_bg.push_state();
-                        let msg = if lang == "ru" {
-                            format!("Резервная копия восстановлена ({count})")
-                        } else {
-                            format!("Backup imported successfully ({count})")
-                        };
-                        ctrl_bg.send_toast("success", &msg);
-                    }
-                    Err(err) => {
-                        ctrl_bg.send_toast("error", &err);
-                    }
-                }
+                ctrl_bg.import_backup_from_path(&path);
             });
         }
+        "import_backup_json" => {
+            // Law 71 HTML5 drag-and-drop File.text() import path (zero file.path!)
+            if let Some(raw) = msg.payload.get("json").and_then(|x| x.as_str()) {
+                ctrl.import_backup_raw(raw.to_string());
+            }
+        }
         _ => {}
+    }
+}
+
+/// Copies text to Windows clipboard; when `sensitive == true`, marks clipboard as excluded from
+/// Windows Clipboard History & Cloud Sync and schedules a guarded 30-second auto-clear (P2-401).
+fn copy_text_to_clipboard(text: &str, sensitive: bool, rt: &Arc<tokio::runtime::Runtime>) {
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = OsStr::new(text)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let bytes_len = wide.len() * std::mem::size_of::<u16>();
+
+    let seq_after = unsafe {
+        if OpenClipboard(ptr::null_mut()) == 0 {
+            return;
+        }
+        EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes_len);
+        if hmem.is_null() {
+            CloseClipboard();
+            return;
+        }
+        let locked = GlobalLock(hmem) as *mut u16;
+        if locked.is_null() {
+            GlobalFree(hmem);
+            CloseClipboard();
+            return;
+        }
+        ptr::copy_nonoverlapping(wide.as_ptr(), locked, wide.len());
+        GlobalUnlock(hmem);
+        SetClipboardData(CF_UNICODETEXT, hmem);
+
+        if sensitive {
+            for fmt_name in [
+                "CanIncludeInClipboardHistory",
+                "ExcludeClipboardContentFromMonitorProcessing",
+            ] {
+                let fmt_w = to_wide(fmt_name);
+                let fmt_id = RegisterClipboardFormatW(fmt_w.as_ptr());
+                if fmt_id != 0 {
+                    let hflag = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of::<u32>());
+                    if !hflag.is_null() {
+                        let ptr_flag = GlobalLock(hflag) as *mut u32;
+                        if !ptr_flag.is_null() {
+                            *ptr_flag = 0u32;
+                            GlobalUnlock(hflag);
+                            SetClipboardData(fmt_id, hflag);
+                        } else {
+                            GlobalFree(hflag);
+                        }
+                    }
+                }
+            }
+        }
+        CloseClipboard();
+        GetClipboardSequenceNumber()
+    };
+
+    if sensitive && seq_after != 0 {
+        rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            unsafe {
+                if GetClipboardSequenceNumber() == seq_after && OpenClipboard(ptr::null_mut()) != 0 {
+                    EmptyClipboard();
+                    CloseClipboard();
+                }
+            }
+        });
     }
 }
 
@@ -2082,36 +3186,19 @@ mod shell_tests {
         assert_eq!(tray_empty, "STORM LIMITS");
         assert!(!tray_empty.contains(ver));
     }
-}
 
-fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
-    const CF_UNICODETEXT: u32 = 13;
-    let wide: Vec<u16> = OsStr::new(text)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let bytes_len = wide.len() * std::mem::size_of::<u16>();
-
-    unsafe {
-        if OpenClipboard(ptr::null_mut()) == 0 {
-            return Err("OpenClipboard failed".to_string());
+    #[test]
+    fn reset_ready_balloon_covers_all_16_languages_without_forbidden_dashes() {
+        let langs = [
+            "de", "en", "es", "fr", "it", "pt-BR", "vi", "be", "ru", "uk", "ur", "ar", "hi", "bn",
+            "ja", "zh",
+        ];
+        for l in langs {
+            let (title, body) = format_reset_ready_balloon("Main", WindowKind::FiveHour, l);
+            assert_eq!(title, "STORM LIMITS");
+            assert!(body.contains("100%"));
+            assert!(!body.contains('\u{2014}'));
+            assert!(!body.contains('\u{2013}'));
         }
-        EmptyClipboard();
-        let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes_len);
-        if hmem.is_null() {
-            CloseClipboard();
-            return Err("GlobalAlloc failed".to_string());
-        }
-        let locked = GlobalLock(hmem) as *mut u16;
-        if locked.is_null() {
-            GlobalFree(hmem);
-            CloseClipboard();
-            return Err("GlobalLock failed".to_string());
-        }
-        ptr::copy_nonoverlapping(wide.as_ptr(), locked, wide.len());
-        GlobalUnlock(hmem);
-        SetClipboardData(CF_UNICODETEXT, hmem);
-        CloseClipboard();
     }
-    Ok(())
 }

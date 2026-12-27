@@ -2,17 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' storm:; style-src 'self' 'unsafe-inline' storm:; script-src 'self' 'unsafe-inline' storm:; img-src 'self' storm: data: https:; font-src 'self' storm: data:; connect-src 'none'; object-src 'none'; base-uri 'none';"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' http://storm.localhost storm:; style-src 'self' 'unsafe-inline' http://storm.localhost storm:; script-src 'self' http://storm.localhost storm:; img-src 'self' http://storm.localhost storm: data: https:; font-src 'self' http://storm.localhost storm: data:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none';"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>STORM LIMITS</title>
-  <!--STORM_CSS-->
+  <link rel="icon" type="image/png" href="/icon.png"/>
+  <link rel="stylesheet" href="/fonts.css"/>
+  <link rel="stylesheet" href="/styles.css"/>
 </head>
 <body class="theme-midnight">
   <div class="app-shell" id="appShell">
     <!-- Custom 40px Titlebar -->
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left" data-drag-region>
-        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" data-i18n-title="tip_sidebar" title="Toggle sidebar" aria-label="Toggle sidebar">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="4" width="18" height="16" rx="2.5" fill="var(--ico-violet)" fill-opacity="0.16" stroke="var(--ico-violet)"/>
             <line x1="9" y1="4" x2="9" y2="20" stroke="var(--ico-sky)"/>
@@ -21,8 +23,8 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
-        <span class="title-text" id="titleText">STORM LIMITS 1.0.18</span>
-        <span class="live-pill" id="livePill" title="Live">
+        <span class="title-text" id="titleText">STORM LIMITS 1.1.0</span>
+        <span class="live-pill" id="livePill" data-i18n-title="live_status" title="Live">
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText" data-i18n="live_status">ОНЛАЙН</span>
         </span>
@@ -38,7 +40,7 @@
       <div class="titlebar-drag" data-drag-region></div>
 
       <div class="titlebar-actions">
-        <button class="tb-icon-btn" id="btnCompact" type="button" title="Compact mode">
+        <button class="tb-icon-btn" id="btnCompact" type="button" data-i18n-title="tip_compact" title="Compact mode">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 14 10 14 10 20"/>
             <polyline points="20 10 14 10 14 4"/>
@@ -46,7 +48,7 @@
             <line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/>
           </svg>
         </button>
-        <button class="tb-icon-btn" id="btnRefreshAll" type="button" title="Refresh all">
+        <button class="tb-icon-btn" id="btnRefreshAll" type="button" data-i18n-title="tip_refresh" title="Refresh all">
           <svg id="refreshSvg" class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
             <path d="M3 3v5h5"/>
@@ -54,7 +56,7 @@
             <path d="M16 16h5v5" stroke="var(--ico-cyan)"/>
           </svg>
         </button>
-        <button class="tb-icon-btn" id="btnSettings" type="button" title="Settings">
+        <button class="tb-icon-btn" id="btnSettings" type="button" data-i18n-title="tip_settings" title="Settings">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.20"/>
             <circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.35" stroke="var(--ico-cyan)"/>
@@ -62,17 +64,17 @@
         </button>
 
         <div class="win-controls">
-          <button class="win-btn" id="btnWinMin" type="button" aria-label="Minimize">
+          <button class="win-btn" id="btnWinMin" type="button" data-i18n-title="tip_min" aria-label="Minimize">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
               <path d="M3 8h10"/>
             </svg>
           </button>
-          <button class="win-btn" id="btnWinMax" type="button" aria-label="Maximize">
+          <button class="win-btn" id="btnWinMax" type="button" data-i18n-title="tip_max" aria-label="Maximize">
             <svg id="winMaxSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
             </svg>
           </button>
-          <button class="win-btn win-close" id="btnWinClose" type="button" aria-label="Close">
+          <button class="win-btn win-close" id="btnWinClose" type="button" data-i18n-title="tip_close" aria-label="Close">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
               <path d="M4 4l8 8M12 4l-8 8"/>
             </svg>
@@ -193,6 +195,9 @@
           <!-- Hero Nearest Reset Card -->
           <div class="card hero-card" id="heroCard"></div>
 
+          <!-- Best Ready Account & Ecosystem Quick Bar -->
+          <div class="card best-acc-bar hidden" id="bestAccountBar"></div>
+
           <!-- Multi-Account Quick Switcher Strip (shown when 2+ accounts) -->
           <div class="quick-strip hidden" id="quickStrip"></div>
 
@@ -238,6 +243,26 @@
               <button class="btn-3d btn-primary" id="btnAddGoogleAccounts" type="button" data-i18n="add_google_account">Добавить Google аккаунт</button>
             </div>
           </div>
+          <div class="accounts-filter-bar" id="accountsFilterBar">
+            <div class="acc-search-wrap">
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/>
+                <line x1="20" y1="20" x2="16.2" y2="16.2" stroke="var(--ico-cyan)" stroke-width="2.2"/>
+              </svg>
+              <input class="storm-input acc-search-input" id="accountSearchInput" type="search" autocomplete="off" data-i18n-placeholder="search_accounts_placeholder" placeholder="Поиск по имени, почте или комментарию (Ctrl+K)"/>
+            </div>
+            <div class="acc-filter-pills" id="accountFilterPills">
+              <button class="filter-pill active" data-acc-filter="all" type="button" data-i18n="filter_all">Все</button>
+              <button class="filter-pill" data-acc-filter="ready" type="button" data-i18n="filter_ready">Готовы</button>
+              <button class="filter-pill" data-acc-filter="resetting" type="button" data-i18n="filter_resetting">Сброс</button>
+              <button class="filter-pill" data-acc-filter="expiring" type="button" data-i18n="filter_expiring">Истекают</button>
+              <button class="filter-pill" data-acc-filter="errors" type="button" data-i18n="filter_errors">Ошибки</button>
+            </div>
+            <button class="btn-3d btn-emerald btn-sm hidden" id="btnSelectBestAccounts" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span data-i18n="best_account_btn">Лучший аккаунт</span>
+            </button>
+          </div>
           <div class="accounts-grid" id="accountsGrid"></div>
         </section>
 
@@ -249,7 +274,7 @@
               <p class="page-sub" data-i18n="wr_page_sub">История внеплановых и глобальных сбросов Antigravity по данным whenreset.dev/ru/gemini</p>
             </div>
             <div class="toolbar-btns">
-              <button class="btn-3d btn-ghost" id="btnWrOpenSite" type="button">whenreset.dev/ru/gemini</button>
+              <button class="btn-3d btn-ghost" id="btnWrOpenSite" type="button">whenreset.dev</button>
               <button class="btn-3d btn-primary" id="btnWrForceRefresh" type="button" data-i18n="refresh_now">Обновить сейчас</button>
             </div>
           </div>
@@ -267,13 +292,26 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.0.18</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 1.1.0</span>
         <span class="sb-sep">-</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
       <div class="sb-zone sb-center" id="sbSummary"></div>
       <div class="sb-zone sb-right tabular" id="sbTelemetry"></div>
     </footer>
+  </div>
+
+  <!-- Law 71 Global JSON Backup Drag-and-Drop Overlay -->
+  <div class="global-drop-overlay hidden" id="globalDropOverlay" aria-hidden="true">
+    <div class="global-drop-card">
+      <svg class="storm-ico global-drop-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" fill="var(--ico-teal)" fill-opacity="0.20" stroke="var(--ico-teal)"/>
+        <polyline points="7 10 12 15 17 10" stroke="var(--ico-emerald)"/>
+        <line x1="12" y1="15" x2="12" y2="3" stroke="var(--ico-cyan)"/>
+      </svg>
+      <div class="global-drop-title" data-i18n="drop_backup_title">Перетащите JSON-резервную копию STORM LIMITS</div>
+      <div class="global-drop-sub" data-i18n="drop_backup_sub">Безопасный импорт метаданных, таймеров и настроек (до 10 МБ)</div>
+    </div>
   </div>
 
   <!-- Toast Stack -->
@@ -318,7 +356,7 @@
                 <option value="Gemini Pro">Gemini Pro</option>
                 <option value="Gemini Ultra 5X">Gemini Ultra 5X</option>
                 <option value="Gemini Ultra 20X">Gemini Ultra 20X</option>
-                <option value="Free">Free</option>
+                <option value="Free" data-i18n="tier_free">Бесплатный</option>
               </select>
             </div>
           </div>
@@ -535,6 +573,10 @@
                 <input type="checkbox" id="setSyncEcosystemProfile"/>
                 <span data-i18n="setting_sync_ecosystem_profile">Синхронизация профиля экосистемы STORM</span>
               </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setReducedMotion"/>
+                <span data-i18n="setting_reduced_motion">Уменьшить анимации интерфейса</span>
+              </label>
             </div>
 
             <div class="sys-btn-row">
@@ -577,6 +619,10 @@
                 <input type="checkbox" id="setAlwaysOnTop"/>
                 <span data-i18n="setting_always_on_top">Поверх всех окон</span>
               </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="setNotifyOnReset"/>
+                <span data-i18n="setting_notify_on_reset">Уведомлять при восстановлении лимита до 100%</span>
+              </label>
             </div>
 
             <details class="advanced-box">
@@ -595,6 +641,26 @@
                 </div>
               </div>
             </details>
+          </div>
+
+          <div class="settings-section-card" id="ecosystemHubCard">
+            <div class="settings-section-head">
+              <span class="settings-section-title">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="5" r="3" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/>
+                  <circle cx="5" cy="19" r="3" fill="var(--ico-emerald)" fill-opacity="0.28" stroke="var(--ico-emerald)"/>
+                  <circle cx="19" cy="19" r="3" fill="var(--ico-cyan)" fill-opacity="0.28" stroke="var(--ico-cyan)"/>
+                  <line x1="10.4" y1="7.6" x2="6.6" y2="16.4" stroke="var(--ico-sky)"/>
+                  <line x1="13.6" y1="7.6" x2="17.4" y2="16.4" stroke="var(--ico-indigo)"/>
+                  <line x1="8" y1="19" x2="16" y2="19" stroke="var(--ico-teal)"/>
+                </svg>
+                <span data-i18n="eco_hub_title">Экосистема STORM и Antigravity</span>
+              </span>
+              <button class="btn-3d btn-ghost btn-sm" id="btnRefreshEcosystem" type="button" data-i18n="refresh_btn">Обновить</button>
+            </div>
+            <p class="modal-text" data-i18n="eco_hub_desc">Обнаруженные программы STORM и Antigravity IDE с мгновенным запуском, живой синхронизацией оформления и лентой квот без секретов.</p>
+            <div class="hv-icon-grid ecosystem-hub-grid" id="ecosystemAppsGrid"></div>
+            <div class="sys-path-line" id="ecoFeedPathLine"></div>
           </div>
         </div>
 
@@ -617,6 +683,17 @@
                 <span data-i18n="import_backup">Импорт резервной копии (JSON)</span>
               </button>
             </div>
+            <div class="backup-dropzone" id="backupDropzone" role="button" tabindex="0">
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="var(--ico-sky)" fill-opacity="0.20" stroke="var(--ico-sky)"/>
+                <polyline points="14 2 14 8 20 8" stroke="var(--ico-indigo)"/>
+                <path d="M12 18v-6m-3 3 3-3 3 3" stroke="var(--ico-emerald)"/>
+              </svg>
+              <div class="backup-dropzone-copy">
+                <strong data-i18n="drop_backup_title">Перетащите JSON-резервную копию сюда</strong>
+                <span data-i18n="drop_backup_sub">Безопасный импорт метаданных, таймеров и настроек (до 10 МБ)</span>
+              </div>
+            </div>
           </div>
 
           <div class="settings-section-card">
@@ -636,7 +713,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-              <div class="about-version-line" id="aboutVersion">1.0.18</div>
+              <div class="about-version-line" id="aboutVersion">1.1.0</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
@@ -786,7 +863,7 @@
             </div>
             <div class="input-with-btn">
               <input class="storm-input" id="vPassword" type="password" autocomplete="new-password" placeholder="••••••••"/>
-              <button class="btn-icon-sm" id="btnTogglePwVis" type="button" title="Show">
+              <button class="btn-icon-sm" id="btnTogglePwVis" type="button" data-i18n-title="tip_show_secret" title="Show">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>
               </button>
             </div>
@@ -813,7 +890,7 @@
             </div>
             <div class="input-with-btn">
               <input class="storm-input" id="vTotpSecret" type="password" autocomplete="off" placeholder="JBSW Y3DP EHPK 3PXP"/>
-              <button class="btn-icon-sm" id="btnToggleTotpVis" type="button" title="Show">
+              <button class="btn-icon-sm" id="btnToggleTotpVis" type="button" data-i18n-title="tip_show_secret" title="Show">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>
               </button>
             </div>
@@ -871,7 +948,7 @@
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
             <span class="storm-upd-kicker" data-i18n="update_current_label">ТЕКУЩАЯ</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">1.0.18</strong>
+            <strong class="storm-upd-ver tabular" id="updCurVer">1.1.0</strong>
           </div>
           <div class="storm-upd-arrow">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -881,7 +958,7 @@
           </div>
           <div class="storm-upd-ver-col right">
             <span class="storm-upd-kicker" data-i18n="update_new_label">НОВАЯ</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.0.18</strong>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">1.1.0</strong>
           </div>
         </div>
 
@@ -1009,6 +1086,9 @@
     </div>
   </div>
 
-  <!--STORM_JS-->
+  <script src="/i18n.js" defer></script>
+  <script src="/storm_uniform_icon_grid.js" defer></script>
+  <script src="/guide.js" defer></script>
+  <script src="/app.js" defer></script>
 </body>
 </html>

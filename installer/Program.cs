@@ -149,15 +149,28 @@ namespace StormLimits.Installer
             int by = (Height - boxSize) / 2;
             bool rtl = RightToLeft == RightToLeft.Yes;
             var boxRect = rtl ? new Rectangle(Width - boxSize - 2, by, boxSize, boxSize) : new Rectangle(1, by, boxSize, boxSize);
-            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, 3);
+            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, 4);
 
-            // Solid accent square with zero checkmarks (STORM Law)
+            // Law 72 (G-UNIFIED-CONTROLS-1TO1): 16x16px 4px-radius accent square + crisp white checkmark
             if (Checked)
             {
                 using var fill = new SolidBrush(AccentColor);
                 g.FillPath(fill, boxPath);
                 using var topPen = new Pen(Color.FromArgb(95, 255, 255, 255), 1f);
                 g.DrawPath(topPen, boxPath);
+                using var checkPen = new Pen(Color.White, 2f)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round
+                };
+                var pts = new[]
+                {
+                    new PointF(boxRect.X + 3.8f, boxRect.Y + 8.3f),
+                    new PointF(boxRect.X + 6.8f, boxRect.Y + 11.4f),
+                    new PointF(boxRect.X + 12.2f, boxRect.Y + 4.9f)
+                };
+                g.DrawLines(checkPen, pts);
             }
             else
             {
@@ -1313,11 +1326,12 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.0.18";
+        private const string AppVersion = "1.1.0";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
         private const string UninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM LIMITS";
+        private const string StormAppsSubKey = @"Software\STORM\Apps\STORM_LIMITS";
 
         private static readonly LangPack[] Languages = BuildLanguages();
 
@@ -1372,6 +1386,172 @@ namespace StormLimits.Installer
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("ole32.dll")]
+        private static extern int RevokeDragDrop(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool LookupPrivilegeValueW(string? lpSystemName, string lpName, out LUID lpLuid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AdjustTokenPrivileges(
+            IntPtr TokenHandle, bool DisableAllPrivileges, ref TOKEN_PRIVILEGES NewState,
+            uint BufferLength, IntPtr PreviousState, IntPtr ReturnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DuplicateTokenEx(
+            IntPtr hExistingToken, uint dwDesiredAccess, IntPtr lpTokenAttributes,
+            int ImpersonationLevel, int TokenType, out IntPtr phNewToken);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CreateProcessWithTokenW(
+            IntPtr hToken, uint dwLogonFlags, string? lpApplicationName, string? lpCommandLine,
+            uint dwCreationFlags, IntPtr lpEnvironment, string? lpCurrentDirectory,
+            ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LUID { public uint LowPart; public int HighPart; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TOKEN_PRIVILEGES
+        {
+            public uint PrivilegeCount;
+            public LUID Luid;
+            public uint Attributes;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFO
+        {
+            public int cb;
+            public string? lpReserved;
+            public string? lpDesktop;
+            public string? lpTitle;
+            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+            public short wShowWindow, cbReserved2;
+            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess, hThread;
+            public uint dwProcessId, dwThreadId;
+        }
+
+        /// <summary>
+        /// Law 71 (G-UNIVERSAL-DRAG-DROP): Launch the installed application de-elevated
+        /// (Medium Integrity via Explorer shell token) so OLE Drag-and-Drop, WebView2,
+        /// and mapped user drives work immediately without UIPI blocking.
+        /// </summary>
+        internal static void LaunchAppDeElevated(string exePath, string workingDir)
+        {
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) return;
+
+            IntPtr hCurToken = IntPtr.Zero;
+            IntPtr hShellProc = IntPtr.Zero;
+            IntPtr hShellToken = IntPtr.Zero;
+            IntPtr hPrimaryToken = IntPtr.Zero;
+            try
+            {
+                const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
+                const uint TOKEN_QUERY = 0x0008;
+                const uint TOKEN_DUPLICATE = 0x0002;
+                const uint TOKEN_ASSIGN_PRIMARY = 0x0001;
+                const uint TOKEN_ADJUST_DEFAULT = 0x0080;
+                const uint TOKEN_ADJUST_SESSIONID = 0x0100;
+                const uint PROCESS_QUERY_INFORMATION = 0x0400;
+                const uint SE_PRIVILEGE_ENABLED = 0x00000002;
+                const uint LOGON_WITH_PROFILE = 0x00000001;
+
+                if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out hCurToken))
+                {
+                    if (LookupPrivilegeValueW(null, "SeIncreaseQuotaPrivilege", out var luid))
+                    {
+                        var tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = SE_PRIVILEGE_ENABLED };
+                        AdjustTokenPrivileges(hCurToken, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+                    }
+                }
+
+                IntPtr shellWnd = GetShellWindow();
+                if (shellWnd != IntPtr.Zero)
+                {
+                    GetWindowThreadProcessId(shellWnd, out uint shellPid);
+                    if (shellPid != 0)
+                    {
+                        hShellProc = OpenProcess(PROCESS_QUERY_INFORMATION, false, shellPid);
+                        if (hShellProc != IntPtr.Zero && OpenProcessToken(hShellProc, TOKEN_DUPLICATE | TOKEN_QUERY, out hShellToken))
+                        {
+                            uint desiredAccess = TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY
+                                               | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID;
+                            if (DuplicateTokenEx(hShellToken, desiredAccess, IntPtr.Zero, 2, 1, out hPrimaryToken))
+                            {
+                                var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
+                                if (CreateProcessWithTokenW(
+                                        hPrimaryToken, LOGON_WITH_PROFILE, exePath, $"\"{exePath}\"", 0,
+                                        IntPtr.Zero, string.IsNullOrWhiteSpace(workingDir) ? Path.GetDirectoryName(exePath) : workingDir,
+                                        ref si, out var pi))
+                                {
+                                    if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+                                    if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
+                if (hShellToken != IntPtr.Zero) CloseHandle(hShellToken);
+                if (hShellProc != IntPtr.Zero) CloseHandle(hShellProc);
+                if (hCurToken != IntPtr.Zero) CloseHandle(hCurToken);
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                    Arguments = $"\"{exePath}\"",
+                    UseShellExecute = true
+                });
+                return;
+            }
+            catch { }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = workingDir, UseShellExecute = true });
+            }
+            catch { }
+        }
 
         [DllImport("shell32.dll")]
         private static extern void DragAcceptFiles(IntPtr hwnd, bool fAccept);
@@ -1866,7 +2046,7 @@ namespace StormLimits.Installer
         private static readonly string[] CanonicalFonts =
         {
             "Century Gothic", "Inter Variable", "Plus Jakarta Sans", "Geist Sans", "Manrope",
-            "Outfit", "Montserrat", "Rubik", "Rajdhani", "JetBrains Mono", "Cascadia Code"
+            "Outfit", "Montserrat", "Rubik", "Orbitron", "JetBrains Mono", "Fira Code"
         };
 
         private static readonly HashSet<string> InstalledFontNames = BuildInstalledFontSet();
@@ -1905,9 +2085,9 @@ namespace StormLimits.Installer
                 "Outfit" => (null, ResolveSystemFont("Candara", "Georgia", "Segoe UI")),
                 "Montserrat" => (EmbeddedFonts.TryGet("Montserrat"), ResolveSystemFont("Montserrat", "Trebuchet MS", "Segoe UI")),
                 "Rubik" => (EmbeddedFonts.TryGet("Rubik"), ResolveSystemFont("Rubik", "Verdana", "Segoe UI")),
-                "Rajdhani" => (null, ResolveSystemFont("Franklin Gothic Medium", "Impact", "Segoe UI")),
+                "Orbitron" or "Rajdhani" => (null, ResolveSystemFont("Orbitron", "Franklin Gothic Medium", "Impact", "Segoe UI")),
                 "JetBrains Mono" => (EmbeddedFonts.TryGet("JetBrains Mono"), ResolveSystemFont("JetBrains Mono", "Consolas", "Courier New")),
-                "Cascadia Code" => (null, ResolveSystemFont("Cascadia Code", "Cascadia Mono", "Courier New")),
+                "Fira Code" or "Cascadia Code" => (null, ResolveSystemFont("Fira Code", "Cascadia Code", "Cascadia Mono", "Courier New")),
                 _ => (null, ResolveSystemFont("Century Gothic", "Segoe UI"))
             };
         }
@@ -2049,6 +2229,8 @@ namespace StormLimits.Installer
             {
                 int dark = isDayTheme ? 0 : 1;
                 DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+                // Law 71: revoke OLE drop target on elevated installer before enabling UIPI WM_DROPFILES
+                RevokeDragDrop(this.Handle);
                 DragAcceptFiles(this.Handle, true);
                 ChangeWindowMessageFilterEx(this.Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
@@ -2068,14 +2250,27 @@ namespace StormLimits.Installer
                 uint count = DragQueryFile(hDrop, 0xFFFFFFFF, null, 0);
                 if (count > 0)
                 {
-                    var sb = new System.Text.StringBuilder(1024);
-                    DragQueryFile(hDrop, 0, sb, sb.Capacity);
-                    string droppedPath = sb.ToString();
-                    if (!string.IsNullOrEmpty(droppedPath))
+                    uint charLen = DragQueryFile(hDrop, 0, null, 0);
+                    if (charLen > 0 && charLen < 4096)
                     {
-                        if (File.Exists(droppedPath))
-                            droppedPath = Path.GetDirectoryName(droppedPath) ?? droppedPath;
-                        txtInstallPath.Text = Path.Combine(droppedPath, AppFolderName);
+                        var sb = new System.Text.StringBuilder((int)charLen + 1);
+                        DragQueryFile(hDrop, 0, sb, sb.Capacity);
+                        string droppedPath = sb.ToString().Trim();
+                        if (!string.IsNullOrEmpty(droppedPath))
+                        {
+                            try
+                            {
+                                var attrs = File.GetAttributes(droppedPath);
+                                if ((attrs & FileAttributes.ReparsePoint) == 0)
+                                {
+                                    if ((attrs & FileAttributes.Directory) == 0 && File.Exists(droppedPath))
+                                        droppedPath = Path.GetDirectoryName(droppedPath) ?? droppedPath;
+                                    if (Directory.Exists(droppedPath))
+                                        txtInstallPath.Text = Path.Combine(droppedPath, AppFolderName);
+                                }
+                            }
+                            catch { }
+                        }
                     }
                 }
                 DragFinish(hDrop);
@@ -2688,7 +2883,7 @@ namespace StormLimits.Installer
 
                 if (chkRunAfter.Checked && File.Exists(targetExe))
                 {
-                    Process.Start(new ProcessStartInfo { FileName = targetExe, WorkingDirectory = targetDir, UseShellExecute = true });
+                    LaunchAppDeElevated(targetExe, targetDir);
                     await Task.Delay(350);
                     this.Close();
                 }
@@ -2722,6 +2917,16 @@ namespace StormLimits.Installer
                     try { p.Kill(); p.WaitForExit(1500); } catch { }
                 }
             }
+
+            // Clean up stale *.old_storm files left by previous upgrades (P2-502)
+            try
+            {
+                foreach (var oldFile in Directory.GetFiles(opts.TargetDir, "*.old_storm", SearchOption.AllDirectories))
+                {
+                    try { File.Delete(oldFile); } catch { }
+                }
+            }
+            catch { }
 
             string targetExe = Path.Combine(opts.TargetDir, ExeName);
             string targetCer = Path.Combine(opts.TargetDir, "STORM_SERTIFICATE.cer");
@@ -2828,6 +3033,37 @@ namespace StormLimits.Installer
                 key?.SetValue("DisplayIcon", File.Exists(targetIco) ? $"{targetIco},0" : $"{targetExe},0");
                 key?.SetValue("InstallLocation", opts.TargetDir);
                 key?.SetValue("UninstallString", $"\"{uninstExe}\" --uninstall");
+
+                // Register in STORM Ecosystem Discovery Registry (HKCU\Software\STORM\Apps\STORM_LIMITS, P1-103/P1-504)
+                try
+                {
+                    using var ecoKey = Registry.CurrentUser.CreateSubKey(StormAppsSubKey);
+                    ecoKey?.SetValue("DisplayName", AppDisplayName);
+                    ecoKey?.SetValue("Version", AppVersion);
+                    ecoKey?.SetValue("InstallLocation", opts.TargetDir);
+                    ecoKey?.SetValue("ExePath", targetExe);
+                    ecoKey?.SetValue("UriScheme", "storm://limits/");
+                    ecoKey?.SetValue("UpdatedAt", DateTime.UtcNow.ToString("O"));
+                }
+                catch { }
+
+                // Register storm:// protocol handler if absent or already owned by STORM LIMITS (P1-104)
+                try
+                {
+                    using var curCmd = Registry.CurrentUser.OpenSubKey(@"Software\Classes\storm\shell\open\command");
+                    string existing = curCmd?.GetValue("") as string ?? "";
+                    if (string.IsNullOrWhiteSpace(existing) ||
+                        existing.Contains("STORM LIMITS", StringComparison.OrdinalIgnoreCase) ||
+                        existing.Contains("STORM_LIMITS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var protoKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\storm");
+                        protoKey?.SetValue("", "URL:STORM Ecosystem Protocol");
+                        protoKey?.SetValue("URL Protocol", "");
+                        using var cmdKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\storm\shell\open\command");
+                        cmdKey?.SetValue("", $"\"{targetExe}\" \"%1\"");
+                    }
+                }
+                catch { }
             }
 
             if (opts.FirewallRules)
@@ -2873,25 +3109,62 @@ namespace StormLimits.Installer
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_LIMITS", throwOnMissingSubKey: false);
             }
             catch { }
+            try
+            {
+                Registry.LocalMachine.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
+            }
+            catch { }
+            try
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(StormAppsSubKey, throwOnMissingSubKey: false);
+            }
+            catch { }
+            try
+            {
+                using var curCmd = Registry.CurrentUser.OpenSubKey(@"Software\Classes\storm\shell\open\command");
+                string existing = curCmd?.GetValue("") as string ?? "";
+                if (existing.Contains("STORM LIMITS", StringComparison.OrdinalIgnoreCase) ||
+                    existing.Contains("STORM_LIMITS", StringComparison.OrdinalIgnoreCase))
+                {
+                    Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\storm", throwOnMissingSubKey: false);
+                }
+            }
+            catch { }
 
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
-                string full = Path.GetFullPath(installDir);
-                // Safe self-cleanup using ArgumentList (zero shell command injection)
-                string psScript = $"Start-Sleep -Milliseconds 900; Remove-Item -LiteralPath '{full.Replace("'", "''")}' -Recurse -Force -ErrorAction SilentlyContinue";
-                var psi = new ProcessStartInfo
+                string full = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string rootPath = (Path.GetPathRoot(full) ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                bool isUnsafeRoot = string.Equals(full, rootPath, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, pf, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, pf86, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, winDir, StringComparison.OrdinalIgnoreCase)
+                    || full.Length < 6;
+                bool hasAppMarker = File.Exists(Path.Combine(full, ExeName))
+                    || File.Exists(Path.Combine(full, UninstallExeName))
+                    || File.Exists(Path.Combine(full, ".portable"));
+
+                if (hasAppMarker && !isUnsafeRoot)
                 {
-                    FileName = "powershell.exe",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                psi.ArgumentList.Add("-NoProfile");
-                psi.ArgumentList.Add("-WindowStyle");
-                psi.ArgumentList.Add("Hidden");
-                psi.ArgumentList.Add("-Command");
-                psi.ArgumentList.Add(psScript);
-                try { Process.Start(psi); } catch { }
+                    // Safe self-cleanup via environment variable (zero string interpolation into -Command, P2-502)
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    };
+                    psi.Environment["STORM_UNINSTALL_DIR"] = full;
+                    psi.ArgumentList.Add("-NoProfile");
+                    psi.ArgumentList.Add("-WindowStyle");
+                    psi.ArgumentList.Add("Hidden");
+                    psi.ArgumentList.Add("-Command");
+                    psi.ArgumentList.Add("Start-Sleep -Milliseconds 900; if ($env:STORM_UNINSTALL_DIR) { Remove-Item -LiteralPath $env:STORM_UNINSTALL_DIR -Recurse -Force -ErrorAction SilentlyContinue }");
+                    try { Process.Start(psi); } catch { }
+                }
             }
 
             SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
@@ -3045,7 +3318,7 @@ namespace StormLimits.Installer
                     string exePath = Path.Combine(target, "STORM LIMITS.exe");
                     if (File.Exists(exePath))
                     {
-                        try { Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = target, UseShellExecute = true }); } catch { }
+                        InstallerForm.LaunchAppDeElevated(exePath, target);
                     }
                 }
                 return;

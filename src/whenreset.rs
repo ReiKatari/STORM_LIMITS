@@ -10,13 +10,56 @@ const JSON_API_URL: &str = "https://whenreset.dev/api/resets?provider=gemini";
 const RSS_FEED_URL: &str = "https://whenreset.dev/api/reset-feed?provider=gemini";
 const USER_AGENT: &str = concat!("STORM-LIMITS/", env!("CARGO_PKG_VERSION"));
 
+async fn get_with_backoff(
+    http: &reqwest::Client,
+    url: &str,
+) -> Result<reqwest::Response, String> {
+    let delays_ms = [0u64, 350, 1000];
+    let mut last_err = String::new();
+    for (attempt, &delay_ms) in delays_ms.iter().enumerate() {
+        if delay_ms > 0 {
+            let jitter = (attempt as u64 * 91) % 140;
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms + jitter)).await;
+        }
+        match http.get(url).header("User-Agent", USER_AGENT).send().await {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                if (code == 429 || (500..=599).contains(&code)) && attempt + 1 < delays_ms.len() {
+                    if let Some(ra) = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.trim().parse::<u64>().ok())
+                    {
+                        tokio::time::sleep(std::time::Duration::from_secs(ra.min(5))).await;
+                    }
+                    last_err = format!("HTTP {code}");
+                    continue;
+                }
+                return Ok(resp);
+            }
+            Err(e) => {
+                last_err = format!("network error: {e}");
+                if attempt + 1 >= delays_ms.len() {
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
 pub async fn fetch_whenreset(
     http: &reqwest::Client,
     last_seen_iso: Option<&str>,
     force: bool,
 ) -> WhenResetData {
     let now = Utc::now();
-    let cached = storage::load_whenreset_cache();
+    // Run disk cache load off Tokio async worker threads (P0-201)
+    let cached = tokio::task::spawn_blocking(storage::load_whenreset_cache)
+        .await
+        .ok()
+        .flatten();
 
     if let Some(ref c) = cached {
         let age_secs = (now - c.fetched_at).num_seconds();
@@ -35,12 +78,7 @@ pub async fn fetch_whenreset(
     let mut err_notes: Vec<String> = Vec::new();
     let mut parsed_opt: Option<WhenResetData> = None;
 
-    match http
-        .get(JSON_API_URL)
-        .header("User-Agent", USER_AGENT)
-        .send()
-        .await
-    {
+    match get_with_backoff(http, JSON_API_URL).await {
         Ok(resp) if resp.status().is_success() => {
             if let Ok(json_val) = resp.json::<Value>().await {
                 if let Ok(mut data) = parse_whenreset_json(&json_val, now) {
@@ -92,7 +130,11 @@ pub async fn fetch_whenreset(
 
     if let Some(mut data) = parsed_opt {
         apply_alert_flags(&mut data, last_seen_iso, now);
-        let _ = storage::save_whenreset_cache(&data);
+        let to_save = data.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = storage::save_whenreset_cache(&to_save);
+        })
+        .await;
         return data;
     }
 
@@ -129,12 +171,9 @@ pub async fn fetch_whenreset(
 }
 
 async fn fetch_rss_text(http: &reqwest::Client) -> Result<String, String> {
-    let resp = http
-        .get(RSS_FEED_URL)
-        .header("User-Agent", USER_AGENT)
-        .send()
+    let resp = get_with_backoff(http, RSS_FEED_URL)
         .await
-        .map_err(|e| format!("RSS error: {e}"))?;
+        .map_err(|e| format!("RSS {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("RSS HTTP {}", resp.status().as_u16()));
     }
@@ -244,7 +283,7 @@ pub fn parse_whenreset_json(v: &Value, now: DateTime<Utc>) -> Result<WhenResetDa
                     .get("url")
                     .or_else(|| item.get("link"))
                     .and_then(|x| x.as_str())
-                    .unwrap_or("https://whenreset.dev/ru/gemini")
+                    .unwrap_or("https://whenreset.dev/gemini")
                     .to_string();
                 let author = item
                     .get("author")
