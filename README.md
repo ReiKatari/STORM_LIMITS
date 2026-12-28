@@ -266,7 +266,7 @@ Chạy `Setup.exe` để cài đặt vào `C:\Program Files\STORM LIMITS` hoặc
 <details>
 <summary>اردو</summary>
 
-<div>
+<div dir="rtl">
 
 **Antigravity میں Google Gemini کی 5 گھنٹے اور ہفتہ وار حدود کے لیے Rust ڈیسک ٹاپ مانیٹر**
 
@@ -284,7 +284,7 @@ Chạy `Setup.exe` để cài đặt vào `C:\Program Files\STORM LIMITS` hoặc
 <details>
 <summary>العربية</summary>
 
-<div>
+<div dir="rtl">
 
 **متتبع سطح مكتب بلغة Rust لإعادة تعيين حدود 5 ساعات والحدود الأسبوعية لـ Google Gemini في Antigravity**
 
