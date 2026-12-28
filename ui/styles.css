@@ -1150,9 +1150,16 @@ select {
   color: #fb7185;
 }
 
+.pill-sky {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(14, 165, 233, 0.45);
+  color: #38bdf8;
+}
+
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-emerald { color: #047857; }
-:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-amber { color: #b45309; }
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-amber { color: #92400e; }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-rose { color: #be123c; }
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-sky { color: #0369a1; }
 
 /* Global Alert Banner (flex-shrink: 0 prevents vertical compression inside .main-scroll) */
 .global-alert {
@@ -4683,6 +4690,16 @@ body.compact-mode .sidebar-resizer {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(4, 120, 87, 0.42);
 }
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-tag.pill-amber {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(180, 83, 9, 0.42);
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-tag.pill-sky {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(3, 105, 161, 0.42);
+}
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .pill-tag.pill-rose {
   color: #be123c;
   background: rgba(244, 63, 94, 0.12);
@@ -4804,7 +4821,7 @@ body.app-hidden *::after {
   border-color: rgba(255, 255, 255, 0.24);
 }
 
-/* Best Ready Account & Ecosystem Quick Bar (P1-103, P1-303) */
+/* Priority Urgency Account Recommendation Bar (2.0.1) */
 .best-acc-bar {
   display: flex;
   align-items: center;
@@ -4812,7 +4829,23 @@ body.app-hidden *::after {
   gap: 12px;
   flex-wrap: wrap;
   padding: 10px 14px;
-  border-color: rgba(16, 185, 129, 0.36);
+  border-color: rgba(245, 158, 11, 0.44);
+}
+
+.best-acc-bar.urgency-critical {
+  border-color: rgba(244, 63, 94, 0.54);
+}
+
+.best-acc-bar.urgency-soon {
+  border-color: rgba(245, 158, 11, 0.52);
+}
+
+.best-acc-bar.urgency-start {
+  border-color: rgba(14, 165, 233, 0.48);
+}
+
+.best-acc-bar.urgency-normal {
+  border-color: rgba(16, 185, 129, 0.40);
 }
 
 .best-acc-left {
@@ -4821,6 +4854,12 @@ body.app-hidden *::after {
   gap: 10px;
   min-width: 0;
   flex-wrap: wrap;
+}
+
+.best-acc-reason {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .best-acc-actions {

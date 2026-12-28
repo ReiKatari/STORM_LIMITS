@@ -1353,36 +1353,121 @@
       </div>`;
   }
 
+  function recVisualMeta(rec) {
+    if (!rec) {
+      return { pillClass: "pill-amber", badgeKey: "best_account_badge", btnClass: "btn-amber", urgencyClass: "urgency-soon" };
+    }
+    const reason = rec.reason || "soonest_reset_active";
+    const urgency = rec.urgency || "normal";
+    if (reason === "start_weekly_reset" || reason === "start_five_hour_reset") {
+      return { pillClass: "pill-sky", badgeKey: "rec_badge_start", btnClass: "btn-primary", urgencyClass: "urgency-start" };
+    }
+    if (urgency === "critical") {
+      return { pillClass: "pill-rose", badgeKey: "best_account_badge", btnClass: "btn-danger", urgencyClass: "urgency-critical" };
+    }
+    if (urgency === "soon") {
+      return { pillClass: "pill-amber", badgeKey: "best_account_badge", btnClass: "btn-amber", urgencyClass: "urgency-soon" };
+    }
+    return { pillClass: "pill-emerald", badgeKey: "best_account_badge", btnClass: "btn-emerald", urgencyClass: "urgency-normal" };
+  }
+
+  function formatRecReasonParts(rec) {
+    if (!rec) {
+      const txt = tr("rec_reason_use_soonest");
+      return { text: txt, html: escapeHtml(txt) };
+    }
+    const reason = rec.reason || "soonest_reset_active";
+    const renderWithCountdown = (key) => {
+      if (!rec.reset_at) {
+        const fb = tr("rec_reason_use_soonest");
+        return { text: fb, html: escapeHtml(fb) };
+      }
+      const cdText = formatCountdown(rec.reset_at);
+      const token = "__STORM_REC_CD__";
+      const templ = tr(key, { time: token });
+      const text = templ.split(token).join(cdText);
+      const cdSpan = `<span class="tabular" data-countdown-iso="${escapeHtml(rec.reset_at)}">${escapeHtml(cdText)}</span>`;
+      const html = escapeHtml(templ).split(token).join(cdSpan);
+      return { text, html };
+    };
+
+    if (reason === "expiring_critical" || reason === "expiring_soon") {
+      const days = typeof rec.days_until_expiry === "number" ? rec.days_until_expiry : 0;
+      const txt = days <= 0
+        ? tr("rec_reason_expiring_today")
+        : tr("rec_reason_expiring_days", { days: formatDaysCount(days) });
+      return { text: txt, html: escapeHtml(txt) };
+    }
+    if (reason === "weekly_reset_soon") return renderWithCountdown("rec_reason_weekly_reset");
+    if (reason === "start_weekly_reset") {
+      const txt = tr("rec_reason_start_weekly");
+      return { text: txt, html: escapeHtml(txt) };
+    }
+    if (reason === "five_hour_reset_soon") return renderWithCountdown("rec_reason_five_hour_reset");
+    if (reason === "start_five_hour_reset") {
+      const txt = tr("rec_reason_start_five_hour");
+      return { text: txt, html: escapeHtml(txt) };
+    }
+    if (reason === "soonest_reset_active" && rec.reset_at) {
+      return renderWithCountdown("rec_reason_soonest_reset");
+    }
+    const txt = tr("rec_reason_use_soonest");
+    return { text: txt, html: escapeHtml(txt) };
+  }
+
   function renderBestAccountBar() {
     const bar = document.getElementById("bestAccountBar");
     const accBtn = document.getElementById("btnSelectBestAccounts");
     const best = appState && appState.best_account;
-    const showBest = Boolean(best && (appState.accounts || []).length >= 2 && best.account_id !== appState.active_account_id);
+    const accCount = (appState && appState.accounts ? appState.accounts.length : 0);
+    const isActive = Boolean(best && best.account_id === appState.active_account_id);
+    const actionableReasons = new Set([
+      "expiring_critical",
+      "weekly_reset_soon",
+      "start_weekly_reset",
+      "expiring_soon",
+      "five_hour_reset_soon",
+      "start_five_hour_reset"
+    ]);
+    const isActionable = Boolean(best && actionableReasons.has(best.reason || ""));
+    const showAccBtn = Boolean(best && accCount >= 2 && !isActive);
+    const showBar = Boolean(best && accCount >= 2 && (!isActive || isActionable));
 
     if (accBtn) {
-      accBtn.classList.toggle("hidden", !showBest);
+      accBtn.classList.toggle("hidden", !showAccBtn);
+      if (showAccBtn) {
+        accBtn.title = `${best.account_label} - ${formatRecReasonParts(best).text}`;
+      }
     }
     if (!bar) return;
-    if ((appState.settings && appState.settings.compact_mode) || !showBest) {
+    if ((appState.settings && appState.settings.compact_mode) || !showBar) {
       bar.classList.add("hidden");
       return;
     }
 
-    const fp = `${effectiveLang()}|${best.account_id}:${best.five_hour_pct}:${best.weekly_pct}`;
+    const meta = recVisualMeta(best);
+    const reasonParts = formatRecReasonParts(best);
+    const fp = `${effectiveLang()}|${best.account_id}:${isActive ? 1 : 0}:${best.reason || ""}:${best.urgency || ""}:${best.days_until_expiry ?? ""}:${best.reset_at || ""}:${best.five_hour_pct}:${best.weekly_pct}`;
+    bar.classList.remove("urgency-critical", "urgency-soon", "urgency-start", "urgency-normal");
+    bar.classList.add(meta.urgencyClass);
     if (renderFingerprints.bestBar === fp) {
       bar.classList.remove("hidden");
       return;
     }
     renderFingerprints.bestBar = fp;
     bar.classList.remove("hidden");
+    const rightHtml = isActive
+      ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>`
+      : `<button class="btn-3d ${meta.btnClass} btn-sm" id="btnBestSwitchHome" type="button">${escapeHtml(tr("best_account_switch"))}</button>`;
     bar.innerHTML = `
       <div class="best-acc-left">
-        <span class="pill-tag pill-emerald">${escapeHtml(tr("best_account_badge"))}</span>
+        <span class="pill-tag ${meta.pillClass}">${escapeHtml(tr(meta.badgeKey))}</span>
         <strong>${escapeHtml(best.account_label)}</strong>
+        <span class="best-acc-reason">${reasonParts.html}</span>
         <span class="card-sub tabular">${escapeHtml(tr("five_hour_short"))}: ${best.five_hour_pct}% - ${escapeHtml(tr("weekly_short"))}: ${best.weekly_pct}%</span>
       </div>
       <div class="best-acc-actions">
-        <button class="btn-3d btn-emerald btn-sm" id="btnBestSwitchHome" type="button">${escapeHtml(tr("best_account_switch"))}</button>
+        ${rightHtml}
       </div>`;
   }
 
@@ -1532,7 +1617,10 @@
     const grid = document.getElementById("accountsGrid");
     const sorted = getSortedAccounts();
     const accounts = filterAccountsForTab(sorted);
-    const bestId = appState && appState.best_account ? appState.best_account.account_id : "";
+    const bestRec = appState && appState.best_account ? appState.best_account : null;
+    const bestId = bestRec ? bestRec.account_id : "";
+    const bestMeta = recVisualMeta(bestRec);
+    const bestReasonText = bestRec ? formatRecReasonParts(bestRec).text : "";
 
     document.querySelectorAll("[data-acc-filter]").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-acc-filter") === accountFilterMode);
@@ -1597,7 +1685,7 @@
               <div class="hv-card-badges">
                 <span class="pill-tag">${escapeHtml(acc.tier || "Antigravity")}</span>
                 ${active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("active_badge"))}</span>` : ""}
-                ${bestId && acc.id === bestId && !active ? `<span class="pill-tag pill-emerald">${escapeHtml(tr("best_account_badge"))}</span>` : ""}
+                ${bestId && acc.id === bestId ? `<span class="pill-tag ${bestMeta.pillClass}" title="${escapeHtml(bestReasonText)}">${escapeHtml(tr(bestMeta.badgeKey))}</span>` : ""}
               </div>
             </div>
             <div class="acc-quota-group">
@@ -2146,6 +2234,21 @@
         run: () => switchTab(entry.tab)
       });
     });
+
+    const recAcc = appState && appState.best_account;
+    if (recAcc && recAcc.account_id !== appState.active_account_id) {
+      const recReason = formatRecReasonParts(recAcc).text;
+      const recLabel = `${tr("best_account_btn")}: ${recAcc.account_label}`;
+      items.push({
+        label: recLabel,
+        cat: recReason,
+        search: `${recLabel} ${recReason} ${recAcc.account_label} priority urgent next`.toLowerCase(),
+        run: () => {
+          sendIpc("select_best_account");
+          switchTab("home");
+        }
+      });
+    }
 
     [
       { label: tr("refresh_all"), cat: tr("cmd_cat_action"), run: () => sendIpc("refresh_all") },

@@ -8,7 +8,7 @@ use std::ptr;
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::System::Registry::{
@@ -18,8 +18,8 @@ use windows_sys::Win32::System::Registry::{
 };
 
 use crate::models::{
-    AccountRecord, BestAccountRecommendation, EcosystemAppInfo, NearestResetSummary,
-    WhenResetData, WindowKind,
+    compute_days_until_expiry, AccountRecord, BestAccountRecommendation, EcosystemAppInfo,
+    NearestResetSummary, RecommendationReason, WhenResetData, WindowKind,
 };
 use crate::storage;
 
@@ -98,7 +98,7 @@ pub fn parse_storm_uri(raw: &str) -> Option<StormDeepLink> {
         "settings" => Some(StormDeepLink::Settings),
         "accounts" => Some(StormDeepLink::Accounts),
         "whenreset" | "resets" => Some(StormDeepLink::WhenReset),
-        "best" => Some(StormDeepLink::BestAccount),
+        "best" | "next" | "recommended" => Some(StormDeepLink::BestAccount),
         "account" => {
             let id = segments.get(1)?.trim();
             if id.is_empty()
@@ -144,7 +144,23 @@ pub fn redact_public_label(raw: &str, fallback_index: usize) -> String {
 pub fn compute_best_ready_account(
     accounts: &[AccountRecord],
 ) -> Option<BestAccountRecommendation> {
-    let mut best: Option<(u32, BestAccountRecommendation)> = None;
+    compute_best_ready_account_at(accounts, Utc::now(), chrono::Local::now().date_naive())
+}
+
+/// Urgency-first account priority engine (2.0.1):
+/// Recommends the account that needs to be used soonest so its subscription/quota does not
+/// expire unused OR so its unstarted 7d/5h reset timer begins counting down as early as possible.
+pub fn compute_best_ready_account_at(
+    accounts: &[AccountRecord],
+    now: DateTime<Utc>,
+    today: NaiveDate,
+) -> Option<BestAccountRecommendation> {
+    const INF_SECS: i64 = i64::MAX / 4;
+    const INF_DAYS: i64 = i64::MAX / 4;
+
+    // Lower tuple key = higher urgency priority (deterministic, preserves slice order on exact ties).
+    let mut best: Option<((u8, i64, i64, i64, i64), BestAccountRecommendation)> = None;
+
     for acc in accounts {
         if acc.last_error.is_some() {
             continue;
@@ -152,6 +168,7 @@ pub fn compute_best_ready_account(
         let Some(snap) = acc.last_snapshot.as_ref() else {
             continue;
         };
+
         let (f5_pct, f5_exh, blocked_w) = match snap.five_hour.as_ref() {
             Some(w) => (
                 (w.remaining_fraction.clamp(0.0, 1.0) * 100.0).round() as u8,
@@ -170,19 +187,168 @@ pub fn compute_best_ready_account(
         if f5_exh || fw_exh || blocked_w || f5_pct == 0 || fw_pct == 0 {
             continue;
         }
-        let combined = ((f5_pct as f64) * 0.65 + (fw_pct as f64) * 0.35).round() as u8;
-        // Prefer full-ready 100% accounts and higher 5h + weekly combined availability
-        let rank = (combined as u32) * 1000 + (f5_pct as u32) * 10 + (fw_pct as u32);
+
+        // Manual / 5h-only accounts with weekly == None must never trigger weekly tiers.
+        let f5_not_started = snap
+            .five_hour
+            .as_ref()
+            .map(|w| !w.is_override && (w.not_started || (w.reset_time.is_none() && f5_pct >= 99)))
+            .unwrap_or(false);
+        let fw_not_started = snap
+            .weekly
+            .as_ref()
+            .map(|w| !w.is_override && (w.not_started || (w.reset_time.is_none() && fw_pct >= 99)))
+            .unwrap_or(false);
+
+        // Only live future reset timestamps (reset_time > now) count as ticking countdowns.
+        let f5_active = snap
+            .five_hour
+            .as_ref()
+            .filter(|w| !f5_not_started || w.is_override)
+            .and_then(|w| w.reset_time)
+            .and_then(|rt| {
+                let s = (rt - now).num_seconds();
+                if s > 0 { Some((s, rt)) } else { None }
+            });
+        let fw_active = snap
+            .weekly
+            .as_ref()
+            .filter(|w| !fw_not_started || w.is_override)
+            .and_then(|w| w.reset_time)
+            .and_then(|rt| {
+                let s = (rt - now).num_seconds();
+                if s > 0 { Some((s, rt)) } else { None }
+            });
+
+        let days_until_expiry = acc
+            .expires_at
+            .as_deref()
+            .and_then(|d| compute_days_until_expiry(d, today));
+        let is_already_expired = days_until_expiry.map(|d| d < 0).unwrap_or(false);
+        let active_expiry_days = days_until_expiry.filter(|&d| d >= 0);
+
+        let exp_key = active_expiry_days.unwrap_or(INF_DAYS);
+        let w7_key = fw_active.map(|(s, _)| s).unwrap_or(INF_SECS);
+        let h5_key = f5_active.map(|(s, _)| s).unwrap_or(INF_SECS);
+        let nearest_active_secs = w7_key.min(h5_key);
+        let comfortable = f5_pct >= 10 && fw_pct >= 5;
+
+        let (key, reason, urgency, score, reset_in_secs, reset_at) = if is_already_expired {
+            (
+                (9u8, 0i64, -(f5_pct as i64), -(fw_pct as i64), nearest_active_secs),
+                RecommendationReason::LowQuotaFallback,
+                "normal",
+                5u8,
+                fw_active.or(f5_active).map(|(s, _)| s),
+                fw_active.or(f5_active).map(|(_, rt)| rt),
+            )
+        } else if !comfortable {
+            (
+                (8u8, exp_key, nearest_active_secs, -(f5_pct as i64), -(fw_pct as i64)),
+                RecommendationReason::LowQuotaFallback,
+                "normal",
+                15u8,
+                fw_active.or(f5_active).map(|(s, _)| s),
+                fw_active.or(f5_active).map(|(_, rt)| rt),
+            )
+        } else if let Some(days) = active_expiry_days.filter(|&d| d <= 3) {
+            let urg = if days <= 1 { "critical" } else { "soon" };
+            let sc = (100 - days * 3).clamp(90, 100) as u8;
+            let drv = fw_active.or(f5_active);
+            (
+                (1u8, days, -(fw_pct as i64), nearest_active_secs, -(f5_pct as i64)),
+                RecommendationReason::ExpiringCritical,
+                urg,
+                sc,
+                drv.map(|(s, _)| s),
+                drv.map(|(_, rt)| rt),
+            )
+        } else if let Some((s7, rt7)) = fw_active.filter(|&(s, _)| {
+            (s <= 24 * 3600 && fw_pct >= 10) || (s <= 48 * 3600 && fw_pct >= 35)
+        }) {
+            let urg = if s7 <= 12 * 3600 { "critical" } else { "soon" };
+            let sc = if s7 <= 12 * 3600 {
+                92u8
+            } else if s7 <= 24 * 3600 {
+                86u8
+            } else {
+                80u8
+            };
+            (
+                (2u8, s7, -(fw_pct as i64), exp_key, -(f5_pct as i64)),
+                RecommendationReason::WeeklyResetSoon,
+                urg,
+                sc,
+                Some(s7),
+                Some(rt7),
+            )
+        } else if fw_not_started {
+            (
+                (3u8, exp_key, -(fw_pct as i64), -(f5_pct as i64), 0i64),
+                RecommendationReason::StartWeeklyReset,
+                "start",
+                76u8,
+                None,
+                None,
+            )
+        } else if let Some(days) = active_expiry_days.filter(|&d| d <= 7) {
+            let sc = (74 - (days - 4) * 2).clamp(66, 74) as u8;
+            let drv = fw_active.or(f5_active);
+            (
+                (4u8, days, w7_key, -(fw_pct as i64), -(f5_pct as i64)),
+                RecommendationReason::ExpiringSoon,
+                "soon",
+                sc,
+                drv.map(|(s, _)| s),
+                drv.map(|(_, rt)| rt),
+            )
+        } else if let Some((s5, rt5)) = f5_active.filter(|&(s, _)| s <= 2 * 3600 && f5_pct >= 20) {
+            let sc = if s5 <= 3600 { 64u8 } else { 58u8 };
+            (
+                (5u8, s5, -(f5_pct as i64), w7_key, exp_key),
+                RecommendationReason::FiveHourResetSoon,
+                "soon",
+                sc,
+                Some(s5),
+                Some(rt5),
+            )
+        } else if f5_not_started {
+            (
+                (6u8, w7_key, exp_key, -(fw_pct as i64), -(f5_pct as i64)),
+                RecommendationReason::StartFiveHourReset,
+                "start",
+                52u8,
+                fw_active.map(|(s, _)| s),
+                fw_active.map(|(_, rt)| rt),
+            )
+        } else {
+            let drv = fw_active.or(f5_active);
+            let drv_secs = drv.map(|(s, _)| s).unwrap_or(INF_SECS);
+            (
+                (7u8, drv_secs, exp_key, h5_key, -(fw_pct as i64)),
+                RecommendationReason::SoonestResetActive,
+                "normal",
+                40u8,
+                drv.map(|(s, _)| s),
+                drv.map(|(_, rt)| rt),
+            )
+        };
+
         let rec = BestAccountRecommendation {
             account_id: acc.id.clone(),
             account_label: acc.effective_label(),
             tier: acc.effective_tier(),
             five_hour_pct: f5_pct,
             weekly_pct: fw_pct,
-            score: combined,
+            score,
+            reason,
+            urgency: urgency.to_string(),
+            days_until_expiry: active_expiry_days,
+            reset_in_secs,
+            reset_at,
         };
-        if best.as_ref().map(|(r, _)| rank > *r).unwrap_or(true) {
-            best = Some((rank, rec));
+        if best.as_ref().map(|(k, _)| key < *k).unwrap_or(true) {
+            best = Some((key, rec));
         }
     }
     best.map(|(_, r)| r)
@@ -290,7 +456,9 @@ pub fn build_limits_status_feed(
         });
     }
 
-    let best_label = compute_best_ready_account(accounts)
+    let now = Utc::now();
+    let today = chrono::Local::now().date_naive();
+    let best_label = compute_best_ready_account_at(accounts, now, today)
         .map(|b| redact_public_label(&b.account_label, 1));
 
     let nearest_summary = nearest.map(|n| LimitsStatusNearest {
@@ -1103,6 +1271,14 @@ mod tests {
             Some(StormDeepLink::BestAccount)
         );
         assert_eq!(
+            parse_storm_uri("storm://limits/next"),
+            Some(StormDeepLink::BestAccount)
+        );
+        assert_eq!(
+            parse_storm_uri("storm://limits/recommended"),
+            Some(StormDeepLink::BestAccount)
+        );
+        assert_eq!(
             parse_storm_uri("storm://limits/account/acc_123-ok"),
             Some(StormDeepLink::SelectAccount("acc_123-ok".to_string()))
         );
@@ -1253,5 +1429,272 @@ mod tests {
         assert_eq!(legacy.theme.as_deref(), Some("night"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn urgency_recommendation_prioritizes_expiry_burning_quota_and_unstarted_resets() {
+        use chrono::Duration;
+        let now = DateTime::parse_from_rfc3339("2026-12-27T18:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let today = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
+
+        let make_win = |kind: WindowKind,
+                        rem: f64,
+                        reset_in_secs: Option<i64>,
+                        not_started: bool| {
+            QuotaWindow {
+                id: format!("{kind:?}"),
+                label: format!("{kind:?}"),
+                window_kind: kind,
+                remaining_fraction: rem,
+                used_percent: ((1.0 - rem) * 100.0).clamp(0.0, 100.0),
+                reset_time: reset_in_secs.map(|s| now + Duration::seconds(s)),
+                is_exhausted: rem <= 0.001,
+                not_started,
+                is_override: false,
+                raw_remaining_fraction: None,
+                capped_by_weekly: false,
+                blocked_by_weekly: false,
+            }
+        };
+
+        let make_acc = |id: &str,
+                        expires_at: Option<&str>,
+                        w5: Option<QuotaWindow>,
+                        ww: Option<QuotaWindow>| {
+            AccountRecord {
+                id: id.to_string(),
+                email: format!("{id}@example.com"),
+                display_name: id.to_string(),
+                alias: None,
+                avatar_url: None,
+                tier: "Google AI Ultra".to_string(),
+                custom_tier: None,
+                project_id: None,
+                encrypted_refresh_token: None,
+                is_manual: false,
+                manual_5h_reset: None,
+                manual_weekly_reset: None,
+                manual_5h_remaining: None,
+                manual_weekly_remaining: None,
+                override_5h_reset: None,
+                override_5h_remaining: None,
+                override_weekly_reset: None,
+                override_weekly_remaining: None,
+                vault_login: None,
+                recovery_email: None,
+                encrypted_password: None,
+                password_remind_at: None,
+                encrypted_totp_secret: None,
+                expires_at: expires_at.map(|s| s.to_string()),
+                comment: None,
+                last_snapshot: Some(AccountQuotaSnapshot {
+                    fetched_at: now,
+                    tier: "Google AI Ultra".to_string(),
+                    five_hour: w5,
+                    weekly: ww,
+                    claude_five_hour: None,
+                    claude_weekly: None,
+                    models: Vec::new(),
+                    source: "api".to_string(),
+                }),
+                last_error: None,
+            }
+        };
+
+        let exp_1d = make_acc(
+            "exp-1d",
+            Some("2026-12-28"),
+            Some(make_win(WindowKind::FiveHour, 0.94, Some(38 * 60), false)),
+            Some(make_win(WindowKind::Weekly, 0.98, Some(6 * 86400), false)),
+        );
+        let weekly_16h = make_acc(
+            "weekly-16h",
+            Some("2027-02-01"),
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 0.28, Some(16 * 3600), false)),
+        );
+        let weekly_36h_high = make_acc(
+            "weekly-36h-high",
+            None,
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 0.65, Some(36 * 3600), false)),
+        );
+        let weekly_36h_low = make_acc(
+            "weekly-36h-low",
+            None,
+            Some(make_win(WindowKind::FiveHour, 0.80, Some(4 * 3600), false)),
+            Some(make_win(WindowKind::Weekly, 0.15, Some(36 * 3600), false)),
+        );
+        let unstarted_7d = make_acc(
+            "unstarted-7d",
+            None,
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 1.0, None, true)),
+        );
+        let exp_6d = make_acc(
+            "exp-6d",
+            Some("2027-01-02"),
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 0.56, Some(6 * 86400), false)),
+        );
+        let fiveh_35m = make_acc(
+            "fiveh-35m",
+            Some("2027-02-15"),
+            Some(make_win(WindowKind::FiveHour, 0.90, Some(35 * 60), false)),
+            Some(make_win(WindowKind::Weekly, 0.90, Some(6 * 86400), false)),
+        );
+        let unstarted_5h_soon_7d = make_acc(
+            "unstarted-5h-soon",
+            Some("2027-01-20"),
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 1.0, Some(3 * 86400), false)),
+        );
+        let unstarted_5h_late_7d = make_acc(
+            "unstarted-5h-late",
+            Some("2027-01-20"),
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 0.75, Some(6 * 86400), false)),
+        );
+        let running_normal = make_acc(
+            "running-normal",
+            Some("2027-01-20"),
+            Some(make_win(WindowKind::FiveHour, 0.99, Some(4 * 3600 + 50 * 60), false)),
+            Some(make_win(WindowKind::Weekly, 0.98, Some(6 * 86400), false)),
+        );
+        let low_2pct = make_acc(
+            "low-2pct",
+            Some("2026-12-28"),
+            Some(make_win(WindowKind::FiveHour, 0.02, Some(30 * 60), false)),
+            Some(make_win(WindowKind::Weekly, 0.31, Some(12 * 3600), false)),
+        );
+        let already_expired = make_acc(
+            "already-expired",
+            Some("2026-12-20"),
+            Some(make_win(WindowKind::FiveHour, 1.0, None, true)),
+            Some(make_win(WindowKind::Weekly, 1.0, None, true)),
+        );
+        let stale_past_reset = make_acc(
+            "stale-past",
+            None,
+            Some(make_win(WindowKind::FiveHour, 0.80, Some(-120), false)),
+            Some(make_win(WindowKind::Weekly, 0.80, Some(-60), false)),
+        );
+        let manual_5h_only = make_acc(
+            "manual-5h-only",
+            None,
+            Some(make_win(WindowKind::FiveHour, 0.85, Some(4 * 3600), false)),
+            None,
+        );
+
+        // 1. ExpiringCritical beats everything (and ignores already_expired / low_2pct)
+        let r1 = compute_best_ready_account_at(
+            &[
+                already_expired.clone(),
+                low_2pct.clone(),
+                running_normal.clone(),
+                unstarted_7d.clone(),
+                weekly_16h.clone(),
+                exp_1d.clone(),
+            ],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r1.account_id, "exp-1d");
+        assert_eq!(r1.reason, RecommendationReason::ExpiringCritical);
+        assert_eq!(r1.urgency, "critical");
+        assert_eq!(r1.days_until_expiry, Some(1));
+
+        // 2. WeeklyResetSoon (<=24h and high-quota <=48h) beats StartWeeklyReset
+        let r2 = compute_best_ready_account_at(
+            &[unstarted_7d.clone(), weekly_36h_high.clone(), weekly_16h.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r2.account_id, "weekly-16h");
+        assert_eq!(r2.reason, RecommendationReason::WeeklyResetSoon);
+
+        let r2b = compute_best_ready_account_at(
+            &[unstarted_7d.clone(), weekly_36h_high.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r2b.account_id, "weekly-36h-high");
+        assert_eq!(r2b.reason, RecommendationReason::WeeklyResetSoon);
+
+        // 3. StartWeeklyReset beats low-quota 36h residue, ExpiringSoon (4..=7d), and manual 5h-only
+        let r3 = compute_best_ready_account_at(
+            &[
+                manual_5h_only.clone(),
+                exp_6d.clone(),
+                weekly_36h_low.clone(),
+                unstarted_7d.clone(),
+            ],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r3.account_id, "unstarted-7d");
+        assert_eq!(r3.reason, RecommendationReason::StartWeeklyReset);
+        assert_eq!(r3.urgency, "start");
+
+        // 4. ExpiringSoon (4..=7d) beats FiveHourResetSoon and StartFiveHourReset
+        let r4 = compute_best_ready_account_at(
+            &[fiveh_35m.clone(), unstarted_5h_soon_7d.clone(), exp_6d.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r4.account_id, "exp-6d");
+        assert_eq!(r4.reason, RecommendationReason::ExpiringSoon);
+        assert_eq!(r4.days_until_expiry, Some(6));
+
+        // 5. FiveHourResetSoon (<=2h, >=20%) beats StartFiveHourReset
+        let r5 = compute_best_ready_account_at(
+            &[unstarted_5h_soon_7d.clone(), fiveh_35m.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r5.account_id, "fiveh-35m");
+        assert_eq!(r5.reason, RecommendationReason::FiveHourResetSoon);
+        assert!(r5.reset_at.is_some());
+
+        // 6. StartFiveHourReset breaks ties by soonest active 7d reset
+        let r6 = compute_best_ready_account_at(
+            &[running_normal.clone(), unstarted_5h_late_7d.clone(), unstarted_5h_soon_7d.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r6.account_id, "unstarted-5h-soon");
+        assert_eq!(r6.reason, RecommendationReason::StartFiveHourReset);
+
+        // 7. SoonestResetActive ignores stale past timestamps & manual 5h-only never enters weekly tiers
+        let r7 = compute_best_ready_account_at(
+            &[stale_past_reset.clone(), running_normal.clone(), weekly_36h_low.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r7.account_id, "weekly-36h-low");
+        assert_eq!(r7.reason, RecommendationReason::SoonestResetActive);
+
+        let r_manual = compute_best_ready_account_at(&[manual_5h_only.clone()], now, today).unwrap();
+        assert_eq!(r_manual.reason, RecommendationReason::SoonestResetActive);
+
+        // 8. Low-quota (2%) beats already-expired (<0d), but both lose to any comfortable account
+        let r8 = compute_best_ready_account_at(
+            &[already_expired.clone(), low_2pct.clone()],
+            now,
+            today,
+        )
+        .unwrap();
+        assert_eq!(r8.account_id, "low-2pct");
+        assert_eq!(r8.reason, RecommendationReason::LowQuotaFallback);
     }
 }

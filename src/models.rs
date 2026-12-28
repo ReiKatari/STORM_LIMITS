@@ -5,6 +5,7 @@ pub const SIDEBAR_WIDTH_DEFAULT: u32 = 268;
 pub const SIDEBAR_WIDTH_MIN: u32 = 224;
 pub const SIDEBAR_WIDTH_MAX: u32 = 420;
 
+#[allow(dead_code)]
 pub const VALID_THEMES: &[&str] = &[
     "day",
     "night",
@@ -749,6 +750,25 @@ pub struct NearestResetSummary {
     pub is_override: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecommendationReason {
+    ExpiringCritical,
+    WeeklyResetSoon,
+    StartWeeklyReset,
+    ExpiringSoon,
+    FiveHourResetSoon,
+    StartFiveHourReset,
+    SoonestResetActive,
+    LowQuotaFallback,
+}
+
+impl Default for RecommendationReason {
+    fn default() -> Self {
+        Self::SoonestResetActive
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BestAccountRecommendation {
     pub account_id: String,
@@ -757,6 +777,16 @@ pub struct BestAccountRecommendation {
     pub five_hour_pct: u8,
     pub weekly_pct: u8,
     pub score: u8,
+    #[serde(default)]
+    pub reason: RecommendationReason,
+    #[serde(default)]
+    pub urgency: String,
+    #[serde(default)]
+    pub days_until_expiry: Option<i64>,
+    #[serde(default)]
+    pub reset_in_secs: Option<i64>,
+    #[serde(default)]
+    pub reset_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -938,6 +968,7 @@ pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
     }
 }
 
+#[allow(dead_code)]
 pub fn theme_titlebar_rgb(theme: &str) -> (u8, u8, u8) {
     let (r, g, b, _) = theme_bg_rgba(theme);
     (r, g, b)

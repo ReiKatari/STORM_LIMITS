@@ -810,7 +810,7 @@ impl AppController {
         let today = chrono::Local::now().date_naive();
         let now_unix = now.timestamp().max(0) as u64;
         let nearest_reset = quota::compute_nearest_reset(&st.accounts, now);
-        let best_account = ecosystem::compute_best_ready_account(&st.accounts);
+        let best_account = ecosystem::compute_best_ready_account_at(&st.accounts, now, today);
         let soonest_expiry = models::compute_soonest_expiry(&st.accounts, today);
         let soonest_password_remind = models::compute_soonest_password_remind(&st.accounts, today);
         let active_id = st
@@ -1383,9 +1383,11 @@ impl AppController {
             }
             StormDeepLink::BestAccount => {
                 let _ = self.proxy.send_event(UserEvent::ShowWindow);
+                let now = Utc::now();
+                let today = chrono::Local::now().date_naive();
                 let best_opt = {
                     let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(best) = ecosystem::compute_best_ready_account(&st.accounts) {
+                    if let Some(best) = ecosystem::compute_best_ready_account_at(&st.accounts, now, today) {
                         st.active_account_id = Some(best.account_id.clone());
                         Some(best.account_label)
                     } else {
@@ -2319,9 +2321,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             }
         }
         "select_best_account" => {
+            let now = Utc::now();
+            let today = chrono::Local::now().date_naive();
             let chosen = {
                 let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(best) = ecosystem::compute_best_ready_account(&st.accounts) {
+                if let Some(best) = ecosystem::compute_best_ready_account_at(&st.accounts, now, today) {
                     st.active_account_id = Some(best.account_id.clone());
                     Some(best.account_label)
                 } else {
