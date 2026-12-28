@@ -23,8 +23,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use crate::models::{
     clamp_sidebar_width, normalize_accent_hex, normalize_account_sort, normalize_font_name,
-    normalize_scale_value, normalize_theme_name, AccountRecord, AppSettings, EcosystemProfile,
-    WhenResetData,
+    normalize_icon_pack, normalize_layout_view, normalize_nav_structure, normalize_scale_value,
+    normalize_theme_name, AccountRecord, AppSettings, EcosystemProfile, WhenResetData,
 };
 use crate::totp::{zeroize_slice, zeroize_string};
 
@@ -132,7 +132,15 @@ pub fn write_ecosystem_profile_at(path: &Path, settings: &AppSettings) -> Result
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
-    obj.insert("theme".to_string(), serde_json::json!(settings.theme));
+    let prev_rev = obj
+        .get("appearance_rev")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let now_iso = Utc::now().to_rfc3339();
+    obj.insert(
+        "theme".to_string(),
+        serde_json::json!(normalize_theme_name(&settings.theme)),
+    );
     obj.insert("accent".to_string(), serde_json::json!(settings.accent));
     obj.insert("font".to_string(), serde_json::json!(settings.font));
     obj.insert(
@@ -145,20 +153,45 @@ pub fn write_ecosystem_profile_at(path: &Path, settings: &AppSettings) -> Result
         "reduced_motion".to_string(),
         serde_json::json!(settings.reduced_motion),
     );
+    obj.insert(
+        "nav_structure".to_string(),
+        serde_json::json!(normalize_nav_structure(&settings.nav_structure)),
+    );
+    obj.insert(
+        "icon_pack".to_string(),
+        serde_json::json!(normalize_icon_pack(&settings.icon_pack)),
+    );
+    obj.insert(
+        "layout_view".to_string(),
+        serde_json::json!(normalize_layout_view(&settings.layout_view)),
+    );
+    obj.insert(
+        "icon_only_nav".to_string(),
+        serde_json::json!(settings.icon_only_nav),
+    );
+    obj.insert(
+        "change_source".to_string(),
+        serde_json::json!("user_appearance"),
+    );
+    obj.insert(
+        "appearance_rev".to_string(),
+        serde_json::json!(prev_rev.saturating_add(1)),
+    );
+    obj.insert(
+        "appearance_changed_at".to_string(),
+        serde_json::json!(now_iso),
+    );
     obj.insert("source_app".to_string(), serde_json::json!("STORM_LIMITS"));
     obj.insert("updated_by".to_string(), serde_json::json!("STORM LIMITS"));
-    obj.insert(
-        "updated_at".to_string(),
-        serde_json::json!(Utc::now().to_rfc3339()),
-    );
+    obj.insert("updated_at".to_string(), serde_json::json!(now_iso));
     write_json_atomic(path, &serde_json::Value::Object(obj))
 }
 
 pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemProfile) -> bool {
     let mut changed = false;
-    if let Some(th_raw) = profile.theme.as_deref() {
-        let th = th_raw.trim().to_ascii_lowercase();
-        if crate::models::VALID_THEMES.contains(&th.as_str()) && settings.theme != th {
+    if let Some(th_raw) = profile.theme.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let th = normalize_theme_name(th_raw);
+        if settings.theme != th {
             settings.theme = th;
             changed = true;
         }
@@ -209,6 +242,48 @@ pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemPr
     if let Some(rm) = profile.reduced_motion {
         if settings.reduced_motion != rm {
             settings.reduced_motion = rm;
+            changed = true;
+        }
+    }
+    if let Some(ns) = profile
+        .nav_structure
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let norm = normalize_nav_structure(ns);
+        if settings.nav_structure != norm {
+            settings.nav_structure = norm;
+            changed = true;
+        }
+    }
+    if let Some(ip) = profile
+        .icon_pack
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let norm = normalize_icon_pack(ip);
+        if settings.icon_pack != norm {
+            settings.icon_pack = norm;
+            changed = true;
+        }
+    }
+    if let Some(lv) = profile
+        .layout_view
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let norm = normalize_layout_view(lv);
+        if settings.layout_view != norm {
+            settings.layout_view = norm;
+            changed = true;
+        }
+    }
+    if let Some(io) = profile.icon_only_nav {
+        if settings.icon_only_nav != io {
+            settings.icon_only_nav = io;
             changed = true;
         }
     }
@@ -285,18 +360,41 @@ pub fn detect_os_language() -> String {
 }
 
 pub fn load_settings() -> AppSettings {
-    let mut s = load_settings_in_dir(&app_data_dir());
+    let dir = app_data_dir();
+    let settings_file = dir.join("settings.json");
+    let had_local = settings_file.exists();
+    let local_mtime = fs::metadata(&settings_file)
+        .ok()
+        .and_then(|m| m.modified().ok());
+    let mut s = load_settings_in_dir(&dir);
+    s.theme = normalize_theme_name(&s.theme);
+    s.nav_structure = normalize_nav_structure(&s.nav_structure);
+    s.icon_pack = normalize_icon_pack(&s.icon_pack);
+    s.layout_view = normalize_layout_view(&s.layout_view);
     if s.sync_ecosystem_profile {
-        if let Some(prof) = read_ecosystem_profile_at(&ecosystem_profile_path()) {
-            if apply_ecosystem_profile(&mut s, &prof) {
-                let _ = save_settings_in_dir(&app_data_dir(), &s);
+        let eco_path = ecosystem_profile_path();
+        if let Some(prof) = read_ecosystem_profile_at(&eco_path) {
+            let eco_mtime = fs::metadata(&eco_path).ok().and_then(|m| m.modified().ok());
+            let eco_is_newer = match (local_mtime, eco_mtime) {
+                (Some(lt), Some(et)) => et > lt,
+                (None, Some(_)) => true,
+                _ => false,
+            };
+            // On startup, apply ecosystem_profile.json ONLY if it was explicitly written by a user
+            // appearance change AND is newer than local settings (prevents background/test hijacks, P0-731).
+            if prof.is_explicit_user_appearance() && (!had_local || eco_is_newer) {
+                if apply_ecosystem_profile(&mut s, &prof) {
+                    let _ = save_settings_in_dir(&dir, &s);
+                }
             }
         }
     }
     s
 }
 
-pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+/// Saves settings locally AND pushes to `%AppData%\STORM\ecosystem_profile.json`
+/// ONLY when called for an explicit user appearance change (P0-731).
+pub fn save_settings_and_sync_ecosystem(settings: &AppSettings) -> Result<(), String> {
     save_settings_in_dir(&app_data_dir(), settings)?;
     if settings.sync_ecosystem_profile {
         let _ = write_ecosystem_profile_at(&ecosystem_profile_path(), settings);
@@ -304,6 +402,7 @@ pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     Ok(())
 }
 
+/// Local-only settings save (NEVER overwrites `%AppData%\STORM\ecosystem_profile.json`, P0-731/P0-743).
 pub fn save_settings_local_only(settings: &AppSettings) -> Result<(), String> {
     save_settings_in_dir(&app_data_dir(), settings)
 }
@@ -980,6 +1079,18 @@ fn default_backup_true() -> bool {
     true
 }
 
+fn default_backup_nav_structure() -> String {
+    "s1".to_string()
+}
+
+fn default_backup_icon_pack() -> String {
+    "studio_3d".to_string()
+}
+
+fn default_backup_layout_view() -> String {
+    "flagship".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SafeBackupSettings {
     theme: String,
@@ -997,6 +1108,14 @@ struct SafeBackupSettings {
     sync_ecosystem_profile: bool,
     #[serde(default)]
     reduced_motion: bool,
+    #[serde(default = "default_backup_nav_structure")]
+    nav_structure: String,
+    #[serde(default = "default_backup_icon_pack")]
+    icon_pack: String,
+    #[serde(default = "default_backup_layout_view")]
+    layout_view: String,
+    #[serde(default)]
+    icon_only_nav: bool,
     #[serde(default = "default_backup_true")]
     notify_on_reset: bool,
     sidebar_collapsed: bool,
@@ -1035,6 +1154,10 @@ pub fn export_safe_backup_json(
             auto_check_updates: settings.auto_check_updates,
             sync_ecosystem_profile: settings.sync_ecosystem_profile,
             reduced_motion: settings.reduced_motion,
+            nav_structure: normalize_nav_structure(&settings.nav_structure),
+            icon_pack: normalize_icon_pack(&settings.icon_pack),
+            layout_view: normalize_layout_view(&settings.layout_view),
+            icon_only_nav: settings.icon_only_nav,
             notify_on_reset: settings.notify_on_reset,
             sidebar_collapsed: settings.sidebar_collapsed,
             sidebar_width: clamp_sidebar_width(settings.sidebar_width),
@@ -1106,6 +1229,10 @@ pub fn import_safe_backup_json(
     settings.auto_check_updates = parsed.settings.auto_check_updates;
     settings.sync_ecosystem_profile = parsed.settings.sync_ecosystem_profile;
     settings.reduced_motion = parsed.settings.reduced_motion;
+    settings.nav_structure = normalize_nav_structure(&parsed.settings.nav_structure);
+    settings.icon_pack = normalize_icon_pack(&parsed.settings.icon_pack);
+    settings.layout_view = normalize_layout_view(&parsed.settings.layout_view);
+    settings.icon_only_nav = parsed.settings.icon_only_nav;
     settings.notify_on_reset = parsed.settings.notify_on_reset;
     settings.sidebar_collapsed = parsed.settings.sidebar_collapsed;
     if let Some(sw) = clamp_sidebar_width(parsed.settings.sidebar_width) {
@@ -1405,7 +1532,7 @@ mod tests {
         fs::write(dir.path.join("settings.json"), vec![0u8; 512]).unwrap();
 
         let loaded = load_settings_in_dir(&dir.path);
-        assert_eq!(loaded.theme, "cyberpunk");
+        assert_eq!(loaded.theme, "cyberpunk_2077");
         assert_eq!(loaded.accent, "#10B981");
         assert_eq!(loaded.language, "ru");
     }
@@ -1440,7 +1567,7 @@ mod tests {
         let count = import_safe_backup_json(&exported, &mut target_accounts, &mut target_settings)
             .expect("import backup");
         assert_eq!(count, 1);
-        assert_eq!(target_settings.theme, "storm");
+        assert_eq!(target_settings.theme, "energy");
         assert!(target_settings.reduced_motion);
         assert_eq!(
             target_accounts[0].encrypted_refresh_token.as_deref(),
@@ -1456,7 +1583,7 @@ mod tests {
         let mut bad_settings = AppSettings::default();
         import_safe_backup_json(&bad_payload, &mut bad_accounts, &mut bad_settings)
             .expect("sanitized import");
-        assert_eq!(bad_settings.theme, "midnight");
+        assert_eq!(bad_settings.theme, "day");
         assert_eq!(bad_settings.accent, "#8B5CF6");
         assert_eq!(bad_accounts[0].expires_at, None);
     }
@@ -1533,7 +1660,7 @@ mod tests {
         let prof = read_ecosystem_profile_at(&eco_path).expect("parse sibling ecosystem profile");
         let mut s = AppSettings::default();
         assert!(apply_ecosystem_profile(&mut s, &prof));
-        assert_eq!(s.theme, "storm");
+        assert_eq!(s.theme, "energy");
         assert_eq!(s.accent, "#06B6D4");
         assert_eq!(s.font, "Orbitron");
         assert_eq!(s.language, "de");
@@ -1551,6 +1678,8 @@ mod tests {
         assert_eq!(raw["ui_scale"], "115");
         assert_eq!(raw["reduced_motion"], true);
         assert_eq!(raw["updated_by"], "STORM LIMITS");
+        assert_eq!(raw["change_source"], "user_appearance");
+        assert_eq!(raw["appearance_rev"], 1);
         assert_eq!(raw["custom_sibling_key"], "keep-me");
     }
 

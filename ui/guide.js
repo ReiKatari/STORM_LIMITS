@@ -1,4 +1,4 @@
-/* STORM LIMITS - Interactive 16-Language Visual Guide (Laws 46 & 61, DOM-calibrated corner pins) */
+/* STORM LIMITS - Interactive 16-Language Visual Guide (STORM HYPERION 2026, Laws 46, 61 & 76) */
 (function () {
   "use strict";
 

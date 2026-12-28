@@ -17,7 +17,7 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -287,35 +287,39 @@ unsafe extern "system" fn main_window_subclass_proc(
     0
 }
 
+fn revoke_elevated_webview_drag_drop(win_hwnd: isize) {
+    let hwnd = win_hwnd as HWND;
+    if hwnd.is_null() || !is_process_elevated() {
+        return;
+    }
+    unsafe {
+        let _ = ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, ptr::null_mut());
+        let _ = ChangeWindowMessageFilterEx(
+            hwnd,
+            WM_COPYGLOBALDATA,
+            MSGFLT_ALLOW,
+            ptr::null_mut(),
+        );
+        unsafe extern "system" fn revoke_child_cb(child: HWND, _: LPARAM) -> BOOL {
+            let _ = RevokeDragDrop(child);
+            1
+        }
+        let _ = RevokeDragDrop(hwnd);
+        EnumChildWindows(hwnd, Some(revoke_child_cb), 0);
+        DragAcceptFiles(hwnd, 1);
+    }
+}
+
 /// Installs Win32 subclass for WM_POWERBROADCAST (P1-502), WM_COPYDATA deep links (P1-104),
-/// and Law 71 elevated UIPI WM_DROPFILES fallback (P0-502).
+/// and Law 71 elevated UIPI WM_DROPFILES fallback (P0-502 / P0-744).
 fn install_main_window_subclass(win_hwnd: isize, proxy: EventLoopProxy<UserEvent>) {
     let hwnd = win_hwnd as HWND;
     if hwnd.is_null() {
         return;
     }
     unsafe {
-        // Always permit WM_COPYDATA so secondary instances can forward storm:// URIs cleanly
         let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, ptr::null_mut());
-
-        // Law 71 elevated fallback: if process was somehow launched elevated (TokenElevation=1),
-        // revoke WebView2 OLE drop target on child HWNDs and enable UIPI-allowed WM_DROPFILES.
-        if is_process_elevated() {
-            let _ = ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, ptr::null_mut());
-            let _ = ChangeWindowMessageFilterEx(
-                hwnd,
-                WM_COPYGLOBALDATA,
-                MSGFLT_ALLOW,
-                ptr::null_mut(),
-            );
-            unsafe extern "system" fn revoke_child_cb(child: HWND, _: LPARAM) -> BOOL {
-                let _ = RevokeDragDrop(child);
-                1
-            }
-            let _ = RevokeDragDrop(hwnd);
-            EnumChildWindows(hwnd, Some(revoke_child_cb), 0);
-            DragAcceptFiles(hwnd, 1);
-        }
+        revoke_elevated_webview_drag_drop(win_hwnd);
 
         let prev = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
         if prev != 0 {
@@ -583,7 +587,7 @@ fn compute_normal_geometry(window: &Window) -> (LogicalSize<f64>, Option<Logical
 }
 
 fn apply_dwm_window_attributes(hwnd: isize, theme: &str, last_dark: &mut Option<i32>) {
-    let dark: i32 = if theme == "day" { 0 } else { 1 };
+    let dark: i32 = if models::is_light_theme(theme) { 0 } else { 1 };
     if *last_dark == Some(dark) {
         return;
     }
@@ -746,10 +750,10 @@ fn detect_reset_ready_alerts(
 }
 
 impl AppController {
-    fn persist_settings_async(&self, snapshot: AppSettings, sync_eco: bool) {
+    fn persist_settings_async(&self, snapshot: AppSettings, explicit_appearance_change: bool) {
         self.rt.spawn_blocking(move || {
-            let _ = if sync_eco {
-                storage::save_settings(&snapshot)
+            let _ = if explicit_appearance_change {
+                storage::save_settings_and_sync_ecosystem(&snapshot)
             } else {
                 storage::save_settings_local_only(&snapshot)
             };
@@ -1032,7 +1036,11 @@ impl AppController {
                     let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                     let mut found = false;
                     if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == acc.id) {
-                        *existing = acc.clone();
+                        // Merge strictly quota/tier/project_id/last_error so concurrent vault/alias edits are never clobbered (P1-746)
+                        existing.tier = acc.tier.clone();
+                        existing.project_id = acc.project_id.clone();
+                        existing.last_snapshot = acc.last_snapshot.clone();
+                        existing.last_error = acc.last_error.clone();
                         found = true;
                     }
                     let save_opt = if found && !st.accounts.is_empty() {
@@ -1300,7 +1308,8 @@ impl AppController {
             match res {
                 Ok((count, accounts_snap, settings_snap)) => {
                     let _ = storage::save_accounts(&accounts_snap);
-                    let _ = storage::save_settings(&settings_snap);
+                    // Local-only save during backup restore so ecosystem_profile.json is never clobbered (P0-743)
+                    let _ = storage::save_settings_local_only(&settings_snap);
                     ctrl_bg.push_state();
                     ctrl_bg.send_toast_i18n("success", "toast_backup_imported", json!({ "count": count }));
                 }
@@ -1779,6 +1788,9 @@ fn main() {
         .build(&window)
         .expect("Failed to build WebView2");
 
+    // Re-apply elevated Law 71 RevokeDragDrop AFTER WebView2 builds Chrome_WidgetWin_* child HWNDs (P0-744)
+    revoke_elevated_webview_drag_drop(win_hwnd);
+
     // Background ecosystem self-registration + sibling app discovery (P1-103)
     {
         let eco_ctrl = ctrl.clone();
@@ -1800,13 +1812,13 @@ fn main() {
         rt.spawn(async move {
             let eco_path = storage::ecosystem_profile_path();
             let watcher = Arc::new(Mutex::new(ecosystem::ProfileWatcherState::default()));
-            // Seed initial hash
+            // Seed initial hash + appearance_rev cleanly (handles missing file at startup, P0-731)
             {
                 let w = Arc::clone(&watcher);
                 let p = eco_path.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let mut guard = w.lock().unwrap_or_else(|e| e.into_inner());
-                    let _ = guard.check_external_change(&p);
+                    guard.seed(&p);
                 })
                 .await;
             }
@@ -1866,7 +1878,9 @@ fn main() {
         });
     }
 
-    // Periodic background refresh, 10s telemetry cache & tooltip loop (P0-202, P1-202)
+    let window_visible = Arc::new(AtomicBool::new(false));
+    let bg_visible = Arc::clone(&window_visible);
+    // Periodic background refresh, 10s telemetry cache & tooltip loop (P0-202, P1-202, P2-748)
     let bg_ctrl = ctrl.clone();
     rt.spawn(async move {
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1878,23 +1892,25 @@ fn main() {
             ticker.tick().await;
             tick_count += 1;
 
-            // Sample RAM & thread count off-thread on 10s cadence (P0-202)
-            let telem = tokio::task::spawn_blocking(process_telemetry)
-                .await
-                .unwrap_or((0, 0));
-            {
-                let mut st = bg_ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-                st.cached_telemetry = telem;
+            // Skip expensive TH32CS_SNAPTHREAD telemetry scan while hidden in tray (P2-748)
+            if bg_visible.load(Ordering::Relaxed) {
+                let telem = tokio::task::spawn_blocking(process_telemetry)
+                    .await
+                    .unwrap_or((0, 0));
+                {
+                    let mut st = bg_ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                    st.cached_telemetry = telem;
+                }
+                let _ = bg_ctrl
+                    .proxy
+                    .send_event(UserEvent::TelemetryTick(TelemetryPatch {
+                        ram_mb: telem.0,
+                        thread_count: telem.1,
+                    }));
             }
-            let _ = bg_ctrl
-                .proxy
-                .send_event(UserEvent::TelemetryTick(TelemetryPatch {
-                    ram_mb: telem.0,
-                    thread_count: telem.1,
-                }));
 
-            // Refresh ecosystem running-status every 30s
-            if tick_count % 3 == 0 {
+            // Refresh ecosystem running-status every 30s when visible
+            if tick_count % 3 == 0 && bg_visible.load(Ordering::Relaxed) {
                 bg_ctrl.spawn_refresh_ecosystem_apps();
             }
 
@@ -1922,6 +1938,9 @@ fn main() {
     });
 
     let mut shown_once = false;
+    let mut last_is_max: Option<bool> = None;
+    let mut last_bg_theme: Option<String> = Some(settings.theme.clone());
+    let mut pending_state_while_hidden = false;
     event_loop.run(move |event, _, control_flow| {
         let _ = &web_context;
         *control_flow = ControlFlow::Wait;
@@ -1932,9 +1951,12 @@ fn main() {
                 ..
             } => {
                 let is_max = window.is_maximized();
-                let _ = webview.evaluate_script(&format!(
-                    "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max}}});"
-                ));
+                if last_is_max != Some(is_max) {
+                    last_is_max = Some(is_max);
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max}}});"
+                    ));
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -1949,6 +1971,7 @@ fn main() {
                     .close_to_tray;
                 if close_to_tray {
                     window.set_visible(false);
+                    window_visible.store(false, Ordering::Relaxed);
                     let _ = webview.evaluate_script(
                         "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
                     );
@@ -1960,9 +1983,11 @@ fn main() {
             }
             Event::UserEvent(ue) => match ue {
                 UserEvent::UiReady => {
+                    revoke_elevated_webview_drag_drop(win_hwnd);
                     if !shown_once {
                         shown_once = true;
                         window.set_visible(true);
+                        window_visible.store(true, Ordering::Relaxed);
                         window.set_focus();
                         let _ = webview.evaluate_script(
                             "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
@@ -1982,10 +2007,15 @@ fn main() {
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
+                    window_visible.store(true, Ordering::Relaxed);
                     window.set_focus();
                     let _ = webview.evaluate_script(
                         "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
                     );
+                    if pending_state_while_hidden {
+                        pending_state_while_hidden = false;
+                        ctrl.push_state();
+                    }
                 }
                 UserEvent::HideToTray => {
                     persist_window_geometry(&window, &ctrl);
@@ -1997,6 +2027,7 @@ fn main() {
                         .close_to_tray;
                     if close_to_tray {
                         window.set_visible(false);
+                        window_visible.store(false, Ordering::Relaxed);
                         let _ = webview.evaluate_script(
                             "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
                         );
@@ -2008,6 +2039,7 @@ fn main() {
                 }
                 UserEvent::MinimizeWindow => {
                     window.set_minimized(true);
+                    window_visible.store(false, Ordering::Relaxed);
                     let _ = webview.evaluate_script(
                         "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
                     );
@@ -2015,6 +2047,7 @@ fn main() {
                 UserEvent::ToggleMaximizeWindow => {
                     let next_max = !window.is_maximized();
                     window.set_maximized(next_max);
+                    last_is_max = Some(next_max);
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormWindowState && window.__stormWindowState({{maximized:{next_max}}});"
                     ));
@@ -2026,10 +2059,30 @@ fn main() {
                     compact,
                     always_on_top,
                 } => {
-                    apply_window_mode(&window, compact, always_on_top);
+                    if compact {
+                        persist_window_geometry(&window, &ctrl);
+                        apply_window_mode(&window, true, always_on_top);
+                    } else {
+                        let snap = ctrl
+                            .state
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .settings
+                            .clone();
+                        apply_saved_window_geometry(&window, &snap);
+                    }
                     last_topmost = Some(always_on_top || compact);
                 }
                 UserEvent::ToggleCompact => {
+                    let was_compact = ctrl
+                        .state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .settings
+                        .compact_mode;
+                    if !was_compact {
+                        persist_window_geometry(&window, &ctrl);
+                    }
                     let (compact, top, snap) = {
                         let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                         st.settings.compact_mode = !st.settings.compact_mode;
@@ -2039,11 +2092,16 @@ fn main() {
                             st.settings.clone(),
                         )
                     };
-                    ctrl.persist_settings_async(snap, false);
-                    apply_window_mode(&window, compact, top);
+                    ctrl.persist_settings_async(snap.clone(), false);
+                    if compact {
+                        apply_window_mode(&window, true, top);
+                    } else {
+                        apply_saved_window_geometry(&window, &snap);
+                    }
                     last_topmost = Some(top || compact);
                     shown_once = true;
                     window.set_visible(true);
+                    window_visible.store(true, Ordering::Relaxed);
                     window.set_focus();
                     ctrl.push_state();
                 }
@@ -2146,11 +2204,16 @@ fn main() {
                 }
                 UserEvent::PushState(payload) => {
                     apply_dwm_window_attributes(win_hwnd, &payload.settings.theme, &mut last_dwm_dark);
+                    if last_bg_theme.as_deref() != Some(payload.settings.theme.as_str()) {
+                        let _ = webview.set_background_color(models::theme_bg_rgba(&payload.settings.theme));
+                        last_bg_theme = Some(payload.settings.theme.clone());
+                    }
                     let eff_lang = storage::resolve_effective_language(&payload.settings.language);
                     tray_handle.update_theme(
                         &payload.settings.theme,
                         &payload.settings.accent,
                         &eff_lang,
+                        payload.settings.compact_mode,
                     );
                     let tray_tip = {
                         let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -2164,11 +2227,15 @@ fn main() {
                         last_topmost = Some(desired_top);
                     }
 
-                    if let Ok(json) = serde_json::to_string(&*payload) {
-                        let script = format!(
-                            "window.__stormReceiveState && window.__stormReceiveState({json});"
-                        );
-                        let _ = webview.evaluate_script(&script);
+                    if !shown_once || (window.is_visible() && !window.is_minimized()) {
+                        if let Ok(json) = serde_json::to_string(&*payload) {
+                            let script = format!(
+                                "window.__stormReceiveState && window.__stormReceiveState({json});"
+                            );
+                            let _ = webview.evaluate_script(&script);
+                        }
+                    } else {
+                        pending_state_while_hidden = true;
                     }
                 }
                 UserEvent::EvalJs(script) => {
@@ -2536,7 +2603,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         ctrl_bg.spawn_refresh_ecosystem_apps();
                     }
                     Err(err) => {
-                        ctrl_bg.send_toast("error", &err);
+                        if let Some(key) = err.strip_prefix("ERR:") {
+                            ctrl_bg.send_toast_i18n("error", key, json!({}));
+                        } else {
+                            ctrl_bg.send_toast("error", &err);
+                        }
                     }
                 });
             }
@@ -2626,6 +2697,33 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         eco_field_changed = true;
                     }
                 }
+                if let Some(v) = obj.get("nav_structure").and_then(|x| x.as_str()) {
+                    let norm = models::normalize_nav_structure(v);
+                    if s.nav_structure != norm {
+                        s.nav_structure = norm;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("icon_pack").and_then(|x| x.as_str()) {
+                    let norm = models::normalize_icon_pack(v);
+                    if s.icon_pack != norm {
+                        s.icon_pack = norm;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("layout_view").and_then(|x| x.as_str()) {
+                    let norm = models::normalize_layout_view(v);
+                    if s.layout_view != norm {
+                        s.layout_view = norm;
+                        eco_field_changed = true;
+                    }
+                }
+                if let Some(v) = obj.get("icon_only_nav").and_then(|x| x.as_bool()) {
+                    if s.icon_only_nav != v {
+                        s.icon_only_nav = v;
+                        eco_field_changed = true;
+                    }
+                }
                 if let Some(v) = obj.get("refresh_interval_secs").and_then(|x| x.as_u64()) {
                     s.refresh_interval_secs = v.clamp(30, 3600);
                 }
@@ -2645,12 +2743,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     s.auto_check_updates = v;
                 }
                 if let Some(v) = obj.get("sync_ecosystem_profile").and_then(|x| x.as_bool()) {
-                    if s.sync_ecosystem_profile != v {
-                        s.sync_ecosystem_profile = v;
-                        if v {
-                            eco_field_changed = true;
-                        }
-                    }
+                    // Toggling sync itself must NOT clobber ecosystem_profile.json (only explicit appearance changes do, P0-731)
+                    s.sync_ecosystem_profile = v;
                 }
                 if let Some(v) = obj.get("notify_on_reset").and_then(|x| x.as_bool()) {
                     s.notify_on_reset = v;
@@ -3079,7 +3173,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         ctrl_bg.send_toast_i18n("success", "toast_backup_exported", json!({}));
                     }
                     Err(err) => {
-                        ctrl_bg.send_toast("error", &err);
+                        if let Some(key) = err.strip_prefix("ERR:") {
+                            ctrl_bg.send_toast_i18n("error", key, json!({}));
+                        } else {
+                            ctrl_bg.send_toast("error", &err);
+                        }
                     }
                 }
             });

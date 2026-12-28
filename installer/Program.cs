@@ -9,6 +9,8 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -68,12 +70,12 @@ namespace StormLimits.Installer
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
-            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 6);
 
             if (!_pressed)
             {
                 Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
-                using var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9);
+                using var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 6);
                 using var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(140, 0, 0, 0));
                 g.FillPath(shadowBrush, shadowPath);
             }
@@ -92,14 +94,14 @@ namespace StormLimits.Installer
             {
                 c1 = _hover ? Color.FromArgb(241, 245, 249) : Color.White;
                 c2 = _hover ? Color.FromArgb(226, 232, 240) : Color.FromArgb(238, 242, 249);
-                textFg = Color.FromArgb(15, 23, 42);
-                borderCol = _hover ? PrimaryColor : Color.FromArgb(148, 163, 184);
+                textFg = Color.Black;
+                borderCol = _hover ? PrimaryColor : Color.FromArgb(100, 116, 139);
             }
             else
             {
                 c1 = Color.FromArgb(_hover ? 52 : 38, _hover ? 42 : 31, _hover ? 90 : 68);
                 c2 = Color.FromArgb(23, 19, 43);
-                textFg = ForeColor;
+                textFg = Color.White;
                 borderCol = Color.FromArgb(_hover ? 140 : 88, 255, 255, 255);
             }
 
@@ -344,10 +346,10 @@ namespace StormLimits.Installer
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
-            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 6);
 
             Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
-            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9))
+            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 6))
             using (var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(120, 0, 0, 0)))
             {
                 g.FillPath(shadowBrush, shadowPath);
@@ -1155,7 +1157,8 @@ namespace StormLimits.Installer
             Color bg = PopupBackColor;
             if (!isEdit && isSelected)
             {
-                int a = IsDayTheme ? 48 : 84;
+                // Law 76 / DEF-010: Soft 12% translucent tint + crisp accent border keeping swatch & text readable
+                const int a = 31;
                 bg = Color.FromArgb(
                     (PopupBackColor.R * (255 - a) + AccentColor.R * a) / 255,
                     (PopupBackColor.G * (255 - a) + AccentColor.G * a) / 255,
@@ -1170,6 +1173,8 @@ namespace StormLimits.Installer
             {
                 using var barBrush = new SolidBrush(AccentColor);
                 e.Graphics.FillRectangle(barBrush, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height);
+                using var selPen = new Pen(AccentColor, 1.2f);
+                e.Graphics.DrawRectangle(selPen, e.Bounds.X + 1, e.Bounds.Y, Math.Max(2, e.Bounds.Width - 2), Math.Max(2, e.Bounds.Height - 1));
             }
 
             if (e.Index < 0 || e.Index >= Items.Count) return;
@@ -1326,7 +1331,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "1.1.0";
+        private const string AppVersion = "2.0.0";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1363,9 +1368,10 @@ namespace StormLimits.Installer
         private readonly List<Font> _chromeFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
-        private string _committedTheme = "MIDNIGHT";
+        private string _committedTheme = "STORM DAY";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
+        private bool _uiInitialized = false;
 
         private StormProgressBar progressBar = null!;
         private Label lblStatus = null!;
@@ -1545,12 +1551,7 @@ namespace StormLimits.Installer
                 return;
             }
             catch { }
-
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = workingDir, UseShellExecute = true });
-            }
-            catch { }
+            // Security (P0-751 / Law 71): Never fall back to launching the GUI app elevated.
         }
 
         [DllImport("shell32.dll")]
@@ -1994,8 +1995,166 @@ namespace StormLimits.Installer
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("MIDNIGHT", isPreview: false);
+            ApplyTheme("STORM DAY", isPreview: false);
             ApplyAccent(0, isPreview: false);
+            LoadEcosystemAppearanceReadOnly();
+            _uiInitialized = true;
+        }
+
+        private static readonly string[] CanonicalThemes =
+        {
+            "STORM DAY", "STORM NIGHT", "STORM MIDNIGHT", "STORM DREAM", "STORM ELEMENTS",
+            "STORM GOTHIC", "STORM ENERGY", "STORM BLADE", "STORM ELECTRO", "STORM FANTASY",
+            "STORM CYBERPUNK 2077", "STORM WARHAMMER 40K", "STORM CITY"
+        };
+
+        private static readonly string[] CanonicalThemeSlugs =
+        {
+            "day", "night", "midnight", "dream", "elements",
+            "gothic", "energy", "blade", "electro", "fantasy",
+            "cyberpunk_2077", "warhammer_40k", "city"
+        };
+
+        private static readonly string[] AccentHexPalette =
+        {
+            "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981",
+            "#84CC16", "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0"
+        };
+
+        private static string NormalizeThemeDisplay(string? raw)
+        {
+            string s = (raw ?? "day").Trim().ToLowerInvariant();
+            if (s.StartsWith("storm ")) s = s.Substring(6).Trim();
+            else if (s.StartsWith("storm_")) s = s.Substring(6).Trim();
+            else if (s.StartsWith("theme-")) s = s.Substring(6).Trim();
+            return s switch
+            {
+                "day" or "t01" => "STORM DAY",
+                "night" or "t02" => "STORM NIGHT",
+                "midnight" or "t03" => "STORM MIDNIGHT",
+                "dream" or "t04" => "STORM DREAM",
+                "elements" or "elemental" or "t05" => "STORM ELEMENTS",
+                "gothic" or "t06" => "STORM GOTHIC",
+                "energy" or "storm" or "t07" => "STORM ENERGY",
+                "blade" or "dark" or "t08" => "STORM BLADE",
+                "electro" or "t09" => "STORM ELECTRO",
+                "fantasy" or "t10" => "STORM FANTASY",
+                "cyberpunk_2077" or "cyberpunk-2077" or "cyberpunk 2077" or "cyberpunk" or "t11" => "STORM CYBERPUNK 2077",
+                "warhammer_40k" or "warhammer-40k" or "warhammer 40k" or "warhammer40k" or "warhammer" or "t12" => "STORM WARHAMMER 40K",
+                "city" or "t13" => "STORM CITY",
+                _ => "STORM DAY"
+            };
+        }
+
+        private static string ThemeDisplayToSlug(string display)
+        {
+            int idx = Array.FindIndex(CanonicalThemes, t => t.Equals(display, StringComparison.OrdinalIgnoreCase));
+            return idx >= 0 ? CanonicalThemeSlugs[idx] : "day";
+        }
+
+        private static string EcosystemProfilePath()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(appData, "STORM", "ecosystem_profile.json");
+        }
+
+        /// <summary>
+        /// Reads `%AppData%\STORM\ecosystem_profile.json` read-only on startup (NEVER writes on startup, P0-731/P1-754).
+        /// </summary>
+        private void LoadEcosystemAppearanceReadOnly()
+        {
+            try
+            {
+                string path = EcosystemProfilePath();
+                if (!File.Exists(path)) return;
+                var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+                if (node == null) return;
+                string? changeSource = node["change_source"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(changeSource) && !string.Equals(changeSource, "user_appearance", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                string? themeRaw = node["theme"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(themeRaw))
+                {
+                    string norm = NormalizeThemeDisplay(themeRaw);
+                    int ti = Array.IndexOf(CanonicalThemes, norm);
+                    if (ti >= 0)
+                    {
+                        _committedTheme = norm;
+                        cmbTheme.SetCommittedIndex(ti);
+                        ApplyTheme(norm, isPreview: false);
+                    }
+                }
+                string? accentRaw = node["accent"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(accentRaw))
+                {
+                    int ai = Array.FindIndex(AccentHexPalette, h => h.Equals(accentRaw.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (ai >= 0)
+                    {
+                        _committedAccentIndex = ai;
+                        cmbAccent.SetCommittedIndex(ai);
+                        ApplyAccent(ai, isPreview: false);
+                    }
+                }
+                string? fontRaw = node["font"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(fontRaw))
+                {
+                    int fi = Array.FindIndex(CanonicalFonts, f => f.Equals(fontRaw.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (fi >= 0)
+                    {
+                        _committedFont = CanonicalFonts[fi];
+                        cmbFont.SetCommittedIndex(fi);
+                        ApplyFont(_committedFont, isPreview: false);
+                    }
+                }
+                string? langRaw = node["language"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(langRaw) && !langRaw.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    int li = Array.FindIndex(Languages, l => l.Code.Equals(langRaw.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (li >= 0)
+                    {
+                        _committedLangIndex = li;
+                        cmbLang.SetCommittedIndex(li);
+                        ApplyLanguage(Languages[li], isPreview: false);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Writes `%AppData%\STORM\ecosystem_profile.json` ONLY when the user explicitly selects an appearance change in the installer.
+        /// </summary>
+        private void WriteExplicitEcosystemProfile()
+        {
+            if (!_uiInitialized) return;
+            try
+            {
+                string path = EcosystemProfilePath();
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                JsonObject obj = new();
+                if (File.Exists(path))
+                {
+                    try { obj = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new(); } catch { obj = new(); }
+                }
+                long prevRev = 0;
+                try { prevRev = obj["appearance_rev"]?.GetValue<long>() ?? 0; } catch { prevRev = 0; }
+                long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                obj["theme"] = ThemeDisplayToSlug(_committedTheme);
+                obj["accent"] = AccentHexPalette[Math.Clamp(_committedAccentIndex, 0, AccentHexPalette.Length - 1)];
+                obj["font"] = _committedFont;
+                obj["language"] = currentPack.Code;
+                obj["updated_by"] = "STORM LIMITS Installer";
+                obj["updated_at"] = nowUnix;
+                obj["change_source"] = "user_appearance";
+                obj["appearance_rev"] = prevRev + 1;
+                obj["appearance_changed_at"] = nowUnix;
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch { }
         }
 
         private static readonly Color[] AccentPalette =
@@ -2009,15 +2168,19 @@ namespace StormLimits.Installer
 
         private static readonly Color[] ThemeSwatches =
         {
-            Color.FromArgb(13, 11, 24),   // MIDNIGHT
-            Color.FromArgb(4, 5, 8),      // NIGHT
-            Color.FromArgb(26, 29, 36),   // DARK
-            Color.FromArgb(241, 245, 249),// DAY
-            Color.FromArgb(45, 36, 78),   // FANTASY
-            Color.FromArgb(252, 238, 9),  // CYBERPUNK
-            Color.FromArgb(146, 114, 72), // WARHAMMER 40K
-            Color.FromArgb(25, 92, 112),  // ELEMENTAL
-            Color.FromArgb(26, 62, 138)   // STORM
+            Color.FromArgb(248, 250, 253), // STORM DAY
+            Color.FromArgb(6, 7, 10),      // STORM NIGHT
+            Color.FromArgb(10, 9, 28),     // STORM MIDNIGHT
+            Color.FromArgb(228, 210, 252), // STORM DREAM
+            Color.FromArgb(239, 237, 228), // STORM ELEMENTS
+            Color.FromArgb(16, 11, 20),    // STORM GOTHIC
+            Color.FromArgb(9, 18, 30),     // STORM ENERGY
+            Color.FromArgb(15, 18, 22),    // STORM BLADE
+            Color.FromArgb(6, 21, 34),     // STORM ELECTRO
+            Color.FromArgb(19, 14, 36),    // STORM FANTASY
+            Color.FromArgb(20, 8, 14),     // STORM CYBERPUNK 2077
+            Color.FromArgb(22, 16, 14),    // STORM WARHAMMER 40K
+            Color.FromArgb(185, 195, 209)  // STORM CITY
         };
 
         private Font? GetDropdownItemFont(int index)
@@ -2373,6 +2536,7 @@ namespace StormLimits.Installer
             {
                 _committedLangIndex = Math.Clamp(idx, 0, Languages.Length - 1);
                 ApplyLanguage(Languages[_committedLangIndex], isPreview: false);
+                WriteExplicitEcosystemProfile();
             };
             cmbLang.PreviewReverted += _ =>
                 ApplyLanguage(Languages[_committedLangIndex], isPreview: false);
@@ -2382,18 +2546,19 @@ namespace StormLimits.Installer
             {
                 Location = new Point(632, 16),
                 Size = new Size(188, 24),
-                BackColor = Color.FromArgb(30, 24, 56),
-                ForeColor = Color.White,
+                BackColor = Color.White,
+                ForeColor = Color.Black,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
-            cmbTheme.Items.AddRange(new object[] { "MIDNIGHT", "NIGHT", "DARK", "DAY", "FANTASY", "CYBERPUNK", "WARHAMMER 40K", "ELEMENTAL", "STORM" });
+            cmbTheme.Items.AddRange(CanonicalThemes);
             cmbTheme.SetCommittedIndex(0);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
             {
-                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "MIDNIGHT";
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM DAY";
                 ApplyTheme(_committedTheme, isPreview: false);
+                WriteExplicitEcosystemProfile();
             };
             cmbTheme.PreviewReverted += _ =>
                 ApplyTheme(_committedTheme, isPreview: false);
@@ -2421,6 +2586,7 @@ namespace StormLimits.Installer
             {
                 _committedAccentIndex = Math.Clamp(idx, 0, AccentPalette.Length - 1);
                 ApplyAccent(_committedAccentIndex, isPreview: false);
+                WriteExplicitEcosystemProfile();
             };
             cmbAccent.PreviewReverted += _ => ApplyAccent(_committedAccentIndex, isPreview: false);
             headerPanel.Controls.Add(cmbAccent);
@@ -2441,6 +2607,7 @@ namespace StormLimits.Installer
             {
                 _committedFont = cmbFont.Items[idx]?.ToString() ?? "Century Gothic";
                 ApplyFont(_committedFont, isPreview: false);
+                WriteExplicitEcosystemProfile();
             };
             cmbFont.PreviewReverted += _ =>
                 ApplyFont(_committedFont, isPreview: false);
@@ -2602,34 +2769,41 @@ namespace StormLimits.Installer
 
         private void ApplyTheme(string theme, bool isPreview = false)
         {
-            if (!isPreview) _committedTheme = theme;
-            isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
-            (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
+            string norm = NormalizeThemeDisplay(theme);
+            if (!isPreview) _committedTheme = norm;
+            isDayTheme = norm is "STORM DAY" or "STORM DREAM" or "STORM ELEMENTS" or "STORM CITY";
+            // Exact STORM HYPERION 2026 (3.0.0) 13-theme manifest tokens + pure #000000 / #ffffff contrast
+            (Color bg, Color hdr, Color fg, Color inputBg) = norm switch
             {
-                "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.White, Color.FromArgb(16, 20, 30)),
-                "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
-                "DAY" => (Color.FromArgb(244, 246, 251), Color.FromArgb(233, 238, 247), Color.FromArgb(15, 23, 42), Color.White),
-                "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(22, 30, 56), Color.FromArgb(254, 249, 195), Color.FromArgb(22, 30, 56)),
-                "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(22, 16, 34), Color.FromArgb(252, 238, 9), Color.FromArgb(24, 18, 38)),
-                "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(26, 19, 15), Color.FromArgb(254, 240, 138), Color.FromArgb(26, 19, 15)),
-                "ELEMENTAL" => (Color.FromArgb(9, 19, 24), Color.FromArgb(14, 30, 38), Color.White, Color.FromArgb(14, 30, 38)),
-                "STORM" => (Color.FromArgb(7, 11, 26), Color.FromArgb(16, 25, 54), Color.White, Color.FromArgb(16, 27, 56)),
-                _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.White, Color.FromArgb(24, 20, 44))
+                "STORM DAY" => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White),
+                "STORM NIGHT" => (Color.FromArgb(6, 7, 10), Color.FromArgb(13, 16, 22), Color.White, Color.FromArgb(18, 22, 31)),
+                "STORM MIDNIGHT" => (Color.FromArgb(10, 9, 28), Color.FromArgb(18, 16, 48), Color.White, Color.FromArgb(24, 22, 62)),
+                "STORM DREAM" => (Color.FromArgb(228, 210, 252), Color.FromArgb(214, 188, 249), Color.Black, Color.FromArgb(247, 238, 255)),
+                "STORM ELEMENTS" => (Color.FromArgb(239, 237, 228), Color.FromArgb(228, 225, 213), Color.Black, Color.FromArgb(252, 251, 247)),
+                "STORM GOTHIC" => (Color.FromArgb(16, 11, 20), Color.FromArgb(26, 18, 33), Color.White, Color.FromArgb(33, 23, 43)),
+                "STORM ENERGY" => (Color.FromArgb(9, 18, 30), Color.FromArgb(16, 30, 48), Color.White, Color.FromArgb(21, 39, 62)),
+                "STORM BLADE" => (Color.FromArgb(15, 18, 22), Color.FromArgb(24, 28, 34), Color.White, Color.FromArgb(31, 37, 45)),
+                "STORM ELECTRO" => (Color.FromArgb(6, 21, 34), Color.FromArgb(11, 34, 54), Color.White, Color.FromArgb(16, 45, 71)),
+                "STORM FANTASY" => (Color.FromArgb(19, 14, 36), Color.FromArgb(29, 22, 54), Color.White, Color.FromArgb(37, 28, 69)),
+                "STORM CYBERPUNK 2077" => (Color.FromArgb(8, 7, 12), Color.FromArgb(20, 8, 14), Color.White, Color.FromArgb(29, 12, 20)),
+                "STORM WARHAMMER 40K" => (Color.FromArgb(11, 9, 8), Color.FromArgb(22, 16, 14), Color.White, Color.FromArgb(31, 22, 19)),
+                "STORM CITY" => (Color.FromArgb(185, 195, 209), Color.FromArgb(168, 180, 197), Color.Black, Color.FromArgb(211, 220, 231)),
+                _ => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White)
             };
             this.BackColor = bg;
             headerPanel.BackColor = hdr;
             bodyPanel.BackColor = bg;
             bottomPanel.BackColor = hdr;
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
-            lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
-            lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(51, 65, 85) : currentAccent;
+            lblDropHint.ForeColor = isDayTheme ? Color.Black : Color.FromArgb(125, 211, 252);
+            lblSubtitle.ForeColor = isDayTheme ? Color.Black : currentAccent;
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;
             txtInstallPath.AccentColor = currentAccent;
             txtInstallPath.ForeColor = fg;
             txtInstallPath.Invalidate();
-            Color cbBg = isDayTheme ? Color.White : Color.FromArgb(28, 24, 48);
+            Color cbBg = inputBg;
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
             {
                 cmb.PopupBackColor = cbBg;
@@ -2674,8 +2848,8 @@ namespace StormLimits.Installer
             }
             else
             {
-                lblStatus.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.FromArgb(226, 232, 240);
-                lblPercent.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+                lblStatus.ForeColor = fg;
+                lblPercent.ForeColor = isDayTheme ? Color.Black : currentAccent;
             }
 
             btnBrowse.BackColor = bg;
@@ -2684,7 +2858,7 @@ namespace StormLimits.Installer
             foreach (var btn in new[] { btnBrowse, btnCancel, btnInstall })
             {
                 btn.IsDayTheme = isDayTheme;
-                btn.ForeColor = isDayTheme ? Color.FromArgb(15, 23, 42) : Color.White;
+                btn.ForeColor = fg;
                 btn.Invalidate();
             }
             if (IsHandleCreated)
@@ -2822,6 +2996,7 @@ namespace StormLimits.Installer
             if (isInstalling) return;
             isInstalling = true;
             btnInstall.Enabled = false;
+            btnCancel.Enabled = false;
             progressBar.ResetInstant(0);
             progressBar.Visible = true;
             lblPercent.Text = "0%";
@@ -2878,6 +3053,7 @@ namespace StormLimits.Installer
                 btnInstall.Text = currentPack.DoneBtn;
                 btnInstall.Enabled = true;
                 btnCancel.Text = currentPack.CloseBtn;
+                btnCancel.Enabled = true;
                 btnInstall.Invalidate();
                 btnCancel.Invalidate();
 
@@ -2893,6 +3069,7 @@ namespace StormLimits.Installer
                 lblStatus.ForeColor = isDayTheme ? Color.FromArgb(190, 18, 60) : Color.FromArgb(244, 63, 94);
                 lblStatus.Text = currentPack.ErrPrefix + ex.Message;
                 btnInstall.Enabled = true;
+                btnCancel.Enabled = true;
                 isInstalling = false;
             }
         }
@@ -2969,7 +3146,23 @@ namespace StormLimits.Installer
                     try { entry.ExtractToFile(outPath, overwrite: true); }
                     catch (IOException)
                     {
-                        try { File.Move(outPath, outPath + ".old_storm", overwrite: true); entry.ExtractToFile(outPath, overwrite: true); } catch { }
+                        string backupOld = outPath + ".old_storm";
+                        try { if (File.Exists(backupOld)) File.Delete(backupOld); } catch { }
+                        try
+                        {
+                            File.Move(outPath, backupOld, overwrite: true);
+                            entry.ExtractToFile(outPath, overwrite: true);
+                        }
+                        catch
+                        {
+                            if (outPath.Equals(targetExe, StringComparison.OrdinalIgnoreCase))
+                                throw;
+                        }
+                    }
+                    if (outPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                        outPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { DeleteFileW(outPath + ":Zone.Identifier"); } catch { }
                     }
                     done++;
                     onProgress?.Invoke(40 + (int)((float)done / total * 45), "extract");
@@ -3069,6 +3262,7 @@ namespace StormLimits.Installer
             if (opts.FirewallRules)
             {
                 onProgress?.Invoke(95, "firewall");
+                RemoveFirewallRules(AppDisplayName);
                 AddFirewallRules(targetExe, AppDisplayName);
             }
 

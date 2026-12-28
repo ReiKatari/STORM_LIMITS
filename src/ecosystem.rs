@@ -44,7 +44,20 @@ extern "system" {
     fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut std::ffi::c_void;
     fn Process32FirstW(h_snapshot: *mut std::ffi::c_void, lppe: *mut ProcessEntry32W) -> i32;
     fn Process32NextW(h_snapshot: *mut std::ffi::c_void, lppe: *mut ProcessEntry32W) -> i32;
+    fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut std::ffi::c_void;
+    fn QueryFullProcessImageNameW(
+        h_process: *mut std::ffi::c_void,
+        dw_flags: u32,
+        lp_exe_name: *mut u16,
+        lpdw_size: *mut u32,
+    ) -> i32;
     fn CloseHandle(h_object: *mut std::ffi::c_void) -> i32;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn GetForegroundWindow() -> *mut std::ffi::c_void;
+    fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, lpdw_process_id: *mut u32) -> u32;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -588,17 +601,50 @@ fn find_exe_in_install_dir(dir: &Path, display_name: &str) -> Option<PathBuf> {
         if fname.contains("unins") || fname.contains("setup") || fname.contains("updater") {
             continue;
         }
-        if fname.starts_with("storm") || fname.contains("antigravity") {
+        if fname.starts_with("storm") {
             return Some(p);
         }
     }
     None
 }
 
+/// Strips trailing version suffixes (e.g., `"STORM AGGREGATOR 1.1.0"` -> `"STORM AGGREGATOR"`,
+/// `"STORM RETROARCH v2.7.4"` -> `"STORM RETROARCH"`) so versions are never duplicated in tiles
+/// and self-exclusion (`STORM_LIMITS`) works across versioned Uninstall keys (P1-725 / P1-733).
+pub fn strip_trailing_version(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+    let mut end = tokens.len();
+    while end > 1 {
+        let tok = tokens[end - 1].trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '-' | ','));
+        let core = tok
+            .strip_prefix('v')
+            .or_else(|| tok.strip_prefix('V'))
+            .unwrap_or(tok);
+        let parts: Vec<&str> = core.split('.').collect();
+        let is_semver = parts.len() >= 2
+            && parts.len() <= 4
+            && parts
+                .iter()
+                .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_ascii_digit()));
+        if is_semver {
+            end -= 1;
+            // Also trim stray trailing hyphen separator like "STORM APP - 1.0.0"
+            if end > 1 && tokens[end - 1] == "-" {
+                end -= 1;
+            }
+        } else {
+            break;
+        }
+    }
+    tokens[..end].join(" ")
+}
+
 fn normalize_slug(name: &str) -> String {
+    let clean = strip_trailing_version(name);
     let mut out = String::new();
     let mut prev_us = false;
-    for ch in name.trim().chars() {
+    for ch in clean.trim().chars() {
         if ch.is_ascii_alphanumeric() {
             out.push(ch.to_ascii_uppercase());
             prev_us = false;
@@ -610,10 +656,18 @@ fn normalize_slug(name: &str) -> String {
     out.trim_matches('_').to_string()
 }
 
+fn canonical_exe_key(path: &Path) -> String {
+    fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .to_ascii_lowercase()
+}
+
 fn scan_uninstall_hive(
     hive: HKEY,
     subkey: &str,
     found: &mut BTreeMap<String, (String, Option<String>, PathBuf, String)>,
+    seen_exes: &mut HashSet<String>,
 ) {
     let sub_w = to_wide(subkey);
     let mut hroot: HKEY = ptr::null_mut();
@@ -644,7 +698,8 @@ fn scan_uninstall_hive(
         idx += 1;
         let child_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
         let upper = child_name.to_ascii_uppercase();
-        if !upper.starts_with("STORM") && !upper.contains("ANTIGRAVITY") {
+        // Strictly STORM ecosystem apps only - third-party IDEs are excluded (P1-732)
+        if !upper.starts_with("STORM") {
             continue;
         }
         let child_w = to_wide(&child_name);
@@ -654,8 +709,12 @@ fn scan_uninstall_hive(
         {
             continue;
         }
-        let display = reg_read_string(hchild, "DisplayName").unwrap_or_else(|| child_name.clone());
-        let version = reg_read_string(hchild, "DisplayVersion");
+        let raw_display =
+            reg_read_string(hchild, "DisplayName").unwrap_or_else(|| child_name.clone());
+        let display = strip_trailing_version(&raw_display);
+        let version = reg_read_string(hchild, "DisplayVersion")
+            .map(|v| v.trim().trim_start_matches(['v', 'V']).to_string())
+            .filter(|v| !v.is_empty());
         let exe = reg_read_string(hchild, "DisplayIcon")
             .and_then(|s| extract_exe_from_display_icon(&s))
             .or_else(|| {
@@ -665,16 +724,27 @@ fn scan_uninstall_hive(
         unsafe {
             RegCloseKey(hchild);
         }
+        if !display.to_ascii_uppercase().starts_with("STORM") {
+            continue;
+        }
         if let Some(exe_path) = exe {
-            let slug = if display.to_ascii_uppercase().contains("ANTIGRAVITY") {
-                "ANTIGRAVITY".to_string()
-            } else {
-                normalize_slug(&display)
-            };
-            let cat = if slug == "ANTIGRAVITY" { "ide" } else { "storm" }.to_string();
+            let slug = normalize_slug(&display);
+            if slug.is_empty() || slug == "STORM_LIMITS" {
+                continue;
+            }
+            let exe_key = canonical_exe_key(&exe_path);
+            if seen_exes.contains(&exe_key) && !found.contains_key(&slug) {
+                continue;
+            }
+            seen_exes.insert(exe_key);
             found
                 .entry(slug)
-                .or_insert((display, version, exe_path, cat));
+                .and_modify(|existing| {
+                    if existing.1.is_none() && version.is_some() {
+                        existing.1 = version.clone();
+                    }
+                })
+                .or_insert((display, version, exe_path, "storm".to_string()));
         }
     }
     unsafe {
@@ -684,6 +754,7 @@ fn scan_uninstall_hive(
 
 fn scan_storm_apps_registry(
     found: &mut BTreeMap<String, (String, Option<String>, PathBuf, String)>,
+    seen_exes: &mut HashSet<String>,
 ) {
     let sub_w = to_wide(r"Software\STORM\Apps");
     let mut hroot: HKEY = ptr::null_mut();
@@ -720,8 +791,12 @@ fn scan_storm_apps_registry(
         {
             continue;
         }
-        let display = reg_read_string(hchild, "DisplayName").unwrap_or_else(|| slug_key.clone());
-        let version = reg_read_string(hchild, "Version");
+        let raw_display =
+            reg_read_string(hchild, "DisplayName").unwrap_or_else(|| slug_key.clone());
+        let display = strip_trailing_version(&raw_display);
+        let version = reg_read_string(hchild, "Version")
+            .map(|v| v.trim().trim_start_matches(['v', 'V']).to_string())
+            .filter(|v| !v.is_empty());
         let exe = reg_read_string(hchild, "ExePath")
             .map(PathBuf::from)
             .filter(|p| is_safe_exe_path(p))
@@ -732,8 +807,15 @@ fn scan_storm_apps_registry(
         unsafe {
             RegCloseKey(hchild);
         }
+        if !display.to_ascii_uppercase().starts_with("STORM") {
+            continue;
+        }
         if let Some(exe_path) = exe {
             let slug = normalize_slug(&slug_key);
+            if slug.is_empty() || slug == "STORM_LIMITS" {
+                continue;
+            }
+            seen_exes.insert(canonical_exe_key(&exe_path));
             found.insert(slug, (display, version, exe_path, "storm".to_string()));
         }
     }
@@ -744,25 +826,12 @@ fn scan_storm_apps_registry(
 
 pub fn discover_ecosystem_apps_full() -> Vec<DiscoveredAppEntry> {
     let mut found: BTreeMap<String, (String, Option<String>, PathBuf, String)> = BTreeMap::new();
+    let mut seen_exes: HashSet<String> = HashSet::new();
 
-    // 1. Direct Antigravity IDE discovery (primary companion of STORM LIMITS!)
-    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
-        let ag_exe = PathBuf::from(&local_app)
-            .join("Programs")
-            .join("Antigravity")
-            .join("Antigravity.exe");
-        if is_safe_exe_path(&ag_exe) {
-            found.insert(
-                "ANTIGRAVITY".to_string(),
-                ("Antigravity IDE".to_string(), None, ag_exe, "ide".to_string()),
-            );
-        }
-    }
+    // 1. Canonical HKCU\Software\STORM\Apps\* registry (highest priority, STORM apps only)
+    scan_storm_apps_registry(&mut found, &mut seen_exes);
 
-    // 2. Canonical HKCU\Software\STORM\Apps\* registry
-    scan_storm_apps_registry(&mut found);
-
-    // 3. Installed apps JSON registry (%AppData%\STORM\installed_apps.json)
+    // 2. Installed apps JSON registry (%AppData%\STORM\installed_apps.json)
     if let Ok(raw) = fs::read_to_string(installed_apps_registry_path()) {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
             if let Some(apps) = v.get("apps").and_then(|a| a.as_object()) {
@@ -774,34 +843,53 @@ pub fn discover_ecosystem_apps_full() -> Vec<DiscoveredAppEntry> {
                     if !is_safe_exe_path(&exe_path) {
                         continue;
                     }
-                    let name = item
+                    let raw_name = item
                         .get("name")
                         .and_then(|x| x.as_str())
-                        .unwrap_or(slug_key)
-                        .to_string();
+                        .unwrap_or(slug_key);
+                    let name = strip_trailing_version(raw_name);
+                    if !name.to_ascii_uppercase().starts_with("STORM") {
+                        continue;
+                    }
                     let version = item
                         .get("version")
                         .and_then(|x| x.as_str())
-                        .map(|s| s.to_string());
+                        .map(|s| s.trim().trim_start_matches(['v', 'V']).to_string())
+                        .filter(|s| !s.is_empty());
                     let slug = normalize_slug(slug_key);
+                    if slug.is_empty() || slug == "STORM_LIMITS" {
+                        continue;
+                    }
+                    let exe_key = canonical_exe_key(&exe_path);
+                    if seen_exes.contains(&exe_key) && !found.contains_key(&slug) {
+                        continue;
+                    }
+                    seen_exes.insert(exe_key);
                     found
                         .entry(slug)
+                        .and_modify(|existing| {
+                            if existing.1.is_none() && version.is_some() {
+                                existing.1 = version.clone();
+                            }
+                        })
                         .or_insert((name, version, exe_path, "storm".to_string()));
                 }
             }
         }
     }
 
-    // 4. Windows Uninstall keys (HKCU + HKLM)
+    // 3. Windows Uninstall keys (HKCU + HKLM) strictly for STORM* entries
     scan_uninstall_hive(
         HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
         &mut found,
+        &mut seen_exes,
     );
     scan_uninstall_hive(
         HKEY_LOCAL_MACHINE,
         r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
         &mut found,
+        &mut seen_exes,
     );
 
     let running_set = running_process_names_lower();
@@ -829,13 +917,9 @@ pub fn discover_ecosystem_apps_full() -> Vec<DiscoveredAppEntry> {
         })
         .collect();
 
-    // Sort: Antigravity IDE first, then STORM CONNECT, then alphabetical
+    // Sort: STORM CONNECT first, then alphabetical by clean STORM name
     entries.sort_by(|a, b| {
-        let prio = |slug: &str| match slug {
-            "ANTIGRAVITY" => 0,
-            "STORM_CONNECT" => 1,
-            _ => 2,
-        };
+        let prio = |slug: &str| if slug == "STORM_CONNECT" { 0 } else { 1 };
         prio(&a.info.slug)
             .cmp(&prio(&b.info.slug))
             .then_with(|| a.info.name.cmp(&b.info.name))
@@ -850,35 +934,110 @@ pub fn discover_ecosystem_apps() -> Vec<EcosystemAppInfo> {
         .collect()
 }
 
-/// Launches a discovered ecosystem app strictly by validated slug (never accepts raw path from JS).
+/// Launches a discovered STORM ecosystem app strictly by validated slug (never accepts raw path from JS).
 pub fn launch_ecosystem_app(slug: &str) -> Result<String, String> {
     let target = normalize_slug(slug);
     let entries = discover_ecosystem_apps_full();
     let Some(entry) = entries.into_iter().find(|e| e.info.slug == target) else {
-        return Err(format!("Ecosystem app not installed: {target}"));
+        return Err("ERR:eco_launch_not_found".to_string());
     };
     if !is_safe_exe_path(&entry.exe_path) {
-        return Err("Refusing to launch invalid or symlinked executable".to_string());
+        return Err("ERR:eco_launch_invalid".to_string());
     }
     let mut cmd = Command::new(&entry.exe_path);
     if let Some(parent) = entry.exe_path.parent() {
         cmd.current_dir(parent);
     }
     cmd.spawn()
-        .map_err(|e| format!("Failed to launch {}: {e}", entry.info.name))?;
+        .map_err(|_| "ERR:eco_launch_failed".to_string())?;
     Ok(entry.info.name)
+}
+
+/// Returns true iff the current foreground desktop window belongs to a sibling STORM application
+/// (and NOT STORM LIMITS itself). Used only for backward-compatible live sync with older STORM apps
+/// that have not yet adopted `change_source: "user_appearance"` (P0-731).
+fn is_other_storm_app_foreground() -> bool {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 || pid == std::process::id() {
+            return false;
+        }
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 || len == 0 {
+            return false;
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        let fname = Path::new(&full)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        fname.starts_with("STORM")
+            && !fname.contains("STORM LIMITS")
+            && !fname.contains("STORM_LIMITS")
+    }
 }
 
 #[derive(Default)]
 pub struct ProfileWatcherState {
+    initialized: bool,
     last_mtime: Option<SystemTime>,
     last_len: u64,
     last_hash: [u8; 32],
+    last_appearance_rev: u64,
 }
 
 impl ProfileWatcherState {
-    /// Checks if `%AppData%\STORM\ecosystem_profile.json` changed externally (ignoring writes by STORM LIMITS).
+    /// Seeds initial file state at startup so pre-existing files never fire a spurious reload,
+    /// while a missing file at startup still allows detecting the very first explicit user change.
+    pub fn seed(&mut self, path: &Path) {
+        self.initialized = true;
+        if let Ok(meta) = fs::metadata(path) {
+            self.last_mtime = meta.modified().ok();
+            self.last_len = meta.len();
+            if let Ok(bytes) = fs::read(path) {
+                self.last_hash = Sha256::digest(&bytes).into();
+                if let Ok(prof) = serde_json::from_slice::<crate::models::EcosystemProfile>(&bytes) {
+                    if let Some(rev) = prof.appearance_rev {
+                        self.last_appearance_rev = rev;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Checks if `%AppData%\STORM\ecosystem_profile.json` changed from an explicit user action
+    /// in another STORM app (strictly ignoring self writes, non-user/test/startup writes, and
+    /// background legacy writes when no sibling STORM window is in the foreground, P0-731).
     pub fn check_external_change(&mut self, path: &Path) -> Option<crate::models::EcosystemProfile> {
+        self.check_external_change_with_fg(path, is_other_storm_app_foreground)
+    }
+
+    pub fn check_external_change_with_fg<F>(
+        &mut self,
+        path: &Path,
+        other_storm_fg: F,
+    ) -> Option<crate::models::EcosystemProfile>
+    where
+        F: FnOnce() -> bool,
+    {
+        if !self.initialized {
+            self.seed(path);
+            return None;
+        }
         let meta = fs::metadata(path).ok()?;
         let mtime = meta.modified().ok();
         let len = meta.len();
@@ -887,26 +1046,43 @@ impl ProfileWatcherState {
         }
         let bytes = fs::read(path).ok()?;
         let hash: [u8; 32] = Sha256::digest(&bytes).into();
-        let is_first = self.last_hash == [0u8; 32];
         self.last_mtime = mtime;
         self.last_len = len;
         if hash == self.last_hash {
             return None;
         }
         self.last_hash = hash;
-        if is_first {
-            // Seed initial state on first poll without firing a spurious reload
-            return None;
-        }
+
         let profile = serde_json::from_slice::<crate::models::EcosystemProfile>(&bytes).ok()?;
         if let Some(updater) = profile.effective_updater() {
             if updater.eq_ignore_ascii_case("STORM LIMITS")
                 || updater.eq_ignore_ascii_case("STORM_LIMITS")
             {
+                if let Some(rev) = profile.appearance_rev {
+                    self.last_appearance_rev = self.last_appearance_rev.max(rev);
+                }
                 return None;
             }
         }
-        Some(profile)
+        // Explicitly non-user writes (startup / auto / window_save / test) are ALWAYS ignored
+        if profile.is_explicit_non_user() {
+            return None;
+        }
+        if profile.is_explicit_user_appearance() {
+            if let Some(rev) = profile.appearance_rev {
+                if rev <= self.last_appearance_rev && self.last_appearance_rev > 0 {
+                    return None;
+                }
+                self.last_appearance_rev = rev;
+            }
+            return Some(profile);
+        }
+        // Legacy sibling STORM app without `change_source`: ONLY accept when the user is actively
+        // interacting with a foreground sibling STORM desktop window (never hidden background tests!)
+        if other_storm_fg() {
+            return Some(profile);
+        }
+        None
     }
 }
 
@@ -1022,7 +1198,17 @@ mod tests {
     }
 
     #[test]
-    fn profile_watcher_ignores_self_updates_and_detects_sibling_updates() {
+    fn strip_trailing_version_removes_embedded_semver() {
+        assert_eq!(strip_trailing_version("STORM AGGREGATOR 1.1.0"), "STORM AGGREGATOR");
+        assert_eq!(strip_trailing_version("STORM RETROARCH 2.7.4"), "STORM RETROARCH");
+        assert_eq!(strip_trailing_version("STORM DS DECRYPTOR v1.5.0"), "STORM DS DECRYPTOR");
+        assert_eq!(strip_trailing_version("STORM LIMITS - 2.0.0"), "STORM LIMITS");
+        assert_eq!(strip_trailing_version("STORM WARHAMMER 40K"), "STORM WARHAMMER 40K");
+        assert_eq!(normalize_slug("STORM LIMITS 1.1.0"), "STORM_LIMITS");
+    }
+
+    #[test]
+    fn profile_watcher_ignores_background_hijacks_and_applies_explicit_user_changes() {
         let dir = std::env::temp_dir().join(format!(
             "storm_limits_watcher_test_{}",
             std::process::id()
@@ -1032,24 +1218,39 @@ mod tests {
         fs::write(&p, r#"{"theme":"midnight","updated_by":"STORM LIMITS"}"#).unwrap();
 
         let mut watcher = ProfileWatcherState::default();
-        assert!(watcher.check_external_change(&p).is_none());
+        watcher.seed(&p);
 
-        // Self update -> ignored
-        fs::write(&p, r#"{"theme":"dark","updated_by":"STORM LIMITS"}"#).unwrap();
-        assert!(watcher.check_external_change(&p).is_none());
+        // 1. Self update -> ignored
+        fs::write(&p, r#"{"theme":"night","change_source":"user_appearance","appearance_rev":1,"updated_by":"STORM LIMITS"}"#).unwrap();
+        assert!(watcher.check_external_change_with_fg(&p, || true).is_none());
 
-        // Sibling app update -> detected!
+        // 2. Background test / startup write of STORM DAY without user_appearance and not foreground -> IGNORED!
+        fs::write(&p, r#"{"theme":"day","updated_by":"STORM WINDOS"}"#).unwrap();
+        assert!(watcher.check_external_change_with_fg(&p, || false).is_none());
+
+        // 3. Explicit non-user write -> IGNORED even if foreground!
+        fs::write(&p, r#"{"theme":"day","change_source":"startup","updated_by":"STORM 3DS"}"#).unwrap();
+        assert!(watcher.check_external_change_with_fg(&p, || true).is_none());
+
+        // 4. Explicit user_appearance write from sibling -> APPLIED immediately!
         fs::write(
             &p,
-            r#"{"theme":"storm","ui_scale":1.15,"reduced_motion":true,"updated_by":"STORM CONNECT"}"#,
+            r#"{"theme":"electro","ui_scale":1.15,"reduced_motion":true,"change_source":"user_appearance","appearance_rev":2,"updated_by":"STORM CONNECT"}"#,
         )
         .unwrap();
         let changed = watcher
-            .check_external_change(&p)
-            .expect("must detect sibling update");
-        assert_eq!(changed.theme.as_deref(), Some("storm"));
+            .check_external_change_with_fg(&p, || false)
+            .expect("must apply explicit user_appearance change");
+        assert_eq!(changed.theme.as_deref(), Some("electro"));
         assert_eq!(changed.resolved_scale().as_deref(), Some("115"));
         assert_eq!(changed.reduced_motion, Some(true));
+
+        // 5. Legacy sibling STORM app actively in foreground -> APPLIED immediately!
+        fs::write(&p, r#"{"theme":"night","updated_by":"STORM TORRENT"}"#).unwrap();
+        let legacy = watcher
+            .check_external_change_with_fg(&p, || true)
+            .expect("must apply foreground legacy sibling update");
+        assert_eq!(legacy.theme.as_deref(), Some("night"));
 
         let _ = fs::remove_dir_all(&dir);
     }

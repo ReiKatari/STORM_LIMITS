@@ -53,16 +53,17 @@ const MENU_WIDTH: i32 = 240;
 const ITEM_HEIGHT: i32 = 34;
 const SEP_HEIGHT: i32 = 9;
 const PAD_V: i32 = 5;
-const MENU_HEIGHT: i32 = PAD_V * 2 + ITEM_HEIGHT * 6 + SEP_HEIGHT;
 
-const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-const DWMWA_BORDER_COLOR: u32 = 34;
-const DWMWCP_DONOTROUND: u32 = 1;
+fn dpi_scale(val: i32, dpi: u32) -> i32 {
+    let d = if dpi == 0 { 96 } else { dpi as i32 };
+    (val * d + 48) / 96
+}
 
 #[derive(Clone)]
 struct TraySharedState {
     colors: TrayThemeColors,
     language: String,
+    compact_mode: bool,
     tooltip: String,
     balloon: Option<(String, String)>,
 }
@@ -73,10 +74,11 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    pub fn update_theme(&self, theme: &str, accent: &str, language: &str) {
+    pub fn update_theme(&self, theme: &str, accent: &str, language: &str, compact_mode: bool) {
         if let Ok(mut s) = self.shared.lock() {
             s.colors = theme_tray_colors(theme, accent);
             s.language = language.to_string();
+            s.compact_mode = compact_mode;
         }
     }
 
@@ -345,15 +347,25 @@ struct MenuRow {
     cmd: Option<usize>,
 }
 
-fn menu_rows() -> [MenuRow; 7] {
-    let y0 = PAD_V;
-    let y1 = y0 + ITEM_HEIGHT;
-    let y2 = y1 + ITEM_HEIGHT;
-    let y3 = y2 + ITEM_HEIGHT;
-    let y4 = y3 + ITEM_HEIGHT;
-    let y5 = y4 + ITEM_HEIGHT;
-    let y6 = y5 + SEP_HEIGHT;
-    let y7 = y6 + ITEM_HEIGHT;
+fn menu_metrics_for_dpi(dpi: u32) -> (i32, i32, i32, i32, i32) {
+    let w = dpi_scale(MENU_WIDTH, dpi);
+    let item_h = dpi_scale(ITEM_HEIGHT, dpi);
+    let sep_h = dpi_scale(SEP_HEIGHT, dpi);
+    let pad_v = dpi_scale(PAD_V, dpi);
+    let total_h = pad_v * 2 + item_h * 6 + sep_h;
+    (w, item_h, sep_h, pad_v, total_h)
+}
+
+fn menu_rows_for_dpi(dpi: u32) -> [MenuRow; 7] {
+    let (_, item_h, sep_h, pad_v, _) = menu_metrics_for_dpi(dpi);
+    let y0 = pad_v;
+    let y1 = y0 + item_h;
+    let y2 = y1 + item_h;
+    let y3 = y2 + item_h;
+    let y4 = y3 + item_h;
+    let y5 = y4 + item_h;
+    let y6 = y5 + sep_h;
+    let y7 = y6 + item_h;
     [
         MenuRow {
             top: y0,
@@ -393,8 +405,8 @@ fn menu_rows() -> [MenuRow; 7] {
     ]
 }
 
-fn hit_test_row(y: i32) -> i32 {
-    for (i, row) in menu_rows().iter().enumerate() {
+fn hit_test_row_for_dpi(y: i32, dpi: u32) -> i32 {
+    for (i, row) in menu_rows_for_dpi(dpi).iter().enumerate() {
         if row.cmd.is_some() && y >= row.top && y < row.bottom {
             return i as i32;
         }
@@ -411,6 +423,7 @@ pub fn spawn_tray(
     let shared = Arc::new(Mutex::new(TraySharedState {
         colors: theme_tray_colors(theme, accent),
         language: language.to_string(),
+        compact_mode: false,
         tooltip: "STORM LIMITS".to_string(),
         balloon: None,
     }));
@@ -467,6 +480,7 @@ pub fn spawn_tray(
                 ptr::null_mut(),
             );
 
+            let (init_w, _, _, _, init_h) = menu_metrics_for_dpi(96);
             let menu_hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 menu_class_name.as_ptr(),
@@ -474,8 +488,8 @@ pub fn spawn_tray(
                 WS_POPUP | WS_CLIPSIBLINGS,
                 0,
                 0,
-                MENU_WIDTH,
-                MENU_HEIGHT,
+                init_w,
+                init_h,
                 hwnd,
                 ptr::null_mut(),
                 hinstance,
@@ -559,10 +573,16 @@ unsafe fn show_custom_popup_menu(ctx: &mut ThreadCtx) {
         (0, 0, 1920, 1080)
     };
 
+    let dpi = {
+        let d = GetDpiForWindow(ctx.menu_hwnd);
+        if d == 0 { 96 } else { d }
+    };
+    let (menu_w, _, _, _, menu_h) = menu_metrics_for_dpi(dpi);
+
     let mut x = pt.x;
-    let mut y = pt.y - MENU_HEIGHT;
-    if x + MENU_WIDTH > work_right {
-        x = (work_right - MENU_WIDTH).max(work_left);
+    let mut y = pt.y - menu_h;
+    if x + menu_w > work_right {
+        x = (work_right - menu_w).max(work_left);
     }
     if x < work_left {
         x = work_left;
@@ -570,28 +590,28 @@ unsafe fn show_custom_popup_menu(ctx: &mut ThreadCtx) {
     if y < work_top {
         y = pt.y;
     }
-    if y + MENU_HEIGHT > work_bottom {
-        y = (work_bottom - MENU_HEIGHT).max(work_top);
+    if y + menu_h > work_bottom {
+        y = (work_bottom - menu_h).max(work_top);
     }
 
     let colors = ctx
         .shared
         .lock()
         .map(|s| s.colors)
-        .unwrap_or_else(|_| theme_tray_colors("midnight", "#8B5CF6"));
+        .unwrap_or_else(|_| theme_tray_colors("day", "#8B5CF6"));
 
     // Eliminate any Windows 11 white non-client DWM frame
-    let corner_pref = DWMWCP_DONOTROUND;
+    let corner_pref: u32 = 1;
     let _ = DwmSetWindowAttribute(
         ctx.menu_hwnd,
-        DWMWA_WINDOW_CORNER_PREFERENCE,
+        33,
         &corner_pref as *const u32 as *const _,
         std::mem::size_of::<u32>() as u32,
     );
     let border_col = colors.border;
     let _ = DwmSetWindowAttribute(
         ctx.menu_hwnd,
-        DWMWA_BORDER_COLOR,
+        34,
         &border_col as *const u32 as *const _,
         std::mem::size_of::<u32>() as u32,
     );
@@ -604,8 +624,8 @@ unsafe fn show_custom_popup_menu(ctx: &mut ThreadCtx) {
         HWND_TOPMOST,
         x,
         y,
-        MENU_WIDTH,
-        MENU_HEIGHT,
+        menu_w,
+        menu_h,
         SWP_SHOWWINDOW | SWP_NOACTIVATE,
     );
     ShowWindow(ctx.menu_hwnd, SW_SHOW);
@@ -677,7 +697,11 @@ unsafe extern "system" fn menu_wnd_proc(
                     ctx.tracking_mouse = true;
                 }
                 let y = ((lparam as usize) >> 16) as i16 as i32;
-                let idx = hit_test_row(y);
+                let dpi = {
+                    let d = GetDpiForWindow(hwnd);
+                    if d == 0 { 96 } else { d }
+                };
+                let idx = hit_test_row_for_dpi(y, dpi);
                 if idx != ctx.hovered_idx {
                     ctx.hovered_idx = idx;
                     InvalidateRect(hwnd, ptr::null(), 0);
@@ -701,9 +725,13 @@ unsafe extern "system" fn menu_wnd_proc(
             if !ctx_ptr.is_null() {
                 let ctx = &*ctx_ptr;
                 let y = ((lparam as usize) >> 16) as i16 as i32;
-                let idx = hit_test_row(y);
+                let dpi = {
+                    let d = GetDpiForWindow(hwnd);
+                    if d == 0 { 96 } else { d }
+                };
+                let idx = hit_test_row_for_dpi(y, dpi);
                 if idx >= 0 {
-                    if let Some(cmd) = menu_rows()[idx as usize].cmd {
+                    if let Some(cmd) = menu_rows_for_dpi(dpi)[idx as usize].cmd {
                         dispatch_menu_cmd(ctx, cmd);
                     }
                 }
@@ -715,11 +743,15 @@ unsafe extern "system" fn menu_wnd_proc(
             let hdc = BeginPaint(hwnd, &mut ps);
             if !ctx_ptr.is_null() && !hdc.is_null() {
                 let ctx = &mut *ctx_ptr;
-                let (colors, lang) = ctx
+                let dpi = {
+                    let d = GetDpiForWindow(hwnd);
+                    if d == 0 { 96 } else { d }
+                };
+                let (colors, lang, compact_active) = ctx
                     .shared
                     .lock()
-                    .map(|s| (s.colors, s.language.clone()))
-                    .unwrap_or_else(|_| (theme_tray_colors("midnight", "#8B5CF6"), "en".to_string()));
+                    .map(|s| (s.colors, s.language.clone(), s.compact_mode))
+                    .unwrap_or_else(|_| (theme_tray_colors("day", "#8B5CF6"), "en".to_string(), false));
                 let (lbl_open, lbl_refresh, lbl_compact, lbl_updates, lbl_about, lbl_exit) =
                     menu_labels(&lang);
 
@@ -752,48 +784,64 @@ unsafe extern "system" fn menu_wnd_proc(
                 SetBkMode(mem_dc, TRANSPARENT as i32);
                 SetTextColor(mem_dc, colors.text);
 
-                let rows = menu_rows();
+                let pad_x = dpi_scale(16, dpi);
+                let inset_x = dpi_scale(4, dpi);
+                let bar_w = dpi_scale(3, dpi).max(2);
+                let rows = menu_rows_for_dpi(dpi);
                 for (i, row) in rows.iter().enumerate() {
                     if let Some(cmd) = row.cmd {
                         let selected = ctx.hovered_idx == i as i32;
+                        let is_checked_compact = cmd == CMD_COMPACT && compact_active;
                         if selected {
                             let hover_rc = RECT {
-                                left: 4,
+                                left: inset_x,
                                 top: row.top + 1,
-                                right: w - 4,
+                                right: w - inset_x,
                                 bottom: row.bottom - 1,
                             };
                             let hbrush = CreateSolidBrush(colors.hover);
                             FillRect(mem_dc, &hover_rc, hbrush);
                             DeleteObject(hbrush);
-
+                        }
+                        if selected || is_checked_compact {
                             let bar_rc = RECT {
-                                left: 4,
-                                top: row.top + 6,
-                                right: 7,
-                                bottom: row.bottom - 6,
+                                left: inset_x,
+                                top: row.top + dpi_scale(6, dpi),
+                                right: inset_x + bar_w,
+                                bottom: row.bottom - dpi_scale(6, dpi),
                             };
                             let bbrush = CreateSolidBrush(colors.border);
                             FillRect(mem_dc, &bar_rc, bbrush);
                             DeleteObject(bbrush);
                         }
 
-                        let text = match cmd {
+                        let compact_text = if is_checked_compact {
+                            format!("[*] {lbl_compact}")
+                        } else {
+                            lbl_compact.to_string()
+                        };
+                        let text: &str = match cmd {
                             CMD_OPEN => lbl_open,
                             CMD_REFRESH => lbl_refresh,
-                            CMD_COMPACT => lbl_compact,
+                            CMD_COMPACT => &compact_text,
                             CMD_UPDATES => lbl_updates,
                             CMD_ABOUT => lbl_about,
                             CMD_EXIT => lbl_exit,
                             _ => "",
                         };
 
-                        let old_font =
-                            SelectObject(mem_dc, if cmd == CMD_OPEN { font_bold } else { font_norm });
+                        let old_font = SelectObject(
+                            mem_dc,
+                            if cmd == CMD_OPEN || is_checked_compact {
+                                font_bold
+                            } else {
+                                font_norm
+                            },
+                        );
                         let mut text_rc = RECT {
-                            left: 16,
+                            left: pad_x,
                             top: row.top,
-                            right: w - 12,
+                            right: w - dpi_scale(12, dpi),
                             bottom: row.bottom,
                         };
                         let mut wide_text = to_wide(text);

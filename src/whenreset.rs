@@ -269,6 +269,7 @@ pub fn parse_whenreset_json(v: &Value, now: DateTime<Utc>) -> Result<WhenResetDa
                     .or_else(|| item.get("author"))
                     .and_then(|x| x.as_str())
                     .unwrap_or("Varun Mohan - Usage reset")
+                    .replace('\u{00B7}', "-")
                     .replace('\u{2014}', "-")
                     .replace('\u{2013}', "-");
                 let description = item
@@ -277,6 +278,7 @@ pub fn parse_whenreset_json(v: &Value, now: DateTime<Utc>) -> Result<WhenResetDa
                     .or_else(|| item.get("summary"))
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
+                    .replace('\u{00B7}', "-")
                     .replace('\u{2014}', "-")
                     .replace('\u{2013}', "-");
                 let url = item
@@ -361,6 +363,7 @@ pub fn parse_whenreset_rss(xml: &str, now: DateTime<Utc>) -> Result<WhenResetDat
                             .trim()
                             .to_string();
                         let clean_desc = desc
+                            .replace('\u{00B7}', "-")
                             .replace('\u{2014}', "-")
                             .replace('\u{2013}', "-")
                             .trim()
@@ -476,13 +479,13 @@ mod tests {
         let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
         <rss version="2.0"><channel><title>Gemini reset announcements</title>
         <item>
-            <title>Varun Mohan · Usage reset</title>
+            <title>Varun Mohan - Usage reset</title>
             <link>https://x.com/_mohansolo/status/2129336314948681895</link>
             <pubDate>Sat, 05 Dec 2026 22:05:13 GMT</pubDate>
             <description>Resetting Gemini quota for everyone!</description>
         </item>
         <item>
-            <title>Varun Mohan · Usage reset</title>
+            <title>Varun Mohan - Usage reset</title>
             <link>https://x.com/_mohansolo/status/2127648858826223888</link>
             <pubDate>Tue, 01 Dec 2026 06:19:52 GMT</pubDate>
             <description>Resetting Gemini quota on AGY for all users</description>

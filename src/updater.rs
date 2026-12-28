@@ -278,7 +278,7 @@ pub async fn check_for_updates(client: &reqwest::Client) -> UpdateInfo {
     populate_matching_mirrors(chosen, sgw_opt, gh_opt)
 }
 
-pub fn is_allowed_download_url(raw_url: &str) -> bool {
+pub fn is_allowed_initial_download_url(raw_url: &str) -> bool {
     let Ok(parsed) = url::Url::parse(raw_url.trim()) else {
         return false;
     };
@@ -297,18 +297,31 @@ pub fn is_allowed_download_url(raw_url: &str) -> bool {
                 || path_lc.starts_with("/uploads/")
                 || path_lc.starts_with("/releases/")
         }
-        "github.com" => {
-            path_lc.starts_with("/reikatari/storm_limits/releases/download/")
-        }
-        "api.github.com" => {
-            path_lc.starts_with("/repos/reikatari/storm_limits/releases/")
-        }
-        "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => {
-            // GitHub signed asset CDN redirects from github.com/ReiKatari/STORM_LIMITS
-            !path_lc.is_empty() && path_lc != "/"
-        }
+        "github.com" => path_lc.starts_with("/reikatari/storm_limits/releases/download/"),
+        "api.github.com" => path_lc.starts_with("/repos/reikatari/storm_limits/releases/"),
         _ => false,
     }
+}
+
+pub fn is_allowed_download_url(raw_url: &str) -> bool {
+    if is_allowed_initial_download_url(raw_url) {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    let path_lc = parsed.path().to_ascii_lowercase();
+    matches!(
+        host.as_str(),
+        "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
+    ) && !path_lc.is_empty()
+        && path_lc != "/"
 }
 
 pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> {
@@ -327,14 +340,16 @@ pub fn extract_expected_sha256(notes: &str, asset_name: &str) -> Option<String> 
     None
 }
 
+/// Verifies the LEAF Authenticode signer certificate (not an arbitrary store cert) belongs to STORM TEAM (P1-756).
 fn verify_signer_is_storm(path: &std::path::Path) -> bool {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::Cryptography::{
-        CertCloseStore, CertFindCertificateInStore, CertGetNameStringW, CryptMsgClose,
-        CryptQueryObject, CERT_FIND_ANY, CERT_NAME_SIMPLE_DISPLAY_TYPE,
-        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_FORMAT_FLAG_BINARY,
-        CERT_QUERY_OBJECT_FILE, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+        CertCloseStore, CertFreeCertificateContext, CertGetNameStringW, CertGetSubjectCertificateFromStore,
+        CryptMsgClose, CryptMsgGetParam, CryptQueryObject, CERT_INFO,
+        CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+        CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE, CMSG_SIGNER_INFO,
+        CMSG_SIGNER_INFO_PARAM, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
     };
     let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
     let mut store: *mut std::ffi::c_void = std::ptr::null_mut();
@@ -354,9 +369,12 @@ fn verify_signer_is_storm(path: &std::path::Path) -> bool {
             std::ptr::null_mut(),
         )
     };
-    if ok == 0 || store.is_null() {
-        if !msg.is_null() {
-            unsafe {
+    if ok == 0 || store.is_null() || msg.is_null() {
+        unsafe {
+            if !store.is_null() {
+                CertCloseStore(store, 0);
+            }
+            if !msg.is_null() {
                 CryptMsgClose(msg);
             }
         }
@@ -364,50 +382,58 @@ fn verify_signer_is_storm(path: &std::path::Path) -> bool {
     }
 
     let mut matched = false;
-    let mut prev: *const windows_sys::Win32::Security::Cryptography::CERT_CONTEXT =
-        std::ptr::null();
-    loop {
-        let cert = unsafe {
-            CertFindCertificateInStore(
-                store,
-                X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+    unsafe {
+        let mut signer_size: u32 = 0;
+        if CryptMsgGetParam(
+            msg,
+            CMSG_SIGNER_INFO_PARAM,
+            0,
+            std::ptr::null_mut(),
+            &mut signer_size,
+        ) != 0
+            && signer_size >= std::mem::size_of::<CMSG_SIGNER_INFO>() as u32
+        {
+            let mut buf = vec![0u8; signer_size as usize];
+            if CryptMsgGetParam(
+                msg,
+                CMSG_SIGNER_INFO_PARAM,
                 0,
-                CERT_FIND_ANY,
-                std::ptr::null(),
-                prev,
-            )
-        };
-        if cert.is_null() {
-            break;
-        }
-        let mut name_buf = [0u16; 256];
-        let chars = unsafe {
-            CertGetNameStringW(
-                cert,
-                CERT_NAME_SIMPLE_DISPLAY_TYPE,
-                0,
-                std::ptr::null_mut(),
-                name_buf.as_mut_ptr(),
-                name_buf.len() as u32,
-            )
-        };
-        if chars > 1 {
-            let subject = String::from_utf16_lossy(&name_buf[..(chars as usize - 1)])
-                .to_ascii_uppercase();
-            if subject.contains("STORM SERTIFICATE") || subject.contains("STORM TEAM") {
-                matched = true;
-                break;
+                buf.as_mut_ptr() as *mut _,
+                &mut signer_size,
+            ) != 0
+            {
+                let signer = &*(buf.as_ptr() as *const CMSG_SIGNER_INFO);
+                let mut cert_info: CERT_INFO = std::mem::zeroed();
+                cert_info.Issuer = signer.Issuer;
+                cert_info.SerialNumber = signer.SerialNumber;
+                let leaf = CertGetSubjectCertificateFromStore(
+                    store,
+                    X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+                    &cert_info,
+                );
+                if !leaf.is_null() {
+                    let mut name_buf = [0u16; 256];
+                    let chars = CertGetNameStringW(
+                        leaf,
+                        CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                        0,
+                        std::ptr::null_mut(),
+                        name_buf.as_mut_ptr(),
+                        name_buf.len() as u32,
+                    );
+                    if chars > 1 {
+                        let subject =
+                            String::from_utf16_lossy(&name_buf[..(chars as usize - 1)])
+                                .to_ascii_uppercase();
+                        matched = subject.contains("STORM SERTIFICATE")
+                            || subject.contains("STORM TEAM");
+                    }
+                    CertFreeCertificateContext(leaf);
+                }
             }
         }
-        prev = cert;
-    }
-    unsafe {
-        if !store.is_null() {
-            CertCloseStore(store, 0);
-        }
-        if !msg.is_null() {
-            CryptMsgClose(msg);
-        }
+        CertCloseStore(store, 0);
+        CryptMsgClose(msg);
     }
     matched
 }
@@ -484,8 +510,8 @@ where
     F: FnMut(u64, u64, u8),
 {
     let url = info.download_url.trim();
-    if !is_allowed_download_url(url) {
-        return Err("Blocked untrusted update download URL".to_string());
+    if !is_allowed_initial_download_url(url) {
+        return Err("Blocked untrusted initial update download URL".to_string());
     }
     let asset_name = info.asset_name.as_str();
     let safe_name: String = if asset_name.trim().is_empty() {
@@ -560,10 +586,16 @@ where
         .map(|b| format!("{b:02x}"))
         .collect();
     let expected_sha = extract_expected_sha256(&info.notes, &info.asset_name);
-    if let Some(ref expected_hex) = expected_sha {
-        if actual_hex != *expected_hex {
+    match expected_sha {
+        Some(ref expected_hex) => {
+            if actual_hex != *expected_hex {
+                let _ = std::fs::remove_file(&part);
+                return Err("SHA-256 verification failed for downloaded update".to_string());
+            }
+        }
+        None => {
             let _ = std::fs::remove_file(&part);
-            return Err("SHA-256 verification failed for downloaded update".to_string());
+            return Err("Missing SHA-256 checksum in release notes; refusing unverified update".to_string());
         }
     }
     if !verify_authenticode(&part) {

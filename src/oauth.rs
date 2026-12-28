@@ -295,7 +295,7 @@ pub async fn start_google_login(
     let verifier = random_urlsafe(48);
     let challenge = pkce_challenge(&verifier);
     let state = random_urlsafe(24);
-    let (client_id, client_secret) = resolve_client_creds(settings)?;
+    let (client_id, mut client_secret) = resolve_client_creds(settings)?;
     let eff_lang = crate::storage::resolve_effective_language(&settings.language);
     let copy = localized_oauth_copy(&eff_lang);
 
@@ -313,10 +313,18 @@ pub async fn start_google_login(
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", &state);
 
-    open::that(auth_url.as_str())
-        .map_err(|e| format!("Failed to open browser for Google login: {e}"))?;
+    if let Err(e) = open::that(auth_url.as_str()) {
+        crate::totp::zeroize_string(&mut client_secret);
+        return Err(format!("Failed to open browser for Google login: {e}"));
+    }
 
-    let code = await_oauth_callback(&listener, &state, copy, &mut cancel_rx).await?;
+    let code = match await_oauth_callback(&listener, &state, copy, &mut cancel_rx).await {
+        Ok(c) => c,
+        Err(e) => {
+            crate::totp::zeroize_string(&mut client_secret);
+            return Err(e);
+        }
+    };
 
     let token_res = http
         .post(TOKEN_URL)
@@ -329,8 +337,9 @@ pub async fn start_google_login(
             ("grant_type", "authorization_code"),
         ])
         .send()
-        .await
-        .map_err(|e| format!("Token exchange network error: {e}"))?;
+        .await;
+    crate::totp::zeroize_string(&mut client_secret);
+    let token_res = token_res.map_err(|e| format!("Token exchange network error: {e}"))?;
 
     if !token_res.status().is_success() {
         let status = token_res.status().as_u16();
@@ -485,7 +494,10 @@ async fn await_oauth_callback(
             }
             accepted = listener.accept() => {
                 let (mut stream, _) = accepted.map_err(|e| format!("Callback accept error: {e}"))?;
-                let Some(req_text) = read_http_request_head(&mut stream).await else {
+                let Some(req_text) = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    read_http_request_head(&mut stream),
+                ).await.ok().flatten() else {
                     continue;
                 };
                 let first_line = req_text.lines().next().unwrap_or("");
