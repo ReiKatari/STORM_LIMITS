@@ -2295,6 +2295,7 @@ fn main() {
 
     let mut shown_once = false;
     let mut last_is_max: Option<bool> = None;
+    let mut last_reported_visible: Option<bool> = None;
     let mut last_bg_theme: Option<String> = Some(settings.theme.clone());
     let mut pending_state_while_hidden = false;
     event_loop.run(move |event, _, control_flow| {
@@ -2313,6 +2314,27 @@ fn main() {
                         "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max}}});"
                     ));
                 }
+                sync_window_visibility(
+                    &window,
+                    &webview,
+                    &ctrl,
+                    &window_visible,
+                    &mut last_reported_visible,
+                    &mut pending_state_while_hidden,
+                );
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Focused(true),
+                ..
+            } => {
+                sync_window_visibility(
+                    &window,
+                    &webview,
+                    &ctrl,
+                    &window_visible,
+                    &mut last_reported_visible,
+                    &mut pending_state_while_hidden,
+                );
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -2327,9 +2349,13 @@ fn main() {
                     .close_to_tray;
                 if close_to_tray {
                     window.set_visible(false);
-                    window_visible.store(false, Ordering::Relaxed);
-                    let _ = webview.evaluate_script(
-                        "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
                     );
                 } else {
                     let _ = webview.evaluate_script(
@@ -2344,12 +2370,16 @@ fn main() {
                     if !shown_once {
                         shown_once = true;
                         window.set_visible(true);
-                        window_visible.store(true, Ordering::Relaxed);
                         window.set_focus();
-                        let _ = webview.evaluate_script(
-                            "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
-                        );
                     }
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
+                    );
                     let pending = ctrl
                         .state
                         .lock()
@@ -2364,16 +2394,16 @@ fn main() {
                     shown_once = true;
                     window.set_visible(true);
                     window.set_minimized(false);
-                    window_visible.store(true, Ordering::Relaxed);
                     window.set_focus();
                     raise_snap_overlay_top();
-                    let _ = webview.evaluate_script(
-                        "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
                     );
-                    if pending_state_while_hidden {
-                        pending_state_while_hidden = false;
-                        ctrl.push_state();
-                    }
                 }
                 UserEvent::HideToTray => {
                     persist_window_geometry(&window, &ctrl);
@@ -2385,9 +2415,13 @@ fn main() {
                         .close_to_tray;
                     if close_to_tray {
                         window.set_visible(false);
-                        window_visible.store(false, Ordering::Relaxed);
-                        let _ = webview.evaluate_script(
-                            "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
+                        sync_window_visibility(
+                            &window,
+                            &webview,
+                            &ctrl,
+                            &window_visible,
+                            &mut last_reported_visible,
+                            &mut pending_state_while_hidden,
                         );
                     } else {
                         let _ = webview.evaluate_script(
@@ -2397,9 +2431,13 @@ fn main() {
                 }
                 UserEvent::MinimizeWindow => {
                     window.set_minimized(true);
-                    window_visible.store(false, Ordering::Relaxed);
-                    let _ = webview.evaluate_script(
-                        "window.__stormWindowVisibility && window.__stormWindowVisibility(false);",
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
                     );
                 }
                 UserEvent::ToggleMaximizeWindow => {
@@ -2462,15 +2500,32 @@ fn main() {
                     last_topmost = Some(top || compact);
                     shown_once = true;
                     window.set_visible(true);
-                    window_visible.store(true, Ordering::Relaxed);
+                    window.set_minimized(false);
                     window.set_focus();
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
+                    );
                     ctrl.push_state();
                 }
                 UserEvent::RefreshAll => {
                     ctrl.spawn_refresh_all(true);
                 }
                 UserEvent::PowerResume => {
+                    push_active_totp_patch(&ctrl, None);
                     ctrl.push_state();
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
+                    );
                     ctrl.spawn_refresh_all(false);
                 }
                 UserEvent::EcosystemProfileChanged => {
@@ -2498,6 +2553,14 @@ fn main() {
                     window.set_visible(true);
                     window.set_minimized(false);
                     window.set_focus();
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
+                    );
                     let _ = webview.evaluate_script(
                         "window.__stormOpenAbout && window.__stormOpenAbout();",
                     );
@@ -2507,6 +2570,14 @@ fn main() {
                     window.set_visible(true);
                     window.set_minimized(false);
                     window.set_focus();
+                    sync_window_visibility(
+                        &window,
+                        &webview,
+                        &ctrl,
+                        &window_visible,
+                        &mut last_reported_visible,
+                        &mut pending_state_while_hidden,
+                    );
                     ctrl.spawn_check_updates(true);
                 }
                 UserEvent::UpdateCheckDone { info, manual } => {
@@ -2543,7 +2614,7 @@ fn main() {
                     tray_handle.update_tooltip(&tray_tip);
                 }
                 UserEvent::TelemetryTick(patch) => {
-                    if window.is_visible() && !window.is_minimized() {
+                    if compute_effective_window_visible(window.is_visible(), window.is_minimized()) {
                         let _ = webview.evaluate_script(&format!(
                             "window.__stormPatchTelemetry && window.__stormPatchTelemetry({},{});",
                             patch.ram_mb, patch.thread_count
@@ -2589,7 +2660,12 @@ fn main() {
                         last_topmost = Some(desired_top);
                     }
 
-                    if !shown_once || (window.is_visible() && !window.is_minimized()) {
+                    if !shown_once
+                        || compute_effective_window_visible(
+                            window.is_visible(),
+                            window.is_minimized(),
+                        )
+                    {
                         if let Ok(json) = serde_json::to_string(&*payload) {
                             let script = format!(
                                 "window.__stormReceiveState && window.__stormReceiveState({json});"
@@ -2624,6 +2700,113 @@ fn main() {
             _ => {}
         }
     });
+}
+
+fn compute_effective_window_visible(is_visible: bool, is_minimized: bool) -> bool {
+    is_visible && !is_minimized
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct VisibilitySyncPlan {
+    should_notify_js: bool,
+    visible: bool,
+    should_flush_state: bool,
+    should_refresh_totp: bool,
+}
+
+fn plan_visibility_sync(
+    last_reported: Option<bool>,
+    effective_visible: bool,
+    pending_state_while_hidden: bool,
+) -> VisibilitySyncPlan {
+    if last_reported == Some(effective_visible) {
+        return VisibilitySyncPlan {
+            should_notify_js: false,
+            visible: effective_visible,
+            should_flush_state: false,
+            should_refresh_totp: false,
+        };
+    }
+    if effective_visible {
+        VisibilitySyncPlan {
+            should_notify_js: true,
+            visible: true,
+            should_flush_state: pending_state_while_hidden,
+            should_refresh_totp: true,
+        }
+    } else {
+        VisibilitySyncPlan {
+            should_notify_js: true,
+            visible: false,
+            should_flush_state: false,
+            should_refresh_totp: false,
+        }
+    }
+}
+
+fn build_active_totp_patch(ctrl: &AppController, req_id: Option<String>) -> Option<TotpPatch> {
+    let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+    let target_id = req_id
+        .or_else(|| st.active_account_id.clone())
+        .or_else(|| st.accounts.first().map(|a| a.id.clone()));
+    target_id.and_then(|tid| {
+        let acc = st.accounts.iter().find(|a| a.id == tid)?;
+        let enc = acc
+            .encrypted_totp_secret
+            .as_deref()
+            .filter(|s| !s.is_empty())?;
+        let mut sec = storage::dpapi_decrypt(enc).ok()?;
+        let now_unix = Utc::now().timestamp().max(0) as u64;
+        let snap = totp::generate_totp(&sec, now_unix).ok();
+        zeroize_string(&mut sec);
+        snap.map(|s| TotpPatch {
+            account_id: tid,
+            totp_code: s.code_formatted,
+            totp_next_code: s.next_code_formatted,
+            totp_window_end_unix: s.window_end_unix,
+        })
+    })
+}
+
+fn push_active_totp_patch(ctrl: &AppController, req_id: Option<String>) {
+    if let Some(p) = build_active_totp_patch(ctrl, req_id) {
+        let _ = ctrl.proxy.send_event(UserEvent::PatchTotp(p));
+    }
+}
+
+fn sync_window_visibility(
+    window: &tao::window::Window,
+    webview: &wry::WebView,
+    ctrl: &AppController,
+    window_visible: &AtomicBool,
+    last_reported_visible: &mut Option<bool>,
+    pending_state_while_hidden: &mut bool,
+) {
+    let effective_visible =
+        compute_effective_window_visible(window.is_visible(), window.is_minimized());
+    let plan = plan_visibility_sync(
+        *last_reported_visible,
+        effective_visible,
+        *pending_state_while_hidden,
+    );
+    *last_reported_visible = Some(effective_visible);
+    window_visible.store(effective_visible, Ordering::Relaxed);
+    if plan.should_notify_js {
+        let flag = if plan.visible { "true" } else { "false" };
+        let _ = webview.evaluate_script(&format!(
+            "window.__stormWindowVisibility && window.__stormWindowVisibility({flag});"
+        ));
+        if plan.visible {
+            raise_snap_overlay_top();
+        }
+    }
+    if plan.should_flush_state {
+        *pending_state_while_hidden = false;
+        ctrl.push_state();
+    }
+    if plan.should_refresh_totp {
+        push_active_totp_patch(ctrl, None);
+    }
 }
 
 fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
@@ -3186,35 +3369,13 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.push_state();
         }
         "totp_refresh" => {
-            // Lightweight differential TOTP patch for active account only (P0-202)
+            // Lightweight differential TOTP patch for active or requested account (P0-202, P0-906)
             let req_id = msg
                 .payload
                 .get("id")
                 .and_then(|x| x.as_str())
                 .map(String::from);
-            let patch = {
-                let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-                let target_id = req_id
-                    .or_else(|| st.active_account_id.clone())
-                    .or_else(|| st.accounts.first().map(|a| a.id.clone()));
-                target_id.and_then(|tid| {
-                    let acc = st.accounts.iter().find(|a| a.id == tid)?;
-                    let enc = acc.encrypted_totp_secret.as_deref().filter(|s| !s.is_empty())?;
-                    let mut sec = storage::dpapi_decrypt(enc).ok()?;
-                    let now_unix = Utc::now().timestamp().max(0) as u64;
-                    let snap = totp::generate_totp(&sec, now_unix).ok();
-                    zeroize_string(&mut sec);
-                    snap.map(|s| TotpPatch {
-                        account_id: tid,
-                        totp_code: s.code_formatted,
-                        totp_next_code: s.next_code_formatted,
-                        totp_window_end_unix: s.window_end_unix,
-                    })
-                })
-            };
-            if let Some(p) = patch {
-                let _ = ctrl.proxy.send_event(UserEvent::PatchTotp(p));
-            }
+            push_active_totp_patch(ctrl, req_id);
         }
         "copy_text" => {
             if let Some(txt) = msg.payload.get("text").and_then(|x| x.as_str()) {
@@ -3771,5 +3932,68 @@ mod shell_tests {
             let _ = DestroyWindow(overlay);
             let _ = DestroyWindow(parent);
         }
+    }
+
+    #[test]
+    fn visibility_sync_plan_handles_minimize_restore_steady_tray_and_compact() {
+        assert!(compute_effective_window_visible(true, false));
+        assert!(!compute_effective_window_visible(true, true));
+        assert!(!compute_effective_window_visible(false, false));
+        assert!(!compute_effective_window_visible(false, true));
+
+        // Initial reveal (None -> true)
+        assert_eq!(
+            plan_visibility_sync(None, true, false),
+            VisibilitySyncPlan {
+                should_notify_js: true,
+                visible: true,
+                should_flush_state: false,
+                should_refresh_totp: true,
+            }
+        );
+
+        // Minimize (true -> false)
+        assert_eq!(
+            plan_visibility_sync(Some(true), false, false),
+            VisibilitySyncPlan {
+                should_notify_js: true,
+                visible: false,
+                should_flush_state: false,
+                should_refresh_totp: false,
+            }
+        );
+
+        // Taskbar / Alt+Tab / Compact / About restore (false -> true) with pending state
+        assert_eq!(
+            plan_visibility_sync(Some(false), true, true),
+            VisibilitySyncPlan {
+                should_notify_js: true,
+                visible: true,
+                should_flush_state: true,
+                should_refresh_totp: true,
+            }
+        );
+
+        // Steady visible (no redundant JS eval or TOTP push spam)
+        assert_eq!(
+            plan_visibility_sync(Some(true), true, false),
+            VisibilitySyncPlan {
+                should_notify_js: false,
+                visible: true,
+                should_flush_state: false,
+                should_refresh_totp: false,
+            }
+        );
+
+        // Hide to tray (true -> false)
+        assert_eq!(
+            plan_visibility_sync(Some(true), false, true),
+            VisibilitySyncPlan {
+                should_notify_js: true,
+                visible: false,
+                should_flush_state: false,
+                should_refresh_totp: false,
+            }
+        );
     }
 }

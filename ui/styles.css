@@ -1570,7 +1570,7 @@ select {
 .totp-bar-fill {
   height: 100%;
   border-radius: 999px;
-  transition: width 0.35s linear, background-color 0.25s ease;
+  transition: width 0.22s linear, background-color 0.25s ease;
 }
 
 .soonest-exp-pill {

@@ -250,8 +250,10 @@
   let appState = null;
   let uiReadySent = false;
   let peekPasswords = {};
-  let lastTotpRefreshWindow = 0;
+  let totpRefreshRequestedAt = {};
   let modalTotpWindowEnd = 0;
+  let modalTotpRefreshRequestedAt = 0;
+  let lastAutoResetRefreshAt = 0;
 
   function sendIpc(cmd, payload = {}) {
     if (window.ipc && typeof window.ipc.postMessage === "function") {
@@ -897,8 +899,31 @@
     return "";
   }
 
+  function totpRemainingMs() {
+    const rem = 30000 - (Date.now() % 30000);
+    return rem <= 0 ? 30000 : rem;
+  }
+
   function totpSecsRemaining() {
-    return Math.max(1, 30 - (Math.floor(Date.now() / 1000) % 30));
+    return Math.max(1, Math.ceil(totpRemainingMs() / 1000));
+  }
+
+  function applyTotpBarFill(bar, pct, barColor) {
+    if (!bar) return;
+    const prevPct = typeof bar._lastPct === "number" ? bar._lastPct : pct;
+    bar._lastPct = pct;
+    if (pct - prevPct > 50) {
+      bar.style.transition = "none";
+      bar.style.width = `${pct.toFixed(2)}%`;
+      bar.style.backgroundColor = barColor;
+      void bar.offsetWidth;
+      requestAnimationFrame(() => {
+        bar.style.transition = "";
+      });
+      return;
+    }
+    bar.style.width = `${pct.toFixed(2)}%`;
+    bar.style.backgroundColor = barColor;
   }
 
   function renderHeroVaultPanel(acc) {
@@ -910,8 +935,9 @@
       : acc.has_password
       ? tr("vault_saved_mask")
       : tr("vault_not_set");
-    const secs = totpSecsRemaining();
-    const pct = Math.round((secs / 30) * 100);
+    const remMs = totpRemainingMs();
+    const secs = Math.max(1, Math.ceil(remMs / 1000));
+    const pct = Math.max(0, Math.min(100, (remMs / 30000) * 100));
     const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
     const timerCls = secs <= 5 ? "crit" : secs <= 10 ? "warn" : "";
 
@@ -927,7 +953,7 @@
               </button>
             </div>
           </div>
-          <div class="totp-bar-track"><div class="totp-bar-fill" data-totp-bar style="width:${pct}%;background:${barColor};"></div></div>
+          <div class="totp-bar-track"><div class="totp-bar-fill" data-totp-bar style="width:${pct.toFixed(2)}%;background:${barColor};"></div></div>
         </div>`
       : `
         <div class="vault-row">
@@ -1228,14 +1254,14 @@
       const weekMs = 7 * 86400 * 1000;
       const elapsedPct = Math.min(100, Math.max(0, Math.round(((weekMs - remMs) / weekMs) * 100)));
       paceHtml = `
-        <div class="pace-box">
+        <div class="pace-box" data-pace-reset-iso="${escapeHtml(resetIso)}">
           <div class="pace-labels">
             <span>${escapeHtml(tr("used_label"))}: <strong>${usedPct}%</strong></span>
-            <span>${escapeHtml(tr("week_elapsed_label"))}: <strong>${elapsedPct}%</strong></span>
+            <span>${escapeHtml(tr("week_elapsed_label"))}: <strong data-pace-elapsed-pct>${elapsedPct}%</strong></span>
           </div>
           <div class="pace-track" title="${escapeHtml(tr("pace_label"))}">
             <div class="pace-fill" style="width:${usedPct}%;background:${col};"></div>
-            <div class="pace-marker" style="left:${elapsedPct}%;"></div>
+            <div class="pace-marker" data-pace-marker style="left:${elapsedPct}%;"></div>
           </div>
         </div>`;
     }
@@ -2412,6 +2438,7 @@
     const prevBox = document.getElementById("vTotpPreviewBox");
     if (prevBox) prevBox.classList.add("hidden");
     modalTotpWindowEnd = 0;
+    modalTotpRefreshRequestedAt = 0;
   }
 
   function closeModalById(id, immediate) {
@@ -2626,28 +2653,30 @@
     if (!info || !info.ok) {
       box.classList.add("hidden");
       modalTotpWindowEnd = 0;
+      modalTotpRefreshRequestedAt = 0;
       return;
     }
     box.classList.remove("hidden");
     document.getElementById("vTotpPreviewCode").textContent = info.code || "--- ---";
     modalTotpWindowEnd = info.window_end_unix || 0;
+    modalTotpRefreshRequestedAt = 0;
     updateTotpPreviewBar();
   };
 
   function updateTotpPreviewBar() {
-    const secs = totpSecsRemaining();
-    const pct = Math.round((secs / 30) * 100);
+    const remMs = totpRemainingMs();
+    const secs = Math.max(1, Math.ceil(remMs / 1000));
+    const pct = Math.max(0, Math.min(100, (remMs / 30000) * 100));
     const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
     const badge = document.getElementById("vTotpPreviewSecs");
     const bar = document.getElementById("vTotpPreviewBar");
     if (badge) {
-      badge.textContent = `${secs}${tr("secs_short")}`;
-      badge.className = `totp-timer-badge tabular${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+      const badgeTxt = `${secs}${tr("secs_short")}`;
+      if (badge.textContent !== badgeTxt) badge.textContent = badgeTxt;
+      const cls = `totp-timer-badge tabular${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+      if (badge.className !== cls) badge.className = cls;
     }
-    if (bar) {
-      bar.style.width = `${pct}%`;
-      bar.style.backgroundColor = barColor;
-    }
+    applyTotpBarFill(bar, pct, barColor);
   }
 
   window.__stormVaultRevealed = function (data) {
@@ -2702,6 +2731,7 @@
   };
 
   window.__stormPatchTelemetry = function (ramMb, threadCount) {
+    ensureVisibleIfActive();
     if (appState) {
       appState.ram_mb = ramMb;
       appState.thread_count = threadCount;
@@ -2711,6 +2741,7 @@
 
   window.__stormPatchTotp = function (patch) {
     if (!patch || !patch.account_id) return;
+    ensureVisibleIfActive();
     if (appState && appState.accounts) {
       const acc = appState.accounts.find((a) => a.id === patch.account_id);
       if (acc) {
@@ -2719,12 +2750,25 @@
         acc.totp_window_end_unix = patch.totp_window_end_unix;
       }
     }
-    const box = document.querySelector(`[data-totp-acc="${CSS.escape(patch.account_id)}"]`);
-    if (box) {
+    delete totpRefreshRequestedAt[patch.account_id];
+    const remMs = totpRemainingMs();
+    const secs = Math.max(1, Math.ceil(remMs / 1000));
+    const pct = Math.max(0, Math.min(100, (remMs / 30000) * 100));
+    const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
+    const badgeTxt = `${secs}${tr("secs_short")}`;
+    const badgeCls = `totp-timer-badge${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+    document.querySelectorAll(`[data-totp-acc="${CSS.escape(patch.account_id)}"]`).forEach((box) => {
       box.setAttribute("data-totp-end", String(patch.totp_window_end_unix || 0));
       const btn = box.querySelector(".totp-code-btn");
       if (btn && patch.totp_code) btn.textContent = patch.totp_code;
-    }
+      const badge = box.querySelector("[data-totp-secs]");
+      if (badge) {
+        badge.textContent = badgeTxt;
+        badge.className = badgeCls;
+      }
+      const bar = box.querySelector("[data-totp-bar]");
+      applyTotpBarFill(bar, pct, barColor);
+    });
   };
 
   window.__stormNavigate = function (target) {
@@ -2746,7 +2790,16 @@
 
   window.__stormReceiveState = function (payload) {
     appState = payload;
+    const wasPaused = !isWindowVisible && !document.hidden;
+    if (wasPaused) {
+      isWindowVisible = true;
+    }
     renderAll(false);
+    if (wasPaused) {
+      syncTickerActivity();
+    } else if (isWindowVisible && !document.hidden) {
+      runCountdownTick();
+    }
     requestAnimationFrame(() => syncWinMaxSnapRect());
     if (!uiReadySent) {
       uiReadySent = true;
@@ -2779,59 +2832,99 @@
 
   function runCountdownTick() {
     if (!isWindowVisible || document.hidden) return;
+    const nowMs = Date.now();
+    const nowSec = Math.floor(nowMs / 1000);
+    let crossedZero = false;
+
     document.querySelectorAll("[data-countdown-iso]").forEach((el) => {
       if (el.offsetParent === null) return;
       const iso = el.getAttribute("data-countdown-iso");
-      if (iso) {
-        const txt = formatCountdown(iso);
-        if (el.textContent !== txt) el.textContent = txt;
+      if (!iso) return;
+      const targetMs = Date.parse(iso);
+      if (!Number.isNaN(targetMs)) {
+        const nowRem = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+        const prevRem = typeof el._prevRemainingSec === "number" ? el._prevRemainingSec : nowRem;
+        el._prevRemainingSec = nowRem;
+        if (prevRem > 0 && nowRem === 0) {
+          crossedZero = true;
+        }
+      }
+      const txt = formatCountdown(iso);
+      if (el.textContent !== txt) el.textContent = txt;
+    });
+
+    if (crossedZero && nowMs - lastAutoResetRefreshAt >= 15000) {
+      lastAutoResetRefreshAt = nowMs;
+      sendIpc("refresh_all");
+    }
+
+    document.querySelectorAll("[data-pace-reset-iso]").forEach((box) => {
+      if (box.offsetParent === null) return;
+      const iso = box.getAttribute("data-pace-reset-iso");
+      if (!iso) return;
+      const targetMs = Date.parse(iso);
+      if (Number.isNaN(targetMs)) return;
+      const remMs = Math.max(0, targetMs - nowMs);
+      const weekMs = 7 * 86400 * 1000;
+      const elapsedPct = Math.min(100, Math.max(0, Math.round(((weekMs - remMs) / weekMs) * 100)));
+      const pctEl = box.querySelector("[data-pace-elapsed-pct]");
+      if (pctEl) {
+        const pctTxt = `${elapsedPct}%`;
+        if (pctEl.textContent !== pctTxt) pctEl.textContent = pctTxt;
+      }
+      const marker = box.querySelector("[data-pace-marker]");
+      if (marker) {
+        const leftTxt = `${elapsedPct}%`;
+        if (marker.style.left !== leftTxt) marker.style.left = leftTxt;
       }
     });
 
-    const nowSec = Math.floor(Date.now() / 1000);
-    const secs = totpSecsRemaining();
-    const pct = Math.round((secs / 30) * 100);
+    const remMs = totpRemainingMs();
+    const secs = Math.max(1, Math.ceil(remMs / 1000));
+    const pct = Math.max(0, Math.min(100, (remMs / 30000) * 100));
     const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
-    let needRefresh = false;
 
     document.querySelectorAll("[data-totp-acc]").forEach((box) => {
       if (box.offsetParent === null) return;
+      const accId = box.getAttribute("data-totp-acc");
+      if (!accId) return;
       const endSec = parseInt(box.getAttribute("data-totp-end"), 10) || 0;
-      if (endSec > 0 && nowSec >= endSec && lastTotpRefreshWindow !== endSec) {
-        lastTotpRefreshWindow = endSec;
-        needRefresh = true;
-        const accId = box.getAttribute("data-totp-acc");
+      if (endSec === 0 || nowSec >= endSec) {
         const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
-        if (acc && acc.totp_next_code) {
+        if (acc && acc.totp_next_code && endSec > 0 && nowSec < endSec + 30) {
           const btn = box.querySelector(".totp-code-btn");
-          if (btn) btn.textContent = acc.totp_next_code;
+          if (btn && btn.textContent !== acc.totp_next_code) {
+            btn.textContent = acc.totp_next_code;
+          }
+        }
+        const lastReq = totpRefreshRequestedAt[accId] || 0;
+        if (nowMs - lastReq >= 1200) {
+          totpRefreshRequestedAt[accId] = nowMs;
+          sendIpc("totp_refresh", { id: accId });
         }
       }
       const badge = box.querySelector("[data-totp-secs]");
       const bar = box.querySelector("[data-totp-bar]");
       if (badge) {
-        badge.textContent = `${secs}${tr("secs_short")}`;
-        badge.className = `totp-timer-badge${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+        const badgeTxt = `${secs}${tr("secs_short")}`;
+        if (badge.textContent !== badgeTxt) badge.textContent = badgeTxt;
+        const cls = `totp-timer-badge${secs <= 5 ? " crit" : secs <= 10 ? " warn" : ""}`;
+        if (badge.className !== cls) badge.className = cls;
       }
-      if (bar) {
-        bar.style.width = `${pct}%`;
-        bar.style.backgroundColor = barColor;
-      }
+      applyTotpBarFill(bar, pct, barColor);
     });
-
-    if (needRefresh) {
-      sendIpc("totp_refresh");
-    }
 
     const vModal = document.getElementById("vaultModal");
     if (vModal && !vModal.classList.contains("hidden")) {
       const secVal = document.getElementById("vTotpSecret").value.trim();
       if (secVal) {
         if (modalTotpWindowEnd > 0 && nowSec >= modalTotpWindowEnd) {
-          sendIpc("totp_preview", { secret: secVal });
-        } else {
-          updateTotpPreviewBar();
+          if (nowMs - modalTotpRefreshRequestedAt >= 1200) {
+            modalTotpRefreshRequestedAt = nowMs;
+            sendIpc("totp_preview", { secret: secVal });
+          }
         }
+        updateTotpPreviewBar();
       }
     }
   }
@@ -2841,12 +2934,21 @@
     document.body.classList.toggle("app-hidden", !active);
     if (active) {
       if (!tickerIntervalId) {
+        totpRefreshRequestedAt = {};
+        modalTotpRefreshRequestedAt = 0;
         runCountdownTick();
-        tickerIntervalId = setInterval(runCountdownTick, 1000);
+        tickerIntervalId = setInterval(runCountdownTick, 200);
       }
     } else if (tickerIntervalId) {
       clearInterval(tickerIntervalId);
       tickerIntervalId = null;
+    }
+  }
+
+  function ensureVisibleIfActive() {
+    if (!document.hidden && !isWindowVisible) {
+      isWindowVisible = true;
+      syncTickerActivity();
     }
   }
 
@@ -2859,6 +2961,11 @@
   };
 
   document.addEventListener("visibilitychange", syncTickerActivity);
+  window.addEventListener("focus", ensureVisibleIfActive);
+  window.addEventListener("pageshow", ensureVisibleIfActive);
+  window.addEventListener("resize", ensureVisibleIfActive);
+  window.addEventListener("pointerdown", ensureVisibleIfActive, { passive: true });
+  window.addEventListener("keydown", ensureVisibleIfActive, { passive: true });
   syncTickerActivity();
 
   document.addEventListener("mousedown", (e) => {
@@ -3080,8 +3187,17 @@
       const accId = copyTotpBtn.getAttribute("data-copy-totp");
       const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
       if (acc && acc.totp_code) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const endSec = acc.totp_window_end_unix || 0;
         const secs = totpSecsRemaining();
-        if (secs <= 2 && acc.totp_next_code) {
+        if (endSec > 0 && nowSec >= endSec) {
+          if (nowSec < endSec + 30 && acc.totp_next_code) {
+            sendIpc("copy_text", { text: acc.totp_next_code.replace(/\s+/g, ""), sensitive: true });
+            window.__stormToast("success", tr("vault_copied"));
+          } else {
+            sendIpc("totp_refresh", { id: accId });
+          }
+        } else if (secs <= 2 && acc.totp_next_code) {
           const nextRaw = acc.totp_next_code.replace(/\s+/g, "");
           setTimeout(() => {
             sendIpc("copy_text", { text: nextRaw, sensitive: true });
@@ -3330,8 +3446,10 @@
     if (!val) {
       document.getElementById("vTotpPreviewBox").classList.add("hidden");
       modalTotpWindowEnd = 0;
+      modalTotpRefreshRequestedAt = 0;
       return;
     }
+    modalTotpRefreshRequestedAt = Date.now();
     sendIpc("totp_preview", { secret: val });
   });
 
