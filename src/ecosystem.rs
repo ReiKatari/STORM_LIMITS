@@ -141,6 +141,7 @@ pub fn redact_public_label(raw: &str, fallback_index: usize) -> String {
     }
 }
 
+#[allow(dead_code)]
 pub fn compute_best_ready_account(
     accounts: &[AccountRecord],
 ) -> Option<BestAccountRecommendation> {

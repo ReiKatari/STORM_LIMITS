@@ -436,7 +436,8 @@
     "rec_reason_five_hour_reset": "5h-Reset in {time}",
     "rec_reason_start_five_hour": "5h-Timer nicht gestartet - jetzt nutzen, um Reset zu starten",
     "rec_reason_soonest_reset": "Nächster Reset in {time}",
-    "rec_reason_use_soonest": "Zuerst nutzen, bevor das Kontingent verfällt"
+    "rec_reason_use_soonest": "Zuerst nutzen, bevor das Kontingent verfällt",
+    "tip_compact_exit": "Kompaktmodus verlassen"
   },
   "en": {
     "subtitle": "Antigravity Gemini Reset Tracker",
@@ -788,7 +789,8 @@
     "rec_reason_five_hour_reset": "5h reset in {time}",
     "rec_reason_start_five_hour": "5h timer not started - use now to start reset",
     "rec_reason_soonest_reset": "Soonest reset in {time}",
-    "rec_reason_use_soonest": "Use first before quota expires"
+    "rec_reason_use_soonest": "Use first before quota expires",
+    "tip_compact_exit": "Exit compact mode"
   },
   "es": {
     "subtitle": "Monitor de reinicios Gemini en Antigravity",
@@ -1140,7 +1142,8 @@
     "rec_reason_five_hour_reset": "Reinicio 5h en {time}",
     "rec_reason_start_five_hour": "Temporizador 5h sin iniciar - úsalo ahora para iniciar el reinicio",
     "rec_reason_soonest_reset": "Próximo reinicio en {time}",
-    "rec_reason_use_soonest": "Usar primero antes de que expire la cuota"
+    "rec_reason_use_soonest": "Usar primero antes de que expire la cuota",
+    "tip_compact_exit": "Salir del modo compacto"
   },
   "fr": {
     "subtitle": "Suivi des réinitialisations Gemini dans Antigravity",
@@ -1492,7 +1495,8 @@
     "rec_reason_five_hour_reset": "Reset 5h dans {time}",
     "rec_reason_start_five_hour": "Minuteur 5h non démarré - utilisez-le pour lancer le reset",
     "rec_reason_soonest_reset": "Prochain reset dans {time}",
-    "rec_reason_use_soonest": "À utiliser en priorité avant expiration du quota"
+    "rec_reason_use_soonest": "À utiliser en priorité avant expiration du quota",
+    "tip_compact_exit": "Quitter le mode compact"
   },
   "it": {
     "subtitle": "Monitor reset Gemini in Antigravity",
@@ -1844,7 +1848,8 @@
     "rec_reason_five_hour_reset": "Reset 5h tra {time}",
     "rec_reason_start_five_hour": "Timer 5h non avviato - usa ora per avviare il reset",
     "rec_reason_soonest_reset": "Prossimo reset tra {time}",
-    "rec_reason_use_soonest": "Usa per primo prima che la quota scada"
+    "rec_reason_use_soonest": "Usa per primo prima che la quota scada",
+    "tip_compact_exit": "Esci dalla modalità compatta"
   },
   "pt-BR": {
     "subtitle": "Rastreador de resets Gemini no Antigravity",
@@ -2196,7 +2201,8 @@
     "rec_reason_five_hour_reset": "Reset 5h em {time}",
     "rec_reason_start_five_hour": "Timer 5h não iniciado - use agora para iniciar o reset",
     "rec_reason_soonest_reset": "Próximo reset em {time}",
-    "rec_reason_use_soonest": "Usar primeiro antes que a cota expire"
+    "rec_reason_use_soonest": "Usar primeiro antes que a cota expire",
+    "tip_compact_exit": "Sair do modo compacto"
   },
   "vi": {
     "subtitle": "Theo dõi đặt lại giới hạn Gemini trong Antigravity",
@@ -2548,7 +2554,8 @@
     "rec_reason_five_hour_reset": "Đặt lại 5h sau {time}",
     "rec_reason_start_five_hour": "Bộ đếm 5h chưa bắt đầu - hãy dùng ngay để bắt đầu đặt lại",
     "rec_reason_soonest_reset": "Đặt lại gần nhất sau {time}",
-    "rec_reason_use_soonest": "Dùng trước khi hạn mức hết hạn"
+    "rec_reason_use_soonest": "Dùng trước khi hạn mức hết hạn",
+    "tip_compact_exit": "Thoát chế độ gọn"
   },
   "be": {
     "subtitle": "Трэкер скідаў Gemini у Antigravity",
@@ -2900,7 +2907,8 @@
     "rec_reason_five_hour_reset": "Скід 5г праз {time}",
     "rec_reason_start_five_hour": "Таймер 5г не пачаты - пачніце, каб пайшоў скід",
     "rec_reason_soonest_reset": "Бліжэйшы скід праз {time}",
-    "rec_reason_use_soonest": "Выкарыстаць у першую чаргу"
+    "rec_reason_use_soonest": "Выкарыстаць у першую чаргу",
+    "tip_compact_exit": "Выйсці з кампактнага рэжыму"
   },
   "ru": {
     "subtitle": "Трекер сбросов Gemini в Antigravity",
@@ -3252,7 +3260,8 @@
     "rec_reason_five_hour_reset": "Сброс 5ч через {time}",
     "rec_reason_start_five_hour": "Таймер 5ч не начат - начните, чтобы пошёл сброс",
     "rec_reason_soonest_reset": "Ближайший сброс через {time}",
-    "rec_reason_use_soonest": "Использовать в первую очередь"
+    "rec_reason_use_soonest": "Использовать в первую очередь",
+    "tip_compact_exit": "Выйти из компактного режима"
   },
   "uk": {
     "subtitle": "Трекер скидань Gemini в Antigravity",
@@ -3604,7 +3613,8 @@
     "rec_reason_five_hour_reset": "Скидання 5г через {time}",
     "rec_reason_start_five_hour": "Таймер 5г не розпочато - почніть, щоб пішло скидання",
     "rec_reason_soonest_reset": "Найближче скидання через {time}",
-    "rec_reason_use_soonest": "Використати в першу чергу"
+    "rec_reason_use_soonest": "Використати в першу чергу",
+    "tip_compact_exit": "Вийти з компактного режиму"
   },
   "ur": {
     "subtitle": "Antigravity میں Gemini کی حدود کا ٹریکر",
@@ -3956,7 +3966,8 @@
     "rec_reason_five_hour_reset": "5 گھنٹے کا ری سیٹ {time} میں",
     "rec_reason_start_five_hour": "5 گھنٹے کا ٹائمر شروع نہیں ہوا - ری سیٹ شروع کرنے کے لیے ابھی استعمال کریں",
     "rec_reason_soonest_reset": "قریب ترین ری سیٹ {time} میں",
-    "rec_reason_use_soonest": "کوٹہ ختم ہونے سے پہلے استعمال کریں"
+    "rec_reason_use_soonest": "کوٹہ ختم ہونے سے پہلے استعمال کریں",
+    "tip_compact_exit": "کمپیکٹ موڈ سے باہر نکلیں"
   },
   "ar": {
     "subtitle": "متتبع إعادة تعيين حدود Gemini في Antigravity",
@@ -4308,7 +4319,8 @@
     "rec_reason_five_hour_reset": "إعادة تعيين 5 ساعات خلال {time}",
     "rec_reason_start_five_hour": "مؤقت 5 ساعات لم يبدأ - استخدمه الآن لبدء إعادة التعيين",
     "rec_reason_soonest_reset": "أقرب إعادة تعيين خلال {time}",
-    "rec_reason_use_soonest": "استخدمه أولاً قبل انتهاء الحصة"
+    "rec_reason_use_soonest": "استخدمه أولاً قبل انتهاء الحصة",
+    "tip_compact_exit": "الخروج من الوضع المضغوط"
   },
   "hi": {
     "subtitle": "Antigravity में Gemini सीमा रीसेट ट्रैकर",
@@ -4660,7 +4672,8 @@
     "rec_reason_five_hour_reset": "5-घंटे का रीसेट {time} में",
     "rec_reason_start_five_hour": "5-घंटे का टाइमर शुरू नहीं हुआ - रीसेट शुरू करने के लिए अभी उपयोग करें",
     "rec_reason_soonest_reset": "निकटतम रीसेट {time} में",
-    "rec_reason_use_soonest": "कोटा समाप्त होने से पहले उपयोग करें"
+    "rec_reason_use_soonest": "कोटा समाप्त होने से पहले उपयोग करें",
+    "tip_compact_exit": "कॉम्पैक्ट मोड से बाहर निकलें"
   },
   "bn": {
     "subtitle": "Antigravity-তে Gemini সীমা রিসেট ট্র্যাকার",
@@ -5012,7 +5025,8 @@
     "rec_reason_five_hour_reset": "{time} পর 5 ঘণ্টার রিসেট",
     "rec_reason_start_five_hour": "5 ঘণ্টার টাইমার শুরু হয়নি - রিসেট শুরু করতে এখনই ব্যবহার করুন",
     "rec_reason_soonest_reset": "নিকটতম রিসেট {time} পর",
-    "rec_reason_use_soonest": "কোটা শেষ হওয়ার আগেই ব্যবহার করুন"
+    "rec_reason_use_soonest": "কোটা শেষ হওয়ার আগেই ব্যবহার করুন",
+    "tip_compact_exit": "কম্প্যাক্ট মোড থেকে বের হন"
   },
   "ja": {
     "subtitle": "Antigravity Gemini 上限リセットモニター",
@@ -5364,7 +5378,8 @@
     "rec_reason_five_hour_reset": "5時間リセットまで {time}",
     "rec_reason_start_five_hour": "5時間タイマー未開始 - 今すぐ使ってリセットを開始",
     "rec_reason_soonest_reset": "最短リセットまで {time}",
-    "rec_reason_use_soonest": "クォータ失効前に優先使用"
+    "rec_reason_use_soonest": "クォータ失効前に優先使用",
+    "tip_compact_exit": "コンパクトモードを終了"
   },
   "zh": {
     "subtitle": "Antigravity Gemini 额度重置监控",
@@ -5716,7 +5731,8 @@
     "rec_reason_five_hour_reset": "5 小时重置剩余 {time}",
     "rec_reason_start_five_hour": "5 小时计时器未开始 - 立即使用以启动重置",
     "rec_reason_soonest_reset": "最近重置剩余 {time}",
-    "rec_reason_use_soonest": "在配额过期前优先使用"
+    "rec_reason_use_soonest": "在配额过期前优先使用",
+    "tip_compact_exit": "退出紧凑模式"
   }
 };
 })();

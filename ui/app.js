@@ -420,9 +420,14 @@
     }
 
     const cmpBtn = document.getElementById("btnCompact");
-    if (cmpBtn) cmpBtn.classList.toggle("active", !!settings.compact_mode);
+    if (cmpBtn) {
+      const isCompact = !!settings.compact_mode;
+      cmpBtn.classList.toggle("active", isCompact);
+      syncCompactButtonIcon(isCompact);
+    }
     const sbBtn = document.getElementById("btnToggleSidebar");
     if (sbBtn) sbBtn.classList.toggle("active", navStruct === "s1" ? !!settings.sidebar_collapsed : !!settings.icon_only_nav);
+    requestAnimationFrame(syncWinMaxSnapRect);
   }
 
   /* Custom Centered Select Dropdown (Laws #50, #55, #57 - STORM READER parity) */
@@ -518,15 +523,79 @@
     sel.innerHTML = opts.join("");
   }
 
+  let lastMaxBtnRectFp = "";
+
+  function syncCompactButtonIcon(isCompact) {
+    const btn = document.getElementById("btnCompact");
+    const svg = document.getElementById("compactSvg");
+    const tipKey = isCompact ? "tip_compact_exit" : "tip_compact";
+    const tip = tr(tipKey);
+    if (btn) {
+      btn.title = tip;
+      btn.setAttribute("aria-label", tip);
+      btn.setAttribute("aria-pressed", isCompact ? "true" : "false");
+    }
+    if (svg) {
+      svg.innerHTML = isCompact
+        ? '<polyline points="15 3 21 3 21 9" stroke="var(--ico-emerald)"/><polyline points="9 21 3 21 3 15" stroke="var(--ico-emerald)"/><line x1="21" y1="3" x2="14" y2="10" stroke="var(--ico-cyan)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-sky)"/>'
+        : '<polyline points="4 14 10 14 10 20" stroke="var(--ico-sky)"/><polyline points="20 10 14 10 14 4" stroke="var(--ico-sky)"/><line x1="14" y1="10" x2="21" y2="3" stroke="var(--ico-cyan)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/>';
+    }
+  }
+
+  function hasAnyOpenModal() {
+    return ALL_MODAL_IDS.concat(["oauthModal"]).some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains("hidden");
+    });
+  }
+
+  function syncWinMaxSnapRect() {
+    const btn = document.getElementById("btnWinMax");
+    if (!btn) return;
+    const modalOpen = hasAnyOpenModal();
+    document.body.setAttribute("data-modal-open", modalOpen ? "1" : "0");
+    const tb = document.getElementById("titlebar");
+    const tbRect = tb ? tb.getBoundingClientRect() : null;
+    const ratio = tbRect && tbRect.width > 0 ? (window.innerWidth / tbRect.width) : 1;
+    const effZoom = Math.abs(ratio - 1) > 0.05 ? ratio : 1;
+    const dpr = window.devicePixelRatio || 1;
+    const k = effZoom * dpr;
+    const r = btn.getBoundingClientRect();
+    const visible = !modalOpen && r.width > 4 && r.height > 4 && getComputedStyle(btn).visibility !== "hidden";
+    const payload = {
+      visible,
+      x: Math.round(r.left * k),
+      y: Math.round(r.top * k),
+      w: Math.round(r.width * k),
+      h: Math.round(r.height * k)
+    };
+    const fp = `${payload.visible ? 1 : 0}|${payload.x},${payload.y},${payload.w},${payload.h}`;
+    if (fp === lastMaxBtnRectFp) return;
+    lastMaxBtnRectFp = fp;
+    sendIpc("set_max_btn_rect", payload);
+  }
+
+  window.__stormSnapMaxState = (state) => {
+    const btn = document.getElementById("btnWinMax");
+    if (!btn) return;
+    btn.classList.toggle("snap-hover", state === "hover" || state === "active");
+    btn.classList.toggle("snap-active", state === "active");
+  };
+
   function syncWindowMaxIcon() {
     const btn = document.getElementById("btnWinMax");
     const svg = document.getElementById("winMaxSvg");
-    if (btn) btn.title = tr(isWindowMaximized ? "tip_restore" : "tip_max");
+    const tip = tr(isWindowMaximized ? "tip_restore" : "tip_max");
+    if (btn) {
+      btn.title = tip;
+      btn.setAttribute("aria-label", tip);
+    }
     if (svg) {
       svg.innerHTML = isWindowMaximized
-        ? '<rect x="3" y="5" width="7.5" height="7.5" rx="1.2"/><path d="M5.5 5V3.8A1.2 1.2 0 0 1 6.7 2.6h5.5a1.2 1.2 0 0 1 1.2 1.2v5.5a1.2 1.2 0 0 1-1.2 1.2H10.5"/>'
-        : '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>';
+        ? '<rect x="3" y="5" width="7.5" height="7.5" rx="1.4"/><path d="M5.5 5V3.6A1.1 1.1 0 0 1 6.6 2.5h5.8a1.1 1.1 0 0 1 1.1 1.1v5.8a1.1 1.1 0 0 1-1.1 1.1H10.5"/>'
+        : '<rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/>';
     }
+    requestAnimationFrame(syncWinMaxSnapRect);
   }
 
   function translateStaticUi(force) {
@@ -537,12 +606,10 @@
     if (brandSub) brandSub.textContent = tr("subtitle");
     const btnCmd = document.getElementById("btnCmdPalette");
     if (btnCmd) btnCmd.title = tr("cmd_palette_tip");
-    document.getElementById("btnCompact").title = tr("tip_compact");
     document.getElementById("btnRefreshAll").title = tr("tip_refresh");
     document.getElementById("btnSettings").title = tr("tip_settings");
     document.getElementById("btnWinMin").title = tr("tip_min");
     document.getElementById("btnWinMin").setAttribute("aria-label", tr("tip_min"));
-    syncWindowMaxIcon();
     document.getElementById("btnWinClose").title = tr("tip_close");
     document.getElementById("btnWinClose").setAttribute("aria-label", tr("tip_close"));
     const sbToggle = document.getElementById("btnToggleSidebar");
@@ -567,6 +634,9 @@
         if (el.hasAttribute("aria-label")) el.setAttribute("aria-label", val);
       }
     });
+    // Sync dynamic compact-exit and maximize/restore tooltips strictly AFTER static [data-i18n-title] loop
+    syncCompactButtonIcon(Boolean(appState && appState.settings && appState.settings.compact_mode));
+    syncWindowMaxIcon();
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       const key = el.getAttribute("data-i18n-placeholder");
       if (key) el.setAttribute("placeholder", tr(key));
@@ -2323,6 +2393,7 @@
     if (!el) return;
     el.classList.remove("modal-closing");
     el.classList.remove("hidden");
+    syncWinMaxSnapRect();
   }
 
   function clearVaultSecretInputs() {
@@ -2352,12 +2423,14 @@
     if (immediate) {
       el.classList.remove("modal-closing");
       el.classList.add("hidden");
+      syncWinMaxSnapRect();
       return;
     }
     el.classList.add("modal-closing");
     setTimeout(() => {
       el.classList.remove("modal-closing");
       el.classList.add("hidden");
+      syncWinMaxSnapRect();
     }, 160);
   }
 
@@ -3288,6 +3361,16 @@
   document.getElementById("btnWinMax").addEventListener("click", () => sendIpc("window_toggle_maximize"));
   document.getElementById("btnWinClose").addEventListener("click", () => sendIpc("window_hide_to_tray"));
   document.getElementById("btnCompact").addEventListener("click", () => sendIpc("window_toggle_compact"));
+
+  window.addEventListener("resize", () => requestAnimationFrame(syncWinMaxSnapRect));
+  if (typeof ResizeObserver === "function") {
+    const snapRo = new ResizeObserver(() => requestAnimationFrame(syncWinMaxSnapRect));
+    const tbEl = document.getElementById("titlebar");
+    const maxEl = document.getElementById("btnWinMax");
+    if (tbEl) snapRo.observe(tbEl);
+    if (maxEl) snapRo.observe(maxEl);
+  }
+  requestAnimationFrame(syncWinMaxSnapRect);
   const btnCmdPal = document.getElementById("btnCmdPalette");
   if (btnCmdPal) btnCmdPal.addEventListener("click", () => openCmdPalette());
   const cmdPalInp = document.getElementById("cmdPaletteInput");

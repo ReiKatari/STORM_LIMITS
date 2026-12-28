@@ -44,8 +44,8 @@
           <span class="tb-search-lbl" data-i18n="cmd_palette_btn">Поиск</span>
           <kbd class="tb-kbd">Ctrl+K</kbd>
         </button>
-        <button class="tb-icon-btn" id="btnCompact" type="button" data-i18n-title="tip_compact" title="Compact mode">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button class="tb-icon-btn" id="btnCompact" type="button" data-i18n-title="tip_compact" title="Compact mode" aria-label="Compact mode">
+          <svg id="compactSvg" class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 14 10 14 10 20"/>
             <polyline points="20 10 14 10 14 4"/>
             <line x1="14" y1="10" x2="21" y2="3" stroke="var(--ico-cyan)"/>
@@ -68,19 +68,19 @@
         </button>
 
         <div class="win-controls">
-          <button class="win-btn" id="btnWinMin" type="button" data-i18n-title="tip_min" aria-label="Minimize">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-              <path d="M3 8h10"/>
+          <button class="win-btn win-min" id="btnWinMin" type="button" data-i18n-title="tip_min" aria-label="Minimize">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" shape-rendering="geometricPrecision">
+              <path d="M3.5 8.5h9"/>
             </svg>
           </button>
-          <button class="win-btn" id="btnWinMax" type="button" data-i18n-title="tip_max" aria-label="Maximize">
-            <svg id="winMaxSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
+          <button class="win-btn win-max" id="btnWinMax" type="button" data-i18n-title="tip_max" aria-label="Maximize">
+            <svg id="winMaxSvg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision">
+              <rect x="3.5" y="3.5" width="9" height="9" rx="1.6"/>
             </svg>
           </button>
           <button class="win-btn win-close" id="btnWinClose" type="button" data-i18n-title="tip_close" aria-label="Close">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-              <path d="M4 4l8 8M12 4l-8 8"/>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" shape-rendering="geometricPrecision">
+              <path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>
             </svg>
           </button>
         </div>
