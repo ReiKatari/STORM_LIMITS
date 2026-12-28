@@ -923,6 +923,7 @@ pub enum UserEvent {
     ShowWindow,
     HideToTray,
     MinimizeWindow,
+    SyncVisibility,
     ToggleMaximizeWindow,
     UpdateSnapOverlay(SnapMaxRect),
     DragWindow,

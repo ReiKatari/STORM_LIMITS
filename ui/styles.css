@@ -1424,7 +1424,7 @@ select {
 
 #vaultModal .modal-card {
   max-width: 580px;
-  max-height: 94vh;
+  max-height: calc((100vh - 28px) / var(--ui-scale, 1));
 }
 #vaultModal .modal-head {
   padding: 12px 18px;
@@ -2375,7 +2375,7 @@ select {
   white-space: normal;
   line-height: 1.18;
   text-align: center;
-  overflow: visible;
+  overflow: hidden;
   text-overflow: clip;
 }
 
@@ -4748,6 +4748,16 @@ body.app-hidden *::after {
   animation-play-state: paused !important;
 }
 
+/* Never freeze modal / select-portal entrance animations at opacity:0 (P0-907) */
+body.app-hidden .modal-backdrop:not(.modal-closing),
+body.app-hidden .modal-backdrop:not(.modal-closing) .modal-card,
+body.app-hidden .ss-portal,
+body.app-hidden .ss-portal .ss-menu {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
 /* CSS Containment on repeating cards & statusbar (P1-301) */
 .acc-tile,
 .acc-full-card,
@@ -6550,8 +6560,8 @@ body[data-layout-view="cybergrid"] .settings-section-card {
     display: none !important;
   }
   .modal-card {
-    width: calc(100vw - 16px) !important;
-    max-width: calc(100vw - 16px) !important;
+    width: calc((100vw / var(--ui-scale, 1)) - 16px) !important;
+    max-width: calc((100vw / var(--ui-scale, 1)) - 16px) !important;
   }
   .modal-tabs {
     display: grid !important;

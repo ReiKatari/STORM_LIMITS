@@ -254,6 +254,10 @@
   let modalTotpWindowEnd = 0;
   let modalTotpRefreshRequestedAt = 0;
   let lastAutoResetRefreshAt = 0;
+  const modalCloseTimers = new Map();
+  let pointerPressedInteractive = false;
+  let pointerPressSafetyTimer = null;
+  let pendingRenderAfterPointer = false;
 
   function sendIpc(cmd, payload = {}) {
     if (window.ipc && typeof window.ipc.postMessage === "function") {
@@ -2155,6 +2159,7 @@
   }
 
   function openVaultModal(accId) {
+    if (!appState) return;
     const acc = (appState.accounts || []).find((a) => a.id === accId);
     if (!acc) return;
     document.getElementById("vAccId").value = acc.id;
@@ -2162,7 +2167,16 @@
     document.getElementById("vLogin").value = acc.vault_login || acc.email || "";
     const vTierEl = document.getElementById("vTier");
     if (vTierEl) {
-      vTierEl.value = acc.custom_tier || "";
+      vTierEl.querySelectorAll('option[data-dynamic-tier="1"]').forEach((opt) => opt.remove());
+      const desiredTier = acc.custom_tier || "";
+      if (desiredTier && !Array.from(vTierEl.options).some((opt) => opt.value === desiredTier)) {
+        const dynOpt = document.createElement("option");
+        dynOpt.value = desiredTier;
+        dynOpt.textContent = desiredTier;
+        dynOpt.setAttribute("data-dynamic-tier", "1");
+        vTierEl.appendChild(dynOpt);
+      }
+      vTierEl.value = desiredTier;
       stormSyncSelectTrigger(vTierEl);
     }
     document.getElementById("vRecoveryEmail").value = acc.recovery_email || "";
@@ -2187,8 +2201,11 @@
     }
     document.getElementById("vTotpPreviewBox").classList.add("hidden");
     modalTotpWindowEnd = 0;
+    modalTotpRefreshRequestedAt = 0;
 
     openModalById("vaultModal");
+    const vaultBody = document.querySelector("#vaultModal .modal-body");
+    if (vaultBody) vaultBody.scrollTop = 0;
     // Privacy (P2-401): Do NOT auto-reveal plaintext secrets into DOM inputs on modal open; reveal only on click!
   }
 
@@ -2202,11 +2219,40 @@
       : (acc && acc.has_password ? tr("vault_saved_mask") : tr("vault_not_set"));
   }
 
+  function buildAccountsSemanticKey() {
+    const accounts = (appState && appState.accounts) || [];
+    return JSON.stringify(
+      accounts.map((a) => ({
+        id: a.id,
+        l: a.effective_label,
+        al: a.alias,
+        em: a.email,
+        t: a.tier,
+        ct: a.custom_tier,
+        av: a.avatar_url,
+        vl: a.vault_login,
+        re: a.recovery_email,
+        hp: a.has_password,
+        ht: a.has_totp_secret,
+        tc: a.totp_code,
+        te: a.totp_window_end_unix,
+        pr: a.password_remind_at,
+        dpr: a.days_until_password_remind,
+        ex: a.expires_at,
+        dex: a.days_until_expiry,
+        cm: a.comment,
+        er: a.last_error,
+        s: a.last_snapshot
+      }))
+    );
+  }
+
   function renderActiveTabView(force) {
     if (!appState) return;
     const lang = effectiveLang();
     if (activeMainTab === "home") {
-      const homeKey = `${lang}|${appState.rev}|${appState.active_account_id}|${appState.settings.compact_mode}|${appState.settings.account_sort}|${appState.settings.nav_structure || "s1"}`;
+      const accSig = buildAccountsSemanticKey();
+      const homeKey = `${lang}|${appState.active_account_id}|${appState.settings.compact_mode}|${appState.settings.account_sort}|${appState.settings.nav_structure || "s1"}|${accSig}|${JSON.stringify(appState.nearest_reset || null)}|${JSON.stringify(appState.best_account || null)}|${JSON.stringify(appState.soonest_expiry || null)}|${JSON.stringify(appState.soonest_password_remind || null)}|${JSON.stringify(appState.whenreset || null)}`;
       if (force || renderFingerprints.hero !== homeKey) {
         renderFingerprints.hero = homeKey;
         renderHero();
@@ -2216,7 +2262,8 @@
         renderWhenResetCards();
       }
     } else if (activeMainTab === "accounts") {
-      const accKey = `${lang}|${appState.rev}|${appState.active_account_id}|${appState.settings.account_sort}|${accountSearchQuery}|${accountFilterMode}`;
+      const accSig = buildAccountsSemanticKey();
+      const accKey = `${lang}|${appState.active_account_id}|${appState.settings.account_sort}|${accountSearchQuery}|${accountFilterMode}|${accSig}|${JSON.stringify(appState.best_account || null)}`;
       if (force || renderFingerprints.accounts !== accKey) {
         renderFingerprints.accounts = accKey;
         renderBestAccountBar();
@@ -2249,14 +2296,17 @@
     translateStaticUi(!!force);
     renderGlobalAlert();
 
-    const sbKey = `${effectiveLang()}|${appState.rev}|${appState.active_account_id}|${appState.settings.account_sort}|${appState.settings.compact_mode}`;
-    if (force || renderFingerprints.sidebar !== sbKey) {
-      renderFingerprints.sidebar = sbKey;
-      renderSidebarAccounts();
-      renderSidebarStatusCard();
+    if (pointerPressedInteractive && !force) {
+      pendingRenderAfterPointer = true;
+    } else {
+      const sbKey = `${effectiveLang()}|${appState.active_account_id}|${appState.settings.account_sort}|${appState.settings.compact_mode}|${buildAccountsSemanticKey()}|${JSON.stringify(appState.nearest_reset || null)}`;
+      if (force || renderFingerprints.sidebar !== sbKey) {
+        renderFingerprints.sidebar = sbKey;
+        renderSidebarAccounts();
+        renderSidebarStatusCard();
+      }
+      renderActiveTabView(!!force);
     }
-
-    renderActiveTabView(!!force);
 
     // Skip rebuilding Settings modal DOM while it is closed (P0-301)
     const sm = document.getElementById("settingsModal");
@@ -2417,6 +2467,15 @@
   function openModalById(id) {
     const el = document.getElementById(id);
     if (!el) return;
+    ensureVisibleIfActive();
+    if (!document.hidden) {
+      document.body.classList.remove("app-hidden");
+    }
+    const pendingClose = modalCloseTimers.get(id);
+    if (pendingClose) {
+      clearTimeout(pendingClose);
+      modalCloseTimers.delete(id);
+    }
     el.classList.remove("modal-closing");
     el.classList.remove("hidden");
     syncWinMaxSnapRect();
@@ -2444,6 +2503,11 @@
   function closeModalById(id, immediate) {
     const el = document.getElementById(id);
     if (!el || el.classList.contains("hidden")) return;
+    const prevTimer = modalCloseTimers.get(id);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      modalCloseTimers.delete(id);
+    }
     stormCloseSelectMenu();
     if (id === "vaultModal") clearVaultSecretInputs();
     if (id === "deleteConfirmModal") pendingDeleteAccountId = null;
@@ -2454,11 +2518,14 @@
       return;
     }
     el.classList.add("modal-closing");
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      modalCloseTimers.delete(id);
+      if (!el.classList.contains("modal-closing")) return;
       el.classList.remove("modal-closing");
       el.classList.add("hidden");
       syncWinMaxSnapRect();
     }, 160);
+    modalCloseTimers.set(id, timer);
   }
 
   function closeTopmostModal() {
@@ -2830,6 +2897,10 @@
     window.__stormToast(kind, tr(key, args));
   };
 
+  function isElRendered(el) {
+    return !!(el && typeof el.getClientRects === "function" && el.getClientRects().length > 0);
+  }
+
   function runCountdownTick() {
     if (!isWindowVisible || document.hidden) return;
     const nowMs = Date.now();
@@ -2837,7 +2908,7 @@
     let crossedZero = false;
 
     document.querySelectorAll("[data-countdown-iso]").forEach((el) => {
-      if (el.offsetParent === null) return;
+      if (!isElRendered(el)) return;
       const iso = el.getAttribute("data-countdown-iso");
       if (!iso) return;
       const targetMs = Date.parse(iso);
@@ -2859,7 +2930,7 @@
     }
 
     document.querySelectorAll("[data-pace-reset-iso]").forEach((box) => {
-      if (box.offsetParent === null) return;
+      if (!isElRendered(box)) return;
       const iso = box.getAttribute("data-pace-reset-iso");
       if (!iso) return;
       const targetMs = Date.parse(iso);
@@ -2885,11 +2956,11 @@
     const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
 
     document.querySelectorAll("[data-totp-acc]").forEach((box) => {
-      if (box.offsetParent === null) return;
+      if (!isElRendered(box)) return;
       const accId = box.getAttribute("data-totp-acc");
       if (!accId) return;
       const endSec = parseInt(box.getAttribute("data-totp-end"), 10) || 0;
-      if (endSec === 0 || nowSec >= endSec) {
+      if (endSec === 0 || nowSec >= endSec || (endSec - nowSec > 32)) {
         const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
         if (acc && acc.totp_next_code && endSec > 0 && nowSec < endSec + 30) {
           const btn = box.querySelector(".totp-code-btn");
@@ -2918,7 +2989,7 @@
     if (vModal && !vModal.classList.contains("hidden")) {
       const secVal = document.getElementById("vTotpSecret").value.trim();
       if (secVal) {
-        if (modalTotpWindowEnd > 0 && nowSec >= modalTotpWindowEnd) {
+        if (modalTotpWindowEnd > 0 && (nowSec >= modalTotpWindowEnd || modalTotpWindowEnd - nowSec > 32)) {
           if (nowMs - modalTotpRefreshRequestedAt >= 1200) {
             modalTotpRefreshRequestedAt = nowMs;
             sendIpc("totp_preview", { secret: secVal });
@@ -3115,33 +3186,70 @@
     });
   })();
 
+  // Prevent mid-click PushState innerHTML wipes from swallowing clicks on Accounts/Hero/Sidebar actions (P0-907)
+  function releaseInteractivePointerGuard() {
+    if (pointerPressSafetyTimer) {
+      clearTimeout(pointerPressSafetyTimer);
+      pointerPressSafetyTimer = null;
+    }
+    if (!pointerPressedInteractive) return;
+    setTimeout(() => {
+      pointerPressedInteractive = false;
+      if (pendingRenderAfterPointer) {
+        pendingRenderAfterPointer = false;
+        renderAll(false);
+      }
+    }, 0);
+  }
+
+  document.addEventListener("pointerdown", (e) => {
+    const t = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+    if (t && t.closest("#accountsGrid, #heroCard, #sidebarAccounts, #quickStrip")) {
+      pointerPressedInteractive = true;
+      if (pointerPressSafetyTimer) clearTimeout(pointerPressSafetyTimer);
+      pointerPressSafetyTimer = setTimeout(() => {
+        pointerPressedInteractive = false;
+        pointerPressSafetyTimer = null;
+        if (pendingRenderAfterPointer) {
+          pendingRenderAfterPointer = false;
+          renderAll(false);
+        }
+      }, 2500);
+    }
+  }, { capture: true, passive: true });
+  window.addEventListener("pointerup", releaseInteractivePointerGuard, { capture: true, passive: true });
+  window.addEventListener("pointercancel", releaseInteractivePointerGuard, { capture: true, passive: true });
+  window.addEventListener("blur", releaseInteractivePointerGuard);
+
   document.addEventListener("click", (e) => {
-    const navBtn = e.target.closest("[data-tab]");
+    const targetEl = e.target instanceof Element ? e.target : e.target && e.target.parentElement;
+    if (!targetEl) return;
+    const navBtn = targetEl.closest("[data-tab]");
     if (navBtn) {
       switchTab(navBtn.getAttribute("data-tab"));
       return;
     }
 
-    const selAcc = e.target.closest("[data-select-acc]");
+    const selAcc = targetEl.closest("[data-select-acc]");
     if (selAcc) {
       sendIpc("select_account", { id: selAcc.getAttribute("data-select-acc") });
       switchTab("home");
       return;
     }
 
-    const timersBtn = e.target.closest("[data-timers-acc]");
+    const timersBtn = targetEl.closest("[data-timers-acc]");
     if (timersBtn) {
       openTimersModal(timersBtn.getAttribute("data-timers-acc"));
       return;
     }
 
-    const vaultBtn = e.target.closest("[data-vault-acc]");
+    const vaultBtn = targetEl.closest("[data-vault-acc]");
     if (vaultBtn) {
       openVaultModal(vaultBtn.getAttribute("data-vault-acc"));
       return;
     }
 
-    const copyLoginBtn = e.target.closest("[data-copy-login]");
+    const copyLoginBtn = targetEl.closest("[data-copy-login]");
     if (copyLoginBtn) {
       const accId = copyLoginBtn.getAttribute("data-copy-login");
       const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
@@ -3152,7 +3260,7 @@
       return;
     }
 
-    const copyRecoveryBtn = e.target.closest("[data-copy-recovery]");
+    const copyRecoveryBtn = targetEl.closest("[data-copy-recovery]");
     if (copyRecoveryBtn) {
       const accId = copyRecoveryBtn.getAttribute("data-copy-recovery");
       const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
@@ -3163,7 +3271,7 @@
       return;
     }
 
-    const peekBtn = e.target.closest("[data-peek-pw]");
+    const peekBtn = targetEl.closest("[data-peek-pw]");
     if (peekBtn) {
       const accId = peekBtn.getAttribute("data-peek-pw");
       if (peekPasswords[accId]) {
@@ -3176,13 +3284,13 @@
       return;
     }
 
-    const copyPwBtn = e.target.closest("[data-copy-pw]");
+    const copyPwBtn = targetEl.closest("[data-copy-pw]");
     if (copyPwBtn) {
       sendIpc("vault_reveal", { id: copyPwBtn.getAttribute("data-copy-pw"), field: "password", mode: "copy_password" });
       return;
     }
 
-    const copyTotpBtn = e.target.closest("[data-copy-totp]");
+    const copyTotpBtn = targetEl.closest("[data-copy-totp]");
     if (copyTotpBtn) {
       const accId = copyTotpBtn.getAttribute("data-copy-totp");
       const acc = appState && (appState.accounts || []).find((a) => a.id === accId);
@@ -3211,38 +3319,38 @@
       return;
     }
 
-    const filterBtn = e.target.closest("[data-acc-filter]");
+    const filterBtn = targetEl.closest("[data-acc-filter]");
     if (filterBtn) {
       accountFilterMode = filterBtn.getAttribute("data-acc-filter") || "all";
       renderAccountsTab();
       return;
     }
 
-    const launchEcoBtn = e.target.closest("[data-launch-eco]");
+    const launchEcoBtn = targetEl.closest("[data-launch-eco]");
     if (launchEcoBtn) {
       sendIpc("launch_ecosystem_app", { slug: launchEcoBtn.getAttribute("data-launch-eco") });
       return;
     }
 
-    if (e.target.closest("#btnBestSwitchHome") || e.target.closest("#btnSelectBestAccounts")) {
+    if (targetEl.closest("#btnBestSwitchHome") || targetEl.closest("#btnSelectBestAccounts")) {
       sendIpc("select_best_account");
       switchTab("home");
       return;
     }
 
-    const copyKeyBtn = e.target.closest("[data-copy-totp-key]");
+    const copyKeyBtn = targetEl.closest("[data-copy-totp-key]");
     if (copyKeyBtn) {
       sendIpc("vault_reveal", { id: copyKeyBtn.getAttribute("data-copy-totp-key"), field: "totp_secret", mode: "copy_totp_secret" });
       return;
     }
 
-    const sortBtn = e.target.closest("[data-sort-mode]");
+    const sortBtn = targetEl.closest("[data-sort-mode]");
     if (sortBtn) {
       cycleAccountSort(sortBtn.getAttribute("data-sort-mode"));
       return;
     }
 
-    const expPresetBtn = e.target.closest("[data-exp-days]");
+    const expPresetBtn = targetEl.closest("[data-exp-days]");
     if (expPresetBtn) {
       const days = parseInt(expPresetBtn.getAttribute("data-exp-days"), 10) || 0;
       const d = new Date(Date.now() + days * 86400000);
@@ -3251,7 +3359,7 @@
       return;
     }
 
-    const pwRemindPresetBtn = e.target.closest("[data-pw-remind-days]");
+    const pwRemindPresetBtn = targetEl.closest("[data-pw-remind-days]");
     if (pwRemindPresetBtn) {
       const days = parseInt(pwRemindPresetBtn.getAttribute("data-pw-remind-days"), 10) || 0;
       const d = new Date(Date.now() + days * 86400000);
@@ -3260,13 +3368,13 @@
       return;
     }
 
-    const refAcc = e.target.closest("[data-refresh-acc]");
+    const refAcc = targetEl.closest("[data-refresh-acc]");
     if (refAcc) {
       sendIpc("refresh_account", { id: refAcc.getAttribute("data-refresh-acc") });
       return;
     }
 
-    const delAcc = e.target.closest("[data-delete-acc]");
+    const delAcc = targetEl.closest("[data-delete-acc]");
     if (delAcc) {
       const id = delAcc.getAttribute("data-delete-acc");
       const acc = appState && (appState.accounts || []).find((a) => a.id === id);
@@ -3277,7 +3385,7 @@
       return;
     }
 
-    const renAcc = e.target.closest("[data-rename-acc]");
+    const renAcc = targetEl.closest("[data-rename-acc]");
     if (renAcc) {
       document.getElementById("renameAccId").value = renAcc.getAttribute("data-rename-acc");
       document.getElementById("renameInput").value = renAcc.getAttribute("data-alias") || "";
@@ -3286,19 +3394,19 @@
       return;
     }
 
-    const openUrlBtn = e.target.closest("[data-open-url]");
+    const openUrlBtn = targetEl.closest("[data-open-url]");
     if (openUrlBtn) {
       sendIpc("open_url", { url: openUrlBtn.getAttribute("data-open-url") });
       return;
     }
 
-    const closeMod = e.target.closest("[data-close-modal]");
+    const closeMod = targetEl.closest("[data-close-modal]");
     if (closeMod) {
       closeModalById(closeMod.getAttribute("data-close-modal"));
       return;
     }
 
-    const themeBtn = e.target.closest("[data-theme]");
+    const themeBtn = targetEl.closest("[data-theme]");
     if (themeBtn) {
       previewHover.theme = null;
       updateLiveSettings({ theme: themeBtn.getAttribute("data-theme") });
@@ -3306,7 +3414,7 @@
       return;
     }
 
-    const accentBtn = e.target.closest("[data-accent]");
+    const accentBtn = targetEl.closest("[data-accent]");
     if (accentBtn) {
       previewHover.accent = null;
       updateLiveSettings({ accent: accentBtn.getAttribute("data-accent") });
@@ -3314,7 +3422,7 @@
       return;
     }
 
-    const fontBtn = e.target.closest("[data-font]");
+    const fontBtn = targetEl.closest("[data-font]");
     if (fontBtn) {
       previewHover.font = null;
       updateLiveSettings({ font: fontBtn.getAttribute("data-font") });
@@ -3322,7 +3430,7 @@
       return;
     }
 
-    const navStructBtn = e.target.closest("button[data-nav-struct]");
+    const navStructBtn = targetEl.closest("button[data-nav-struct]");
     if (navStructBtn) {
       updateLiveSettings({ nav_structure: navStructBtn.getAttribute("data-nav-struct") });
       renderSettingsModal();
@@ -3330,21 +3438,21 @@
       return;
     }
 
-    const iconPackBtn = e.target.closest("button[data-icon-pack]");
+    const iconPackBtn = targetEl.closest("button[data-icon-pack]");
     if (iconPackBtn) {
       updateLiveSettings({ icon_pack: iconPackBtn.getAttribute("data-icon-pack") });
       renderSettingsModal();
       return;
     }
 
-    const layoutViewBtn = e.target.closest("button[data-layout-view]");
+    const layoutViewBtn = targetEl.closest("button[data-layout-view]");
     if (layoutViewBtn) {
       updateLiveSettings({ layout_view: layoutViewBtn.getAttribute("data-layout-view") });
       renderSettingsModal();
       return;
     }
 
-    const cmdBtn = e.target.closest("[data-cmd-idx]");
+    const cmdBtn = targetEl.closest("[data-cmd-idx]");
     if (cmdBtn) {
       const idx = parseInt(cmdBtn.getAttribute("data-cmd-idx"), 10);
       const item = cmdPaletteItems[idx];
@@ -3353,25 +3461,25 @@
       return;
     }
 
-    const stTabBtn = e.target.closest("[data-settings-tab]");
+    const stTabBtn = targetEl.closest("[data-settings-tab]");
     if (stTabBtn) {
       switchSettingsTab(stTabBtn.getAttribute("data-settings-tab"));
       return;
     }
 
-    const mirBtn = e.target.closest("[data-umir]");
+    const mirBtn = targetEl.closest("[data-umir]");
     if (mirBtn && !mirBtn.disabled) {
       activeUpdateMirror = mirBtn.getAttribute("data-umir") || "storm";
       renderUpdateModalMirror();
       return;
     }
 
-    if (e.target.id === "btnHeroGoogle" || e.target.closest("#btnAddGoogleSidebar") || e.target.closest("#btnAddGoogleAccounts")) {
+    if (targetEl.id === "btnHeroGoogle" || targetEl.closest("#btnAddGoogleSidebar") || targetEl.closest("#btnAddGoogleAccounts")) {
       sendIpc("oauth_start");
       return;
     }
 
-    if (e.target.id === "btnHeroManual" || e.target.closest("#btnAddManualSidebar") || e.target.closest("#btnAddManualAccounts")) {
+    if (targetEl.id === "btnHeroManual" || targetEl.closest("#btnAddManualSidebar") || targetEl.closest("#btnAddManualAccounts")) {
       document.getElementById("manualForm").reset();
       stormSyncAllSelects();
       openModalById("manualModal");

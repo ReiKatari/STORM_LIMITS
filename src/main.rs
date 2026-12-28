@@ -57,13 +57,13 @@ use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
     EnumChildWindows, EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextW, IsIconic,
-    IsWindow, LoadCursorW, LoadImageW, RegisterClassExW, SendMessageW, SetCursor,
+    IsWindow, IsWindowVisible, LoadCursorW, LoadImageW, RegisterClassExW, SendMessageW, SetCursor,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW,
     GWL_EXSTYLE, GWLP_WNDPROC, HTMAXBUTTON, HWND_TOP, ICON_BIG, ICON_SMALL, IDC_HAND, IMAGE_ICON,
     LR_SHARED, MSGFLT_ALLOW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, WM_COPYDATA, WM_DROPFILES, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST,
+    SWP_SHOWWINDOW, WM_ACTIVATE, WM_COPYDATA, WM_DROPFILES, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST,
     WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SETICON, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
+    WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SETICON, WM_SHOWWINDOW, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
     WS_CHILD, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_VISIBLE,
 };
 use wry::http::{
@@ -233,6 +233,7 @@ fn decode_lparam_screen_pt(lparam: LPARAM) -> POINT {
 }
 
 struct SubclassState {
+    main_hwnd: AtomicIsize,
     orig_wndproc: isize,
     proxy: EventLoopProxy<UserEvent>,
     snap_rect: Mutex<SnapMaxRect>,
@@ -479,6 +480,14 @@ fn raise_snap_overlay_top() {
     if !visible {
         return;
     }
+    let main_hwnd = sc.main_hwnd.load(Ordering::Relaxed) as HWND;
+    if !main_hwnd.is_null() {
+        unsafe {
+            if IsWindowVisible(main_hwnd) == 0 || IsIconic(main_hwnd) != 0 {
+                return;
+            }
+        }
+    }
     let overlay = sc.snap_overlay_hwnd.load(Ordering::Relaxed) as HWND;
     if overlay.is_null() {
         return;
@@ -566,12 +575,36 @@ unsafe extern "system" fn main_window_subclass_proc(
                     return 0;
                 }
             }
-            WM_SIZE | WM_WINDOWPOSCHANGED => {
+            WM_SIZE => {
                 let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
                     std::mem::transmute(sc.orig_wndproc);
                 let res = CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
-                raise_snap_overlay_top();
+                if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
+                    raise_snap_overlay_top();
+                }
+                let _ = sc.proxy.send_event(UserEvent::SyncVisibility);
                 return res;
+            }
+            WM_WINDOWPOSCHANGED => {
+                let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                    std::mem::transmute(sc.orig_wndproc);
+                let res = CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
+                if IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 {
+                    raise_snap_overlay_top();
+                }
+                return res;
+            }
+            WM_SHOWWINDOW => {
+                let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                    std::mem::transmute(sc.orig_wndproc);
+                let res = CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
+                let _ = sc.proxy.send_event(UserEvent::SyncVisibility);
+                return res;
+            }
+            WM_ACTIVATE => {
+                if (wparam & 0xFFFF) != 0 {
+                    let _ = sc.proxy.send_event(UserEvent::SyncVisibility);
+                }
             }
             WM_NCDESTROY => {
                 destroy_snap_overlay();
@@ -673,6 +706,7 @@ fn install_main_window_subclass(win_hwnd: isize, proxy: EventLoopProxy<UserEvent
         let prev = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
         if prev != 0 {
             let _ = SUBCLASS_STATE.set(SubclassState {
+                main_hwnd: AtomicIsize::new(hwnd as isize),
                 orig_wndproc: prev,
                 proxy,
                 snap_rect: Mutex::new(SnapMaxRect::default()),
@@ -2390,6 +2424,18 @@ fn main() {
                         ctrl.handle_deep_link(&arg);
                     }
                 }
+                UserEvent::SyncVisibility => {
+                    if shown_once {
+                        sync_window_visibility(
+                            &window,
+                            &webview,
+                            &ctrl,
+                            &window_visible,
+                            &mut last_reported_visible,
+                            &mut pending_state_while_hidden,
+                        );
+                    }
+                }
                 UserEvent::ShowWindow => {
                     shown_once = true;
                     window.set_visible(true);
@@ -2744,11 +2790,32 @@ fn plan_visibility_sync(
     }
 }
 
+fn resolve_totp_target_id(
+    accounts: &[AccountRecord],
+    req_id: Option<&str>,
+    active_account_id: Option<&str>,
+) -> Option<String> {
+    let valid_req = req_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && accounts.iter().any(|a| a.id == *id))
+        .map(String::from);
+    if valid_req.is_some() {
+        return valid_req;
+    }
+    let valid_active = active_account_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && accounts.iter().any(|a| a.id == *id))
+        .map(String::from);
+    valid_active.or_else(|| accounts.first().map(|a| a.id.clone()))
+}
+
 fn build_active_totp_patch(ctrl: &AppController, req_id: Option<String>) -> Option<TotpPatch> {
     let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-    let target_id = req_id
-        .or_else(|| st.active_account_id.clone())
-        .or_else(|| st.accounts.first().map(|a| a.id.clone()));
+    let target_id = resolve_totp_target_id(
+        &st.accounts,
+        req_id.as_deref(),
+        st.active_account_id.as_deref(),
+    );
     target_id.and_then(|tid| {
         let acc = st.accounts.iter().find(|a| a.id == tid)?;
         let enc = acc
@@ -3369,10 +3436,11 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             ctrl.push_state();
         }
         "totp_refresh" => {
-            // Lightweight differential TOTP patch for active or requested account (P0-202, P0-906)
+            // Lightweight differential TOTP patch for active or requested account (P0-202, P0-906, P1-909)
             let req_id = msg
                 .payload
                 .get("id")
+                .or_else(|| msg.payload.get("account_id"))
                 .and_then(|x| x.as_str())
                 .map(String::from);
             push_active_totp_patch(ctrl, req_id);
@@ -3424,22 +3492,37 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|x| x.as_str())
                 .unwrap_or("peek");
 
-            let (mut pw, mut totp_sec, login, recovery_email, exp, pw_remind) = {
+            let (mut pw, mut totp_sec, login, recovery_email, exp, pw_remind, decrypt_err) = {
                 let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(acc) = st.accounts.iter().find(|a| a.id == id) {
+                    let mut dec_err: Option<String> = None;
                     let pw = if field == "password" || field == "both" {
-                        acc.encrypted_password
-                            .as_deref()
-                            .filter(|s| !s.is_empty())
-                            .and_then(|enc| storage::dpapi_decrypt(enc).ok())
+                        match acc.encrypted_password.as_deref().filter(|s| !s.is_empty()) {
+                            Some(enc) => match storage::dpapi_decrypt(enc) {
+                                Ok(v) => Some(v),
+                                Err(e) => {
+                                    dec_err = Some(e);
+                                    None
+                                }
+                            },
+                            None => None,
+                        }
                     } else {
                         None
                     };
                     let ts = if field == "totp_secret" || field == "both" {
-                        acc.encrypted_totp_secret
-                            .as_deref()
-                            .filter(|s| !s.is_empty())
-                            .and_then(|enc| storage::dpapi_decrypt(enc).ok())
+                        match acc.encrypted_totp_secret.as_deref().filter(|s| !s.is_empty()) {
+                            Some(enc) => match storage::dpapi_decrypt(enc) {
+                                Ok(v) => Some(v),
+                                Err(e) => {
+                                    if dec_err.is_none() {
+                                        dec_err = Some(e);
+                                    }
+                                    None
+                                }
+                            },
+                            None => None,
+                        }
                     } else {
                         None
                     };
@@ -3450,11 +3533,16 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                         acc.recovery_email.clone(),
                         acc.expires_at.clone(),
                         acc.password_remind_at.clone(),
+                        dec_err,
                     )
                 } else {
-                    (None, None, None, None, None, None)
+                    (None, None, None, None, None, None, None)
                 }
             };
+
+            if let Some(err_msg) = decrypt_err {
+                ctrl.send_toast("error", &err_msg);
+            }
 
             if mode == "copy_password" {
                 if let Some(ref p) = pw {
@@ -3640,16 +3728,21 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                                 }
                             }
                         }
+                        Some(st.accounts.clone())
+                    } else {
+                        None
                     }
-                    st.accounts.clone()
                 };
 
-                ctrl.persist_accounts_async(snapshot, false);
-                ctrl.send_toast_i18n("success", "toast_vault_saved", json!({}));
-                let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
-                    "window.__stormVaultSaved && window.__stormVaultSaved({ok:true});".to_string(),
-                ));
-                ctrl.push_state();
+                if let Some(snapshot) = snapshot {
+                    ctrl.persist_accounts_async(snapshot, false);
+                    ctrl.send_toast_i18n("success", "toast_vault_saved", json!({}));
+                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
+                        "window.__stormVaultSaved && window.__stormVaultSaved({ok:true});"
+                            .to_string(),
+                    ));
+                    ctrl.push_state();
+                }
             }
         }
         "win_quit" => {
@@ -3995,5 +4088,57 @@ mod shell_tests {
                 should_refresh_totp: false,
             }
         );
+    }
+
+    #[test]
+    fn totp_target_resolution_filters_empty_and_unknown_ids() {
+        let make_acc = |id: &str| AccountRecord {
+            id: id.into(),
+            email: format!("{id}@test"),
+            display_name: id.into(),
+            alias: None,
+            avatar_url: None,
+            tier: "Free".into(),
+            custom_tier: None,
+            project_id: None,
+            encrypted_refresh_token: None,
+            is_manual: true,
+            manual_5h_reset: None,
+            manual_weekly_reset: None,
+            manual_5h_remaining: None,
+            manual_weekly_remaining: None,
+            override_5h_reset: None,
+            override_5h_remaining: None,
+            override_weekly_reset: None,
+            override_weekly_remaining: None,
+            vault_login: None,
+            recovery_email: None,
+            encrypted_password: None,
+            password_remind_at: None,
+            encrypted_totp_secret: None,
+            expires_at: None,
+            comment: None,
+            last_snapshot: None,
+            last_error: None,
+        };
+        let accounts = vec![make_acc("acc-1"), make_acc("acc-2")];
+
+        assert_eq!(
+            resolve_totp_target_id(&accounts, Some("acc-2"), Some("acc-1")).as_deref(),
+            Some("acc-2")
+        );
+        assert_eq!(
+            resolve_totp_target_id(&accounts, Some("  "), Some("acc-2")).as_deref(),
+            Some("acc-2")
+        );
+        assert_eq!(
+            resolve_totp_target_id(&accounts, Some("deleted-id"), Some("acc-2")).as_deref(),
+            Some("acc-2")
+        );
+        assert_eq!(
+            resolve_totp_target_id(&accounts, None, Some("deleted-active")).as_deref(),
+            Some("acc-1")
+        );
+        assert_eq!(resolve_totp_target_id(&[], Some("acc-1"), None), None);
     }
 }
