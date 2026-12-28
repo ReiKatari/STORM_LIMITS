@@ -897,12 +897,34 @@ pub struct UpdateInfo {
     pub error: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SnapMaxRect {
+    pub visible: bool,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl SnapMaxRect {
+    pub fn contains_client_point(&self, x: i32, y: i32) -> bool {
+        self.visible
+            && self.w > 0
+            && self.h > 0
+            && x >= self.x
+            && x < self.x.saturating_add(self.w)
+            && y >= self.y
+            && y < self.y.saturating_add(self.h)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum UserEvent {
     ShowWindow,
     HideToTray,
     MinimizeWindow,
     ToggleMaximizeWindow,
+    UpdateSnapOverlay(SnapMaxRect),
     DragWindow,
     UiReady,
     UpdateTooltips,

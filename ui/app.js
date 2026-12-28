@@ -543,13 +543,13 @@
   }
 
   function hasAnyOpenModal() {
-    return ALL_MODAL_IDS.concat(["oauthModal"]).some((id) => {
+    return ALL_MODAL_IDS.concat(["oauthModal", "globalDropOverlay"]).some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains("hidden");
     });
   }
 
-  function syncWinMaxSnapRect() {
+  function syncWinMaxSnapRect(force) {
     const btn = document.getElementById("btnWinMax");
     if (!btn) return;
     const modalOpen = hasAnyOpenModal();
@@ -557,7 +557,7 @@
     const tb = document.getElementById("titlebar");
     const tbRect = tb ? tb.getBoundingClientRect() : null;
     const ratio = tbRect && tbRect.width > 0 ? (window.innerWidth / tbRect.width) : 1;
-    const effZoom = Math.abs(ratio - 1) > 0.05 ? ratio : 1;
+    const effZoom = Math.abs(ratio - 1) > 0.015 ? ratio : 1;
     const dpr = window.devicePixelRatio || 1;
     const k = effZoom * dpr;
     const r = btn.getBoundingClientRect();
@@ -570,7 +570,7 @@
       h: Math.round(r.height * k)
     };
     const fp = `${payload.visible ? 1 : 0}|${payload.x},${payload.y},${payload.w},${payload.h}`;
-    if (fp === lastMaxBtnRectFp) return;
+    if (!force && fp === lastMaxBtnRectFp) return;
     lastMaxBtnRectFp = fp;
     sendIpc("set_max_btn_rect", payload);
   }
@@ -2741,14 +2741,19 @@
     const dz = document.getElementById("backupDropzone");
     if (ov) ov.classList.toggle("hidden", !active);
     if (dz) dz.classList.toggle("drag-over", !!active);
+    syncWinMaxSnapRect();
   };
 
   window.__stormReceiveState = function (payload) {
     appState = payload;
     renderAll(false);
+    requestAnimationFrame(() => syncWinMaxSnapRect());
     if (!uiReadySent) {
       uiReadySent = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => sendIpc("ui_ready")));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        syncWinMaxSnapRect(true);
+        sendIpc("ui_ready");
+      }));
     }
   };
 
@@ -2848,6 +2853,9 @@
   window.__stormWindowVisibility = function (visible) {
     isWindowVisible = !!visible;
     syncTickerActivity();
+    if (isWindowVisible) {
+      requestAnimationFrame(() => syncWinMaxSnapRect(true));
+    }
   };
 
   document.addEventListener("visibilitychange", syncTickerActivity);

@@ -548,17 +548,6 @@ body {
   pointer-events: none;
 }
 
-/* Native Windows 11 Snap Layouts passthrough via WebView2 IsNonClientRegionSupportEnabled -> HTMAXBUTTON */
-#btnWinMax {
-  -webkit-app-region: drag;
-  app-region: drag;
-}
-
-body[data-modal-open="1"] #btnWinMax {
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
-}
-
 .win-btn:hover,
 .win-btn.snap-hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));

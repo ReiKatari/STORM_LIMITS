@@ -13,12 +13,11 @@ mod updater;
 mod whenreset;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -36,7 +35,9 @@ use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, HWND, LPARAM, LRESULT, POINT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Graphics::Gdi::{
+    BeginPaint, EndPaint, GetStockObject, ScreenToClient, HBRUSH, NULL_BRUSH, PAINTSTRUCT,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
@@ -54,12 +55,16 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, ChangeWindowMessageFilterEx, EnumChildWindows, EnumWindows, GetClassNameW,
-    GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, LoadImageW,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, GWLP_WNDPROC,
-    HTMAXBUTTON, HTTRANSPARENT, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, MSGFLT_ALLOW,
-    SW_RESTORE, SW_SHOW, WM_COPYDATA, WM_DROPFILES, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETICON, WS_EX_TOOLWINDOW,
+    CallWindowProcW, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    EnumChildWindows, EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextW, IsIconic,
+    IsWindow, LoadCursorW, LoadImageW, RegisterClassExW, SendMessageW, SetCursor,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW,
+    GWL_EXSTYLE, GWLP_WNDPROC, HTMAXBUTTON, HWND_TOP, ICON_BIG, ICON_SMALL, IDC_HAND, IMAGE_ICON,
+    LR_SHARED, MSGFLT_ALLOW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, WM_COPYDATA, WM_DROPFILES, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST,
+    WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SETICON, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
+    WS_CHILD, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_VISIBLE,
 };
 use wry::http::{
     header::{CACHE_CONTROL, CONTENT_TYPE},
@@ -69,8 +74,9 @@ use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
 use crate::ecosystem::StormDeepLink;
 use crate::models::{
-    AccountRecord, AppSettings, AppStatePayload, EcosystemAppInfo, StaticBootstrapPayload,
-    TelemetryPatch, TotpPatch, UpdateInfo, UserEvent, WhenResetData, WindowKind,
+    AccountRecord, AppSettings, AppStatePayload, EcosystemAppInfo, SnapMaxRect,
+    StaticBootstrapPayload, TelemetryPatch, TotpPatch, UpdateInfo, UserEvent, WhenResetData,
+    WindowKind,
 };
 use crate::totp::zeroize_string;
 
@@ -218,27 +224,6 @@ fn is_process_elevated() -> bool {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct SnapMaxRect {
-    visible: bool,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-}
-
-impl SnapMaxRect {
-    fn contains_client_point(&self, x: i32, y: i32) -> bool {
-        self.visible
-            && self.w > 0
-            && self.h > 0
-            && x >= self.x
-            && x < self.x.saturating_add(self.w)
-            && y >= self.y
-            && y < self.y.saturating_add(self.h)
-    }
-}
-
 #[inline]
 fn decode_lparam_screen_pt(lparam: LPARAM) -> POINT {
     POINT {
@@ -249,30 +234,28 @@ fn decode_lparam_screen_pt(lparam: LPARAM) -> POINT {
 
 struct SubclassState {
     orig_wndproc: isize,
-    root_hwnd: isize,
     proxy: EventLoopProxy<UserEvent>,
     snap_rect: Mutex<SnapMaxRect>,
-    child_procs: Mutex<HashMap<isize, isize>>,
+    snap_overlay_hwnd: AtomicIsize,
     snap_hovered: AtomicBool,
     snap_pressed: AtomicBool,
 }
 
 static SUBCLASS_STATE: OnceLock<SubclassState> = OnceLock::new();
+static SNAP_OVERLAY_CLASS_INIT: OnceLock<()> = OnceLock::new();
+const SNAP_OVERLAY_CLASS_NAME: &str = "STORM_SNAP_MAX_OVERLAY";
 
-fn update_snap_max_rect(rect: SnapMaxRect) {
-    if let Some(sc) = SUBCLASS_STATE.get() {
-        if let Ok(mut guard) = sc.snap_rect.lock() {
-            *guard = rect;
-        }
-        if !rect.visible {
-            let was_h = sc.snap_hovered.swap(false, Ordering::Relaxed);
-            let was_p = sc.snap_pressed.swap(false, Ordering::Relaxed);
-            if was_h || was_p {
-                let _ = sc.proxy.send_event(UserEvent::EvalJs(
-                    "window.__stormSnapMaxState && window.__stormSnapMaxState('idle');".to_string(),
-                ));
-            }
-        }
+fn emit_snap_visual_state(sc: &SubclassState, state: &str) {
+    let _ = sc.proxy.send_event(UserEvent::EvalJs(format!(
+        "window.__stormSnapMaxState && window.__stormSnapMaxState('{state}');"
+    )));
+}
+
+fn reset_snap_interaction(sc: &SubclassState) {
+    let was_h = sc.snap_hovered.swap(false, Ordering::Relaxed);
+    let was_p = sc.snap_pressed.swap(false, Ordering::Relaxed);
+    if was_h || was_p {
+        emit_snap_visual_state(sc, "idle");
     }
 }
 
@@ -295,77 +278,237 @@ unsafe fn is_screen_point_in_max_btn(root_hwnd: HWND, lparam: LPARAM) -> bool {
     rect.contains_client_point(pt.x, pt.y)
 }
 
-unsafe extern "system" fn child_snap_subclass_proc(
+/// Native transparent child overlay HWND positioned strictly at HWND_TOP over `#btnWinMax`.
+/// Unlike `app-region: drag` + `HTTRANSPARENT` (which falls through to out-of-process
+/// `Chrome_WidgetWin_1` returning `HTCLIENT` and disables hover/click in Blink), a direct
+/// `WS_CHILD` (`dwExStyle = 0`, `NULL_BRUSH`) captures mouse hit-testing directly above
+/// `WRY_WEBVIEW`, returns `HTMAXBUTTON` to trigger native Windows 11 Snap Layouts on hover,
+/// keeps WebView2 pixels 100% visible, and forwards hover/press/click cleanly (Law 70 / DEF-015).
+unsafe extern "system" fn snap_overlay_wndproc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let Some(sc) = SUBCLASS_STATE.get() else {
-        return 0;
-    };
-    if msg == WM_NCHITTEST && is_screen_point_in_max_btn(sc.root_hwnd as HWND, lparam) {
-        // Return HTTRANSPARENT from in-process WRY_WEBVIEW / Chrome_WidgetWin_* so Windows
-        // forwards WM_NCHITTEST straight to our top-level HWND, which returns HTMAXBUTTON
-        // to trigger the native Windows 11 Snap Layouts flyout on hover (Law 70 / DEF-014).
-        return HTTRANSPARENT as LRESULT;
+    match msg {
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let _ = BeginPaint(hwnd, &mut ps);
+            let _ = EndPaint(hwnd, &ps);
+            return 0;
+        }
+        WM_NCPAINT => return 0,
+        WM_NCHITTEST => return HTMAXBUTTON as LRESULT,
+        WM_SETCURSOR => {
+            let cur = LoadCursorW(ptr::null_mut(), IDC_HAND);
+            if !cur.is_null() {
+                SetCursor(cur);
+                return 1;
+            }
+        }
+        WM_NCMOUSEMOVE => {
+            if let Some(sc) = SUBCLASS_STATE.get() {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_NONCLIENT | TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                let _ = TrackMouseEvent(&mut tme);
+                if !sc.snap_hovered.swap(true, Ordering::Relaxed) {
+                    emit_snap_visual_state(sc, "hover");
+                }
+            }
+        }
+        WM_NCMOUSELEAVE => {
+            if let Some(sc) = SUBCLASS_STATE.get() {
+                reset_snap_interaction(sc);
+            }
+            return 0;
+        }
+        WM_NCLBUTTONDOWN => {
+            if wparam == HTMAXBUTTON as usize {
+                if let Some(sc) = SUBCLASS_STATE.get() {
+                    sc.snap_pressed.store(true, Ordering::Relaxed);
+                    emit_snap_visual_state(sc, "active");
+                }
+                return 0;
+            }
+        }
+        WM_NCLBUTTONUP => {
+            if wparam == HTMAXBUTTON as usize {
+                if let Some(sc) = SUBCLASS_STATE.get() {
+                    let was_pressed = sc.snap_pressed.swap(false, Ordering::Relaxed);
+                    if was_pressed {
+                        // Clear hover immediately since toggling maximize moves `#btnWinMax` away.
+                        sc.snap_hovered.store(false, Ordering::Relaxed);
+                        emit_snap_visual_state(sc, "idle");
+                        let _ = sc.proxy.send_event(UserEvent::ToggleMaximizeWindow);
+                    } else {
+                        emit_snap_visual_state(sc, "hover");
+                    }
+                }
+                return 0;
+            }
+        }
+        WM_NCLBUTTONDBLCLK => {
+            if wparam == HTMAXBUTTON as usize {
+                if let Some(sc) = SUBCLASS_STATE.get() {
+                    reset_snap_interaction(sc);
+                    let _ = sc.proxy.send_event(UserEvent::ToggleMaximizeWindow);
+                }
+                return 0;
+            }
+        }
+        WM_NCDESTROY => {
+            if let Some(sc) = SUBCLASS_STATE.get() {
+                let _ = sc.snap_overlay_hwnd.compare_exchange(
+                    hwnd as isize,
+                    0,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
+            }
+        }
+        _ => {}
     }
-    let orig_ptr = if msg == WM_NCDESTROY {
-        sc.child_procs
-            .lock()
-            .ok()
-            .and_then(|mut m| m.remove(&(hwnd as isize)))
-            .unwrap_or(0)
-    } else {
-        sc.child_procs
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&(hwnd as isize)).copied())
-            .unwrap_or(0)
-    };
-    if orig_ptr != 0 {
-        let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
-            std::mem::transmute(orig_ptr);
-        return CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
-    }
-    0
+    DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-fn install_snap_child_subclasses(win_hwnd: isize) {
-    let hwnd = win_hwnd as HWND;
-    if hwnd.is_null() || SUBCLASS_STATE.get().is_none() {
+fn ensure_snap_overlay_class() {
+    SNAP_OVERLAY_CLASS_INIT.get_or_init(|| unsafe {
+        let class_w = to_wide(SNAP_OVERLAY_CLASS_NAME);
+        let hinst = GetModuleHandleW(ptr::null());
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW,
+            lpfnWndProc: Some(snap_overlay_wndproc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: ptr::null_mut(),
+            hCursor: LoadCursorW(ptr::null_mut(), IDC_HAND),
+            hbrBackground: GetStockObject(NULL_BRUSH) as HBRUSH,
+            lpszMenuName: ptr::null(),
+            lpszClassName: class_w.as_ptr(),
+            hIconSm: ptr::null_mut(),
+        };
+        let _ = RegisterClassExW(&wc);
+    });
+}
+
+fn sync_snap_overlay_hwnd(root_hwnd: isize, rect: SnapMaxRect) {
+    let Some(sc) = SUBCLASS_STATE.get() else {
+        return;
+    };
+    let prev_rect = if let Ok(mut guard) = sc.snap_rect.lock() {
+        let prev = *guard;
+        *guard = rect;
+        prev
+    } else {
+        SnapMaxRect::default()
+    };
+
+    let parent = root_hwnd as HWND;
+    if parent.is_null() {
         return;
     }
-    unsafe extern "system" fn enum_child_cb(child: HWND, _: LPARAM) -> BOOL {
-        let Some(sc) = SUBCLASS_STATE.get() else {
-            return 0;
-        };
-        let mut pid: u32 = 0;
-        GetWindowThreadProcessId(child, &mut pid);
-        if pid != GetCurrentProcessId() {
-            return 1;
+
+    unsafe {
+        let mut overlay = sc.snap_overlay_hwnd.load(Ordering::Relaxed) as HWND;
+        if !overlay.is_null() && IsWindow(overlay) == 0 {
+            sc.snap_overlay_hwnd.store(0, Ordering::Relaxed);
+            overlay = ptr::null_mut();
         }
-        let key = child as isize;
-        let already = sc
-            .child_procs
-            .lock()
-            .map(|m| m.contains_key(&key))
-            .unwrap_or(true);
-        if already {
-            return 1;
-        }
-        let prev = GetWindowLongPtrW(child, GWLP_WNDPROC);
-        let target = child_snap_subclass_proc as *const () as isize;
-        if prev != 0 && prev != target {
-            if let Ok(mut map) = sc.child_procs.lock() {
-                map.insert(key, prev);
+
+        if !rect.visible || rect.w <= 0 || rect.h <= 0 {
+            if !overlay.is_null() {
+                ShowWindow(overlay, SW_HIDE);
             }
-            SetWindowLongPtrW(child, GWLP_WNDPROC, target);
+            reset_snap_interaction(sc);
+            return;
         }
-        1
+
+        if overlay.is_null() {
+            ensure_snap_overlay_class();
+            let class_w = to_wide(SNAP_OVERLAY_CLASS_NAME);
+            let hinst = GetModuleHandleW(ptr::null());
+            overlay = CreateWindowExW(
+                0,
+                class_w.as_ptr(),
+                ptr::null(),
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                parent,
+                ptr::null_mut(),
+                hinst,
+                ptr::null(),
+            );
+            if overlay.is_null() {
+                return;
+            }
+            sc.snap_overlay_hwnd
+                .store(overlay as isize, Ordering::Relaxed);
+        }
+
+        if (prev_rect.x - rect.x).abs() > 4 || (prev_rect.y - rect.y).abs() > 4 {
+            reset_snap_interaction(sc);
+        }
+
+        SetWindowPos(
+            overlay,
+            HWND_TOP,
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+fn raise_snap_overlay_top() {
+    let Some(sc) = SUBCLASS_STATE.get() else {
+        return;
+    };
+    let visible = sc.snap_rect.lock().map(|g| g.visible && g.w > 0 && g.h > 0).unwrap_or(false);
+    if !visible {
+        return;
+    }
+    let overlay = sc.snap_overlay_hwnd.load(Ordering::Relaxed) as HWND;
+    if overlay.is_null() {
+        return;
     }
     unsafe {
-        EnumChildWindows(hwnd, Some(enum_child_cb), 0);
+        if IsWindow(overlay) != 0 {
+            SetWindowPos(
+                overlay,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+}
+
+fn destroy_snap_overlay() {
+    let Some(sc) = SUBCLASS_STATE.get() else {
+        return;
+    };
+    let overlay = sc.snap_overlay_hwnd.swap(0, Ordering::Relaxed) as HWND;
+    if !overlay.is_null() {
+        unsafe {
+            if IsWindow(overlay) != 0 {
+                let _ = DestroyWindow(overlay);
+            }
+        }
     }
 }
 
@@ -392,36 +535,20 @@ unsafe extern "system" fn main_window_subclass_proc(
                     };
                     let _ = TrackMouseEvent(&mut tme);
                     if !sc.snap_hovered.swap(true, Ordering::Relaxed) {
-                        let _ = sc.proxy.send_event(UserEvent::EvalJs(
-                            "window.__stormSnapMaxState && window.__stormSnapMaxState('hover');"
-                                .to_string(),
-                        ));
+                        emit_snap_visual_state(sc, "hover");
                     }
                 } else if sc.snap_hovered.swap(false, Ordering::Relaxed) {
                     sc.snap_pressed.store(false, Ordering::Relaxed);
-                    let _ = sc.proxy.send_event(UserEvent::EvalJs(
-                        "window.__stormSnapMaxState && window.__stormSnapMaxState('idle');"
-                            .to_string(),
-                    ));
+                    emit_snap_visual_state(sc, "idle");
                 }
             }
             WM_NCMOUSELEAVE => {
-                let was_h = sc.snap_hovered.swap(false, Ordering::Relaxed);
-                let was_p = sc.snap_pressed.swap(false, Ordering::Relaxed);
-                if was_h || was_p {
-                    let _ = sc.proxy.send_event(UserEvent::EvalJs(
-                        "window.__stormSnapMaxState && window.__stormSnapMaxState('idle');"
-                            .to_string(),
-                    ));
-                }
+                reset_snap_interaction(sc);
             }
             WM_NCLBUTTONDOWN => {
                 if wparam == HTMAXBUTTON as usize {
                     sc.snap_pressed.store(true, Ordering::Relaxed);
-                    let _ = sc.proxy.send_event(UserEvent::EvalJs(
-                        "window.__stormSnapMaxState && window.__stormSnapMaxState('active');"
-                            .to_string(),
-                    ));
+                    emit_snap_visual_state(sc, "active");
                     // Return 0 so DefWindowProcW does not paint legacy Win32 maximize chrome.
                     return 0;
                 }
@@ -429,15 +556,25 @@ unsafe extern "system" fn main_window_subclass_proc(
             WM_NCLBUTTONUP => {
                 if wparam == HTMAXBUTTON as usize {
                     let was_pressed = sc.snap_pressed.swap(false, Ordering::Relaxed);
-                    let _ = sc.proxy.send_event(UserEvent::EvalJs(
-                        "window.__stormSnapMaxState && window.__stormSnapMaxState('hover');"
-                            .to_string(),
-                    ));
                     if was_pressed {
+                        sc.snap_hovered.store(false, Ordering::Relaxed);
+                        emit_snap_visual_state(sc, "idle");
                         let _ = sc.proxy.send_event(UserEvent::ToggleMaximizeWindow);
+                    } else {
+                        emit_snap_visual_state(sc, "hover");
                     }
                     return 0;
                 }
+            }
+            WM_SIZE | WM_WINDOWPOSCHANGED => {
+                let orig: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                    std::mem::transmute(sc.orig_wndproc);
+                let res = CallWindowProcW(Some(orig), hwnd, msg, wparam, lparam);
+                raise_snap_overlay_top();
+                return res;
+            }
+            WM_NCDESTROY => {
+                destroy_snap_overlay();
             }
             WM_POWERBROADCAST => {
                 if wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND {
@@ -537,10 +674,9 @@ fn install_main_window_subclass(win_hwnd: isize, proxy: EventLoopProxy<UserEvent
         if prev != 0 {
             let _ = SUBCLASS_STATE.set(SubclassState {
                 orig_wndproc: prev,
-                root_hwnd: win_hwnd,
                 proxy,
                 snap_rect: Mutex::new(SnapMaxRect::default()),
-                child_procs: Mutex::new(HashMap::new()),
+                snap_overlay_hwnd: AtomicIsize::new(0),
                 snap_hovered: AtomicBool::new(false),
                 snap_pressed: AtomicBool::new(false),
             });
@@ -2008,10 +2144,8 @@ fn main() {
         .build(&window)
         .expect("Failed to build WebView2");
 
-    // Re-apply elevated Law 71 RevokeDragDrop and Law 70 Snap Layouts child pass-through
-    // AFTER WebView2 builds WRY_WEBVIEW / Chrome_WidgetWin_* child HWNDs (P0-744 / P0-902)
+    // Re-apply elevated Law 71 RevokeDragDrop AFTER WebView2 builds WRY_WEBVIEW child HWNDs (P0-744)
     revoke_elevated_webview_drag_drop(win_hwnd);
-    install_snap_child_subclasses(win_hwnd);
 
     // Background ecosystem self-registration + sibling app discovery (P1-103)
     {
@@ -2206,7 +2340,7 @@ fn main() {
             Event::UserEvent(ue) => match ue {
                 UserEvent::UiReady => {
                     revoke_elevated_webview_drag_drop(win_hwnd);
-                    install_snap_child_subclasses(win_hwnd);
+                    raise_snap_overlay_top();
                     if !shown_once {
                         shown_once = true;
                         window.set_visible(true);
@@ -2232,6 +2366,7 @@ fn main() {
                     window.set_minimized(false);
                     window_visible.store(true, Ordering::Relaxed);
                     window.set_focus();
+                    raise_snap_overlay_top();
                     let _ = webview.evaluate_script(
                         "window.__stormWindowVisibility && window.__stormWindowVisibility(true);",
                     );
@@ -2274,6 +2409,9 @@ fn main() {
                     let _ = webview.evaluate_script(&format!(
                         "window.__stormWindowState && window.__stormWindowState({{maximized:{next_max}}});"
                     ));
+                }
+                UserEvent::UpdateSnapOverlay(rect) => {
+                    sync_snap_overlay_hwnd(win_hwnd, rect);
                 }
                 UserEvent::DragWindow => {
                     let _ = window.drag_window();
@@ -2391,6 +2529,7 @@ fn main() {
                     let _ = webview.evaluate_script(&script);
                 }
                 UserEvent::ExitApp => {
+                    destroy_snap_overlay();
                     persist_window_geometry(&window, &ctrl);
                     tray_handle.shutdown();
                     *control_flow = ControlFlow::Exit;
@@ -2529,12 +2668,8 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
             let y = msg.payload.get("y").and_then(|v| v.as_i64()).unwrap_or(0).clamp(-32768, 32767) as i32;
             let w = msg.payload.get("w").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 4096) as i32;
             let h = msg.payload.get("h").and_then(|v| v.as_i64()).unwrap_or(0).clamp(0, 4096) as i32;
-            update_snap_max_rect(SnapMaxRect { visible, x, y, w, h });
-            if visible {
-                if let Some(sc) = SUBCLASS_STATE.get() {
-                    install_snap_child_subclasses(sc.root_hwnd);
-                }
-            }
+            let rect = SnapMaxRect { visible, x, y, w, h };
+            let _ = ctrl.proxy.send_event(UserEvent::UpdateSnapOverlay(rect));
         }
         "oauth_start" => {
             ctrl.spawn_oauth_login();
@@ -3572,5 +3707,69 @@ mod shell_tests {
         let pt2 = decode_lparam_screen_pt(pos_packed);
         assert_eq!(pt2.x, 1842);
         assert_eq!(pt2.y, 18);
+    }
+
+    #[test]
+    fn snap_overlay_child_hwnd_returns_htmaxbutton_and_zero_ex_transparent() {
+        ensure_snap_overlay_class();
+        let class_w = to_wide(SNAP_OVERLAY_CLASS_NAME);
+        let static_w = to_wide("STATIC");
+        unsafe {
+            let hinst = GetModuleHandleW(ptr::null());
+            // Hidden offscreen parent window (zero visible UI / zero focus steal, #3052)
+            let parent = CreateWindowExW(
+                0,
+                static_w.as_ptr(),
+                ptr::null(),
+                0,
+                -32000,
+                -32000,
+                300,
+                100,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                hinst,
+                ptr::null(),
+            );
+            assert!(!parent.is_null(), "offscreen test parent HWND must be created");
+
+            let overlay = CreateWindowExW(
+                0,
+                class_w.as_ptr(),
+                ptr::null(),
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                220,
+                6,
+                34,
+                28,
+                parent,
+                ptr::null_mut(),
+                hinst,
+                ptr::null(),
+            );
+            assert!(!overlay.is_null(), "STORM_SNAP_MAX_OVERLAY child HWND must be created");
+
+            // Must NOT set WS_EX_TRANSPARENT (0x20), otherwise Win32 skips same-thread sibling overlay -> WRY_WEBVIEW
+            let ex = GetWindowLongPtrW(overlay, GWL_EXSTYLE) as u32;
+            assert_eq!(ex & 0x20, 0, "overlay must not set WS_EX_TRANSPARENT");
+
+            let ht = SendMessageW(overlay, WM_NCHITTEST, 0, 0);
+            assert_eq!(ht, HTMAXBUTTON as LRESULT, "overlay WM_NCHITTEST must return HTMAXBUTTON (9)");
+
+            let erase = SendMessageW(overlay, WM_ERASEBKGND, 0, 0);
+            assert_eq!(erase, 1, "overlay WM_ERASEBKGND must return 1 to prevent opaque background paint");
+
+            let ncpaint = SendMessageW(overlay, WM_NCPAINT, 0, 0);
+            assert_eq!(ncpaint, 0, "overlay WM_NCPAINT must return 0");
+
+            let ldown = SendMessageW(overlay, WM_NCLBUTTONDOWN, HTMAXBUTTON as WPARAM, 0);
+            assert_eq!(ldown, 0, "overlay WM_NCLBUTTONDOWN(HTMAXBUTTON) must return 0");
+
+            let lup = SendMessageW(overlay, WM_NCLBUTTONUP, HTMAXBUTTON as WPARAM, 0);
+            assert_eq!(lup, 0, "overlay WM_NCLBUTTONUP(HTMAXBUTTON) must return 0");
+
+            let _ = DestroyWindow(overlay);
+            let _ = DestroyWindow(parent);
+        }
     }
 }
