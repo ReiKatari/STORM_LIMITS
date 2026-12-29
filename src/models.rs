@@ -879,9 +879,13 @@ pub struct UpdateInfo {
     pub has_update: bool,
     pub title: String,
     pub notes: String,
+    #[serde(default)]
+    pub alt_notes: String,
     pub download_url: String,
     pub source: String,
     pub asset_name: String,
+    #[serde(default)]
+    pub asset_sha256: String,
     pub checked_at: String,
     pub published_at: String,
     pub asset_size: u64,
@@ -889,12 +893,33 @@ pub struct UpdateInfo {
     pub sgw_download_url: String,
     pub sgw_asset_name: String,
     pub sgw_asset_size: u64,
+    #[serde(default)]
+    pub sgw_asset_sha256: String,
     pub sgw_release_url: String,
     pub github_download_url: String,
     pub github_asset_name: String,
     pub github_asset_size: u64,
+    #[serde(default)]
+    pub github_asset_sha256: String,
     pub github_release_url: String,
+    #[serde(default)]
+    pub is_portable: bool,
     pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateStatePayload {
+    pub stage: String,
+    pub mirror: String,
+    pub downloaded: u64,
+    pub total: u64,
+    pub pct: u8,
+    pub speed_bps: u64,
+    pub eta_secs: Option<u64>,
+    pub error_key: Option<String>,
+    pub error_args: serde_json::Value,
+    pub can_switch_mirror: bool,
+    pub alt_mirror: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -953,11 +978,7 @@ pub enum UserEvent {
         info: Box<UpdateInfo>,
         manual: bool,
     },
-    UpdateProgress {
-        downloaded: u64,
-        total: u64,
-        pct: u8,
-    },
+    UpdateState(Box<UpdateStatePayload>),
     ExitApp,
     InitStatic(Box<StaticBootstrapPayload>),
     PushState(Box<AppStatePayload>),

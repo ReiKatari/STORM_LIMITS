@@ -32,7 +32,7 @@ use tao::window::{Fullscreen, Window, WindowBuilder};
 use tokio::sync::watch;
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    ERROR_ALREADY_EXISTS, GetLastError, GlobalFree, SetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
@@ -53,7 +53,7 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
     EnumChildWindows, EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextW, IsIconic,
@@ -75,8 +75,8 @@ use wry::{DragDropEvent, WebContext, WebViewBuilder};
 use crate::ecosystem::StormDeepLink;
 use crate::models::{
     AccountRecord, AppSettings, AppStatePayload, EcosystemAppInfo, SnapMaxRect,
-    StaticBootstrapPayload, TelemetryPatch, TotpPatch, UpdateInfo, UserEvent, WhenResetData,
-    WindowKind,
+    StaticBootstrapPayload, TelemetryPatch, TotpPatch, UpdateInfo, UpdateStatePayload, UserEvent,
+    WhenResetData, WindowKind,
 };
 use crate::totp::zeroize_string;
 
@@ -835,6 +835,8 @@ struct BackendState {
     last_accounts_refresh: Option<Instant>,
     last_whenreset_refresh: Option<Instant>,
     last_update_info: Option<UpdateInfo>,
+    update_in_progress: bool,
+    update_cancel_flag: Option<Arc<AtomicBool>>,
     startup_notice: Option<(String, String, Value)>,
     cached_telemetry: (u64, u32),
     pending_deep_link: Option<String>,
@@ -860,6 +862,41 @@ fn to_wide(s: &str) -> Vec<u16> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect()
+}
+
+/// Launches the verified StormInstaller `.exe` via `ShellExecuteW` so Windows honors its
+/// `requireAdministrator` manifest cleanly and reports UAC cancellations (`5` / `1223`) accurately.
+fn launch_installer_elevated(installer_path: &Path, args: &str) -> Result<(), u32> {
+    let op = to_wide("open");
+    let file = to_wide(&installer_path.to_string_lossy());
+    let params = to_wide(args);
+    let dir_wide = installer_path
+        .parent()
+        .map(|d| to_wide(&d.to_string_lossy()));
+    let dir_ptr = dir_wide
+        .as_ref()
+        .map(|v| v.as_ptr())
+        .unwrap_or(ptr::null());
+    unsafe {
+        SetLastError(0);
+    }
+    let res = unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            op.as_ptr(),
+            file.as_ptr(),
+            params.as_ptr(),
+            dir_ptr,
+            SW_SHOW,
+        )
+    };
+    let code = res as usize;
+    if code > 32 {
+        Ok(())
+    } else {
+        let last = unsafe { GetLastError() };
+        Err(if last != 0 { last } else { code as u32 })
+    }
 }
 
 fn collect_launch_arg() -> Option<String> {
@@ -1630,72 +1667,280 @@ impl AppController {
         });
     }
 
+    fn emit_update_state(&self, payload: UpdateStatePayload) {
+        let _ = self
+            .proxy
+            .send_event(UserEvent::UpdateState(Box::new(payload)));
+    }
+
+    fn cancel_download_update(&self) {
+        let flag = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.update_cancel_flag.clone()
+        };
+        if let Some(f) = flag {
+            f.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Downloads ONLY from verified mirror URLs cached by `check_for_updates` (no untrusted IPC url_override, P0-401).
     fn spawn_download_update(&self, mirror_choice: Option<String>) {
         let ctrl = self.clone();
         self.rt.spawn(async move {
-            let mut info = match ctrl
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .last_update_info
-                .clone()
-            {
-                Some(i) => i,
-                None => {
-                    ctrl.send_toast_i18n("error", "toast_no_update_metadata", json!({}));
-                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
-                        "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError('No metadata');".to_string(),
-                    ));
+            let (mut info, cancel_flag) = {
+                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                if st.update_in_progress {
                     return;
                 }
+                let Some(cached) = st.last_update_info.clone() else {
+                    drop(st);
+                    ctrl.send_toast_i18n("error", "toast_no_update_metadata", json!({}));
+                    ctrl.emit_update_state(UpdateStatePayload {
+                        stage: "error".to_string(),
+                        mirror: "storm".to_string(),
+                        downloaded: 0,
+                        total: 0,
+                        pct: 0,
+                        speed_bps: 0,
+                        eta_secs: None,
+                        error_key: Some("toast_no_update_metadata".to_string()),
+                        error_args: json!({}),
+                        can_switch_mirror: false,
+                        alt_mirror: None,
+                    });
+                    return;
+                };
+                let flag = Arc::new(AtomicBool::new(false));
+                st.update_in_progress = true;
+                st.update_cancel_flag = Some(Arc::clone(&flag));
+                (cached, flag)
             };
-            match mirror_choice.as_deref() {
-                Some("stormgamesworld") | Some("sgw") if !info.sgw_download_url.is_empty() => {
-                    info.download_url = info.sgw_download_url.clone();
-                    if !info.sgw_asset_name.is_empty() {
-                        info.asset_name = info.sgw_asset_name.clone();
-                    }
-                }
+
+            let normalized_mirror = match mirror_choice.as_deref() {
                 Some("github") if !info.github_download_url.is_empty() => {
                     info.download_url = info.github_download_url.clone();
                     if !info.github_asset_name.is_empty() {
                         info.asset_name = info.github_asset_name.clone();
                     }
+                    if info.github_asset_size > 0 {
+                        info.asset_size = info.github_asset_size;
+                    }
+                    if !info.github_asset_sha256.is_empty() {
+                        info.asset_sha256 = info.github_asset_sha256.clone();
+                    }
+                    "github".to_string()
                 }
-                _ => {}
-            }
-            let proxy_prog = ctrl.proxy.clone();
-            match updater::download_installer(&ctrl.http, &info, move |downloaded, total, pct| {
-                let _ = proxy_prog.send_event(UserEvent::UpdateProgress {
-                    downloaded,
-                    total,
-                    pct,
-                });
-            })
-            .await
-            {
-                Ok(installer_path) => {
-                    if let Err(e) = open::that(&installer_path) {
-                        ctrl.send_toast_i18n(
-                            "error",
-                            "toast_installer_launch_failed",
-                            json!({ "err": e.to_string() }),
-                        );
-                        let _ = ctrl.proxy.send_event(UserEvent::EvalJs(
-                            "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError('Launch failed');".to_string(),
-                        ));
+                Some("stormgamesworld") | Some("sgw") | Some("storm")
+                    if !info.sgw_download_url.is_empty() =>
+                {
+                    info.download_url = info.sgw_download_url.clone();
+                    if !info.sgw_asset_name.is_empty() {
+                        info.asset_name = info.sgw_asset_name.clone();
+                    }
+                    if info.sgw_asset_size > 0 {
+                        info.asset_size = info.sgw_asset_size;
+                    }
+                    if !info.sgw_asset_sha256.is_empty() {
+                        info.asset_sha256 = info.sgw_asset_sha256.clone();
+                    }
+                    "storm".to_string()
+                }
+                _ => {
+                    if !info.sgw_download_url.is_empty() && info.source != "github" {
+                        info.download_url = info.sgw_download_url.clone();
+                        if !info.sgw_asset_name.is_empty() {
+                            info.asset_name = info.sgw_asset_name.clone();
+                        }
+                        if info.sgw_asset_size > 0 {
+                            info.asset_size = info.sgw_asset_size;
+                        }
+                        "storm".to_string()
+                    } else if !info.github_download_url.is_empty() {
+                        info.download_url = info.github_download_url.clone();
+                        if !info.github_asset_name.is_empty() {
+                            info.asset_name = info.github_asset_name.clone();
+                        }
+                        if info.github_asset_size > 0 {
+                            info.asset_size = info.github_asset_size;
+                        }
+                        "github".to_string()
                     } else {
-                        tokio::time::sleep(Duration::from_millis(600)).await;
-                        let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
+                        "storm".to_string()
                     }
                 }
-                Err(e) => {
-                    ctrl.send_toast("error", &e);
-                    let e_json = serde_json::to_string(&e).unwrap_or_else(|_| "\"Error\"".into());
-                    let _ = ctrl.proxy.send_event(UserEvent::EvalJs(format!(
-                        "window.__stormUpdateDownloadError && window.__stormUpdateDownloadError({e_json});"
-                    )));
+            };
+
+            let alt_mirror = if normalized_mirror == "storm" && !info.github_download_url.is_empty()
+            {
+                Some("github".to_string())
+            } else if normalized_mirror == "github" && !info.sgw_download_url.is_empty() {
+                Some("storm".to_string())
+            } else {
+                None
+            };
+
+            ctrl.emit_update_state(UpdateStatePayload {
+                stage: "connecting".to_string(),
+                mirror: normalized_mirror.clone(),
+                downloaded: 0,
+                total: info.asset_size,
+                pct: 0,
+                speed_bps: 0,
+                eta_secs: None,
+                error_key: None,
+                error_args: json!({}),
+                can_switch_mirror: alt_mirror.is_some(),
+                alt_mirror: alt_mirror.clone(),
+            });
+
+            let ctrl_prog = ctrl.clone();
+            let mir_prog = normalized_mirror.clone();
+            let alt_prog = alt_mirror.clone();
+            let dl_res = updater::download_installer(
+                &ctrl.http,
+                &info,
+                Some(normalized_mirror.as_str()),
+                &cancel_flag,
+                move |ev| {
+                    ctrl_prog.emit_update_state(UpdateStatePayload {
+                        stage: ev.stage.to_string(),
+                        mirror: mir_prog.clone(),
+                        downloaded: ev.downloaded,
+                        total: ev.total,
+                        pct: ev.pct,
+                        speed_bps: ev.speed_bps,
+                        eta_secs: ev.eta_secs,
+                        error_key: None,
+                        error_args: json!({}),
+                        can_switch_mirror: alt_prog.is_some(),
+                        alt_mirror: alt_prog.clone(),
+                    });
+                },
+            )
+            .await;
+
+            match dl_res {
+                Ok(installer_path) => {
+                    ctrl.emit_update_state(UpdateStatePayload {
+                        stage: "launching".to_string(),
+                        mirror: normalized_mirror.clone(),
+                        downloaded: info.asset_size,
+                        total: info.asset_size,
+                        pct: 100,
+                        speed_bps: 0,
+                        eta_secs: Some(0),
+                        error_key: None,
+                        error_args: json!({}),
+                        can_switch_mirror: false,
+                        alt_mirror: None,
+                    });
+
+                    let current_dir = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                    let args = updater::build_installer_launch_args(
+                        storage::is_portable_mode(),
+                        current_dir.as_deref(),
+                    );
+                    let launch_path = installer_path.clone();
+                    let launch_args = args.clone();
+                    let launch_res = tokio::task::spawn_blocking(move || {
+                        launch_installer_elevated(&launch_path, &launch_args)
+                    })
+                    .await
+                    .unwrap_or(Err(1));
+
+                    match launch_res {
+                        Ok(()) => {
+                            ctrl.emit_update_state(UpdateStatePayload {
+                                stage: "restarting".to_string(),
+                                mirror: normalized_mirror.clone(),
+                                downloaded: info.asset_size,
+                                total: info.asset_size,
+                                pct: 100,
+                                speed_bps: 0,
+                                eta_secs: Some(0),
+                                error_key: None,
+                                error_args: json!({}),
+                                can_switch_mirror: false,
+                                alt_mirror: None,
+                            });
+                            tokio::time::sleep(Duration::from_millis(650)).await;
+                            {
+                                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                                st.update_in_progress = false;
+                                st.update_cancel_flag = None;
+                            }
+                            let _ = ctrl.proxy.send_event(UserEvent::ExitApp);
+                        }
+                        Err(code) => {
+                            {
+                                let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                                st.update_in_progress = false;
+                                st.update_cancel_flag = None;
+                            }
+                            let (err_key, err_args) = if code == 5 || code == 1223 {
+                                ("update_err_uac_cancelled", json!({}))
+                            } else {
+                                ("update_err_launch", json!({ "code": code }))
+                            };
+                            ctrl.send_toast_i18n("error", err_key, err_args.clone());
+                            ctrl.emit_update_state(UpdateStatePayload {
+                                stage: "error".to_string(),
+                                mirror: normalized_mirror.clone(),
+                                downloaded: info.asset_size,
+                                total: info.asset_size,
+                                pct: 100,
+                                speed_bps: 0,
+                                eta_secs: None,
+                                error_key: Some(err_key.to_string()),
+                                error_args: err_args,
+                                can_switch_mirror: false,
+                                alt_mirror: None,
+                            });
+                        }
+                    }
+                }
+                Err(updater::UpdateDownloadError::Cancelled) => {
+                    {
+                        let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                        st.update_in_progress = false;
+                        st.update_cancel_flag = None;
+                    }
+                    ctrl.emit_update_state(UpdateStatePayload {
+                        stage: "cancelled".to_string(),
+                        mirror: normalized_mirror,
+                        downloaded: 0,
+                        total: info.asset_size,
+                        pct: 0,
+                        speed_bps: 0,
+                        eta_secs: None,
+                        error_key: Some("update_stage_cancelled".to_string()),
+                        error_args: json!({}),
+                        can_switch_mirror: false,
+                        alt_mirror: None,
+                    });
+                }
+                Err(updater::UpdateDownloadError::Failed { key, args }) => {
+                    {
+                        let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
+                        st.update_in_progress = false;
+                        st.update_cancel_flag = None;
+                    }
+                    ctrl.send_toast_i18n("error", key, args.clone());
+                    ctrl.emit_update_state(UpdateStatePayload {
+                        stage: "error".to_string(),
+                        mirror: normalized_mirror,
+                        downloaded: 0,
+                        total: info.asset_size,
+                        pct: 0,
+                        speed_bps: 0,
+                        eta_secs: None,
+                        error_key: Some(key.to_string()),
+                        error_args: args,
+                        can_switch_mirror: alt_mirror.is_some(),
+                        alt_mirror,
+                    });
                 }
             }
         });
@@ -2051,6 +2296,8 @@ fn main() {
         last_accounts_refresh: None,
         last_whenreset_refresh: None,
         last_update_info: None,
+        update_in_progress: false,
+        update_cancel_flag: None,
         startup_notice,
         cached_telemetry: initial_telemetry,
         pending_deep_link: launch_arg,
@@ -2737,15 +2984,13 @@ fn main() {
                         let _ = webview.evaluate_script(&script);
                     }
                 }
-                UserEvent::UpdateProgress {
-                    downloaded,
-                    total,
-                    pct,
-                } => {
-                    let script = format!(
-                        "window.__stormOnUpdateProgress && window.__stormOnUpdateProgress({downloaded}, {total}, {pct});"
-                    );
-                    let _ = webview.evaluate_script(&script);
+                UserEvent::UpdateState(payload) => {
+                    if let Ok(json) = serde_json::to_string(&*payload) {
+                        let script = format!(
+                            "window.__stormOnUpdateState && window.__stormOnUpdateState({json});"
+                        );
+                        let _ = webview.evaluate_script(&script);
+                    }
                 }
                 UserEvent::ExitApp => {
                     destroy_snap_overlay();
@@ -3874,6 +4119,9 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 .and_then(|x| x.as_str())
                 .map(|s| s.trim().to_ascii_lowercase());
             ctrl.spawn_download_update(mirror);
+        }
+        "cancel_update" => {
+            ctrl.cancel_download_update();
         }
         "skip_update_version" => {
             if let Some(ver) = msg.payload.get("version").and_then(|x| x.as_str()) {

@@ -437,7 +437,35 @@
     "rec_reason_start_five_hour": "5h-Timer nicht gestartet - jetzt nutzen, um Reset zu starten",
     "rec_reason_soonest_reset": "Nächster Reset in {time}",
     "rec_reason_use_soonest": "Zuerst nutzen, bevor das Kontingent verfällt",
-    "tip_compact_exit": "Kompaktmodus verlassen"
+    "tip_compact_exit": "Kompaktmodus verlassen",
+    "update_checking": "Prüfung läuft...",
+    "update_step_download": "Herunterladen",
+    "update_step_verify": "Prüfen",
+    "update_step_install": "Installieren",
+    "update_stage_connecting": "Verbindung zum Server wird hergestellt...",
+    "update_stage_downloading": "Update wird heruntergeladen...",
+    "update_stage_verifying": "SHA-256 und STORM-Signatur werden geprüft...",
+    "update_stage_launching": "Installer wird gestartet...",
+    "update_stage_restarting": "Installer gestartet. STORM LIMITS wird automatisch geschlossen, aktualisiert und neu gestartet.",
+    "update_stage_cancelled": "Update-Download abgebrochen",
+    "update_try_other_mirror": "{mirror} versuchen",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Download blockiert: nicht vertrauenswürdige Update-URL",
+    "update_err_invalid_asset": "Ungültiger Dateiname des Update-Pakets",
+    "update_err_network": "Netzwerkfehler beim Herunterladen des Updates: {err}",
+    "update_err_http": "Update-Server hat HTTP {code} zurückgegeben",
+    "update_err_size_cap": "Update-Paket überschreitet das Sicherheitslimit (300 MB)",
+    "update_err_io": "Update-Datei konnte nicht auf den Datenträger geschrieben werden: {err}",
+    "update_err_sha_missing": "SHA-256-Prüfsumme zur Überprüfung des Update-Pakets fehlt",
+    "update_err_sha_mismatch": "SHA-256-Prüfsumme des heruntergeladenen Updates stimmt nicht überein",
+    "update_err_signature": "Authenticode-Signaturprüfung (STORM TEAM) fehlgeschlagen",
+    "update_err_uac_cancelled": "Start des Installers abgebrochen (bestätigen Sie die UAC-Abfrage, um das Update zu installieren)",
+    "update_err_launch": "Update-Installer konnte nicht gestartet werden (Code {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "Noch {time}",
+    "update_cancel_download": "Download abbrechen",
+    "update_cached_verified": "Verifizierter Installer bereit zum Start"
   },
   "en": {
     "subtitle": "Antigravity Gemini Reset Tracker",
@@ -790,7 +818,35 @@
     "rec_reason_start_five_hour": "5h timer not started - use now to start reset",
     "rec_reason_soonest_reset": "Soonest reset in {time}",
     "rec_reason_use_soonest": "Use first before quota expires",
-    "tip_compact_exit": "Exit compact mode"
+    "tip_compact_exit": "Exit compact mode",
+    "update_checking": "Checking...",
+    "update_step_download": "Download",
+    "update_step_verify": "Verify",
+    "update_step_install": "Install",
+    "update_stage_connecting": "Connecting to server...",
+    "update_stage_downloading": "Downloading update...",
+    "update_stage_verifying": "Verifying SHA-256 and STORM signature...",
+    "update_stage_launching": "Launching installer...",
+    "update_stage_restarting": "Installer started. STORM LIMITS will close, update, and reopen automatically.",
+    "update_stage_cancelled": "Update download cancelled",
+    "update_try_other_mirror": "Try {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Download blocked: untrusted update source URL",
+    "update_err_invalid_asset": "Invalid update package filename",
+    "update_err_network": "Network error while downloading update: {err}",
+    "update_err_http": "Update server returned HTTP {code}",
+    "update_err_size_cap": "Update package exceeds safety limit (300 MB)",
+    "update_err_io": "Failed to write update file to disk: {err}",
+    "update_err_sha_missing": "Missing SHA-256 checksum to verify update package",
+    "update_err_sha_mismatch": "Downloaded update SHA-256 checksum mismatch",
+    "update_err_signature": "Authenticode (STORM TEAM) signature verification failed",
+    "update_err_uac_cancelled": "Installer launch cancelled (approve the UAC prompt to install the update)",
+    "update_err_launch": "Failed to launch update installer (code {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "{time} left",
+    "update_cancel_download": "Cancel download",
+    "update_cached_verified": "Verified installer ready to launch"
   },
   "es": {
     "subtitle": "Monitor de reinicios Gemini en Antigravity",
@@ -1143,7 +1199,35 @@
     "rec_reason_start_five_hour": "Temporizador 5h sin iniciar - úsalo ahora para iniciar el reinicio",
     "rec_reason_soonest_reset": "Próximo reinicio en {time}",
     "rec_reason_use_soonest": "Usar primero antes de que expire la cuota",
-    "tip_compact_exit": "Salir del modo compacto"
+    "tip_compact_exit": "Salir del modo compacto",
+    "update_checking": "Comprobando...",
+    "update_step_download": "Descargar",
+    "update_step_verify": "Verificar",
+    "update_step_install": "Instalar",
+    "update_stage_connecting": "Conectando con el servidor...",
+    "update_stage_downloading": "Descargando actualización...",
+    "update_stage_verifying": "Verificando SHA-256 y firma de STORM...",
+    "update_stage_launching": "Iniciando instalador...",
+    "update_stage_restarting": "Instalador iniciado. STORM LIMITS se cerrará, actualizará y volverá a abrirse automáticamente.",
+    "update_stage_cancelled": "Descarga de la actualización cancelada",
+    "update_try_other_mirror": "Probar {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Descarga bloqueada: URL de origen de actualización no confiable",
+    "update_err_invalid_asset": "Nombre de archivo del paquete de actualización no válido",
+    "update_err_network": "Error de red al descargar la actualización: {err}",
+    "update_err_http": "El servidor de actualizaciones devolvió HTTP {code}",
+    "update_err_size_cap": "El paquete de actualización supera el límite seguro (300 MB)",
+    "update_err_io": "No se pudo escribir el archivo de actualización en el disco: {err}",
+    "update_err_sha_missing": "Falta la suma de verificación SHA-256 para verificar el paquete de actualización",
+    "update_err_sha_mismatch": "La suma de verificación SHA-256 de la actualización descargada no coincide",
+    "update_err_signature": "Error al verificar la firma Authenticode (STORM TEAM)",
+    "update_err_uac_cancelled": "Inicio del instalador cancelado (aprueba el aviso de UAC para instalar la actualización)",
+    "update_err_launch": "No se pudo iniciar el instalador de la actualización (código {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "{time} restantes",
+    "update_cancel_download": "Cancelar descarga",
+    "update_cached_verified": "Instalador verificado listo para iniciar"
   },
   "fr": {
     "subtitle": "Suivi des réinitialisations Gemini dans Antigravity",
@@ -1496,7 +1580,35 @@
     "rec_reason_start_five_hour": "Minuteur 5h non démarré - utilisez-le pour lancer le reset",
     "rec_reason_soonest_reset": "Prochain reset dans {time}",
     "rec_reason_use_soonest": "À utiliser en priorité avant expiration du quota",
-    "tip_compact_exit": "Quitter le mode compact"
+    "tip_compact_exit": "Quitter le mode compact",
+    "update_checking": "Vérification...",
+    "update_step_download": "Télécharger",
+    "update_step_verify": "Vérifier",
+    "update_step_install": "Installer",
+    "update_stage_connecting": "Connexion au serveur...",
+    "update_stage_downloading": "Téléchargement de la mise à jour...",
+    "update_stage_verifying": "Vérification SHA-256 et signature STORM...",
+    "update_stage_launching": "Lancement de l'installateur...",
+    "update_stage_restarting": "Installateur lancé. STORM LIMITS va se fermer, se mettre à jour et se rouvrir automatiquement.",
+    "update_stage_cancelled": "Téléchargement de la mise à jour annulé",
+    "update_try_other_mirror": "Essayer {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Téléchargement bloqué : URL source de mise à jour non fiable",
+    "update_err_invalid_asset": "Nom de fichier du paquet de mise à jour invalide",
+    "update_err_network": "Erreur réseau lors du téléchargement de la mise à jour : {err}",
+    "update_err_http": "Le serveur de mise à jour a renvoyé HTTP {code}",
+    "update_err_size_cap": "Le paquet de mise à jour dépasse la limite de sécurité (300 Mo)",
+    "update_err_io": "Impossible d'écrire le fichier de mise à jour sur le disque : {err}",
+    "update_err_sha_missing": "Somme de contrôle SHA-256 manquante pour vérifier le paquet de mise à jour",
+    "update_err_sha_mismatch": "La somme de contrôle SHA-256 de la mise à jour téléchargée ne correspond pas",
+    "update_err_signature": "Échec de la vérification de la signature Authenticode (STORM TEAM)",
+    "update_err_uac_cancelled": "Lancement de l'installateur annulé (approuvez l'invite UAC pour installer la mise à jour)",
+    "update_err_launch": "Impossible de lancer l'installateur de mise à jour (code {code})",
+    "update_speed_unit": "Mo/s",
+    "update_speed_kb_unit": "Ko/s",
+    "update_eta_label": "{time} restant",
+    "update_cancel_download": "Annuler le téléchargement",
+    "update_cached_verified": "Installateur vérifié prêt à être lancé"
   },
   "it": {
     "subtitle": "Monitor reset Gemini in Antigravity",
@@ -1849,7 +1961,35 @@
     "rec_reason_start_five_hour": "Timer 5h non avviato - usa ora per avviare il reset",
     "rec_reason_soonest_reset": "Prossimo reset tra {time}",
     "rec_reason_use_soonest": "Usa per primo prima che la quota scada",
-    "tip_compact_exit": "Esci dalla modalità compatta"
+    "tip_compact_exit": "Esci dalla modalità compatta",
+    "update_checking": "Controllo...",
+    "update_step_download": "Scarica",
+    "update_step_verify": "Verifica",
+    "update_step_install": "Installa",
+    "update_stage_connecting": "Connessione al server...",
+    "update_stage_downloading": "Download dell'aggiornamento...",
+    "update_stage_verifying": "Verifica SHA-256 e firma STORM...",
+    "update_stage_launching": "Avvio del programma di installazione...",
+    "update_stage_restarting": "Programma di installazione avviato. STORM LIMITS si chiuderà, si aggiornerà e si riaprirà automaticamente.",
+    "update_stage_cancelled": "Download dell'aggiornamento annullato",
+    "update_try_other_mirror": "Prova {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Download bloccato: URL sorgente di aggiornamento non attendibile",
+    "update_err_invalid_asset": "Nome file del pacchetto di aggiornamento non valido",
+    "update_err_network": "Errore di rete durante il download dell'aggiornamento: {err}",
+    "update_err_http": "Il server di aggiornamento ha restituito HTTP {code}",
+    "update_err_size_cap": "Il pacchetto di aggiornamento supera il limite di sicurezza (300 MB)",
+    "update_err_io": "Impossibile scrivere il file di aggiornamento su disco: {err}",
+    "update_err_sha_missing": "Checksum SHA-256 mancante per verificare il pacchetto di aggiornamento",
+    "update_err_sha_mismatch": "Checksum SHA-256 dell'aggiornamento scaricato non corrispondente",
+    "update_err_signature": "Verifica della firma Authenticode (STORM TEAM) non riuscita",
+    "update_err_uac_cancelled": "Avvio del programma di installazione annullato (approva la richiesta UAC per installare l'aggiornamento)",
+    "update_err_launch": "Impossibile avviare il programma di installazione dell'aggiornamento (codice {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "{time} rimanenti",
+    "update_cancel_download": "Annulla download",
+    "update_cached_verified": "Programma di installazione verificato pronto all'avvio"
   },
   "pt-BR": {
     "subtitle": "Rastreador de resets Gemini no Antigravity",
@@ -2202,7 +2342,35 @@
     "rec_reason_start_five_hour": "Timer 5h não iniciado - use agora para iniciar o reset",
     "rec_reason_soonest_reset": "Próximo reset em {time}",
     "rec_reason_use_soonest": "Usar primeiro antes que a cota expire",
-    "tip_compact_exit": "Sair do modo compacto"
+    "tip_compact_exit": "Sair do modo compacto",
+    "update_checking": "Verificando...",
+    "update_step_download": "Baixar",
+    "update_step_verify": "Verificar",
+    "update_step_install": "Instalar",
+    "update_stage_connecting": "Conectando ao servidor...",
+    "update_stage_downloading": "Baixando atualização...",
+    "update_stage_verifying": "Verificando SHA-256 e assinatura STORM...",
+    "update_stage_launching": "Iniciando instalador...",
+    "update_stage_restarting": "Instalador iniciado. O STORM LIMITS será fechado, atualizado e reaberto automaticamente.",
+    "update_stage_cancelled": "Download da atualização cancelado",
+    "update_try_other_mirror": "Tentar {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Download bloqueado: URL de origem da atualização não confiável",
+    "update_err_invalid_asset": "Nome de arquivo do pacote de atualização inválido",
+    "update_err_network": "Erro de rede ao baixar a atualização: {err}",
+    "update_err_http": "O servidor de atualização retornou HTTP {code}",
+    "update_err_size_cap": "O pacote de atualização excede o limite de segurança (300 MB)",
+    "update_err_io": "Falha ao gravar o arquivo de atualização no disco: {err}",
+    "update_err_sha_missing": "Soma de verificação SHA-256 ausente para validar o pacote de atualização",
+    "update_err_sha_mismatch": "A soma de verificação SHA-256 da atualização baixada não confere",
+    "update_err_signature": "Falha na verificação da assinatura Authenticode (STORM TEAM)",
+    "update_err_uac_cancelled": "Inicialização do instalador cancelada (aprove o aviso do UAC para instalar a atualização)",
+    "update_err_launch": "Falha ao iniciar o instalador da atualização (código {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "{time} restantes",
+    "update_cancel_download": "Cancelar download",
+    "update_cached_verified": "Instalador verificado pronto para iniciar"
   },
   "vi": {
     "subtitle": "Theo dõi đặt lại giới hạn Gemini trong Antigravity",
@@ -2555,7 +2723,35 @@
     "rec_reason_start_five_hour": "Bộ đếm 5h chưa bắt đầu - hãy dùng ngay để bắt đầu đặt lại",
     "rec_reason_soonest_reset": "Đặt lại gần nhất sau {time}",
     "rec_reason_use_soonest": "Dùng trước khi hạn mức hết hạn",
-    "tip_compact_exit": "Thoát chế độ gọn"
+    "tip_compact_exit": "Thoát chế độ gọn",
+    "update_checking": "Đang kiểm tra...",
+    "update_step_download": "Tải xuống",
+    "update_step_verify": "Xác minh",
+    "update_step_install": "Cài đặt",
+    "update_stage_connecting": "Đang kết nối tới máy chủ...",
+    "update_stage_downloading": "Đang tải bản cập nhật...",
+    "update_stage_verifying": "Đang xác minh SHA-256 và chữ ký STORM...",
+    "update_stage_launching": "Đang khởi chạy trình cài đặt...",
+    "update_stage_restarting": "Trình cài đặt đã khởi chạy. STORM LIMITS sẽ tự động đóng, cập nhật và mở lại.",
+    "update_stage_cancelled": "Đã hủy tải bản cập nhật",
+    "update_try_other_mirror": "Thử {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Đã chặn tải xuống: URL nguồn cập nhật không đáng tin cậy",
+    "update_err_invalid_asset": "Tên tệp gói cập nhật không hợp lệ",
+    "update_err_network": "Lỗi mạng khi tải bản cập nhật: {err}",
+    "update_err_http": "Máy chủ cập nhật trả về mã HTTP {code}",
+    "update_err_size_cap": "Gói cập nhật vượt quá giới hạn an toàn (300 MB)",
+    "update_err_io": "Không thể ghi tệp cập nhật vào ổ đĩa: {err}",
+    "update_err_sha_missing": "Thiếu mã kiểm tra SHA-256 để xác minh gói cập nhật",
+    "update_err_sha_mismatch": "Mã kiểm tra SHA-256 của bản cập nhật đã tải không khớp",
+    "update_err_signature": "Xác minh chữ ký Authenticode (STORM TEAM) thất bại",
+    "update_err_uac_cancelled": "Đã hủy khởi chạy trình cài đặt (hãy chấp thuận lời nhắc UAC để cài đặt bản cập nhật)",
+    "update_err_launch": "Không thể khởi chạy trình cài đặt cập nhật (mã {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "Còn {time}",
+    "update_cancel_download": "Hủy tải xuống",
+    "update_cached_verified": "Trình cài đặt đã xác minh sẵn sàng khởi chạy"
   },
   "be": {
     "subtitle": "Трэкер скідаў Gemini у Antigravity",
@@ -2908,7 +3104,35 @@
     "rec_reason_start_five_hour": "Таймер 5г не пачаты - пачніце, каб пайшоў скід",
     "rec_reason_soonest_reset": "Бліжэйшы скід праз {time}",
     "rec_reason_use_soonest": "Выкарыстаць у першую чаргу",
-    "tip_compact_exit": "Выйсці з кампактнага рэжыму"
+    "tip_compact_exit": "Выйсці з кампактнага рэжыму",
+    "update_checking": "Праверка...",
+    "update_step_download": "Спампаваць",
+    "update_step_verify": "Праверыць",
+    "update_step_install": "Усталяваць",
+    "update_stage_connecting": "Падключэнне да сервера...",
+    "update_stage_downloading": "Спампоўка абнаўлення...",
+    "update_stage_verifying": "Праверка SHA-256 і подпісу STORM...",
+    "update_stage_launching": "Запуск усталявальніка...",
+    "update_stage_restarting": "Усталявальнік запушчаны. STORM LIMITS закрыецца, абновіцца і адкрыецца зноў аўтаматычна.",
+    "update_stage_cancelled": "Спампоўка абнаўлення адменена",
+    "update_try_other_mirror": "Паспрабаваць {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Спампоўка заблакіравана: ненадзейны URL крыніцы абнаўлення",
+    "update_err_invalid_asset": "Няправільная назва файла пакета абнаўлення",
+    "update_err_network": "Сеткавая памылка пры спампоўцы абнаўлення: {err}",
+    "update_err_http": "Сервер абнаўленняў вярнуў HTTP {code}",
+    "update_err_size_cap": "Пакет абнаўлення перавышае бяспечны ліміт (300 МБ)",
+    "update_err_io": "Не атрымалася запісаць файл абнаўлення на дыск: {err}",
+    "update_err_sha_missing": "Адсутнічае кантрольная сума SHA-256 для праверкі пакета абнаўлення",
+    "update_err_sha_mismatch": "Кантрольная сума SHA-256 спампаванага абнаўлення не супадае",
+    "update_err_signature": "Памылка праверкі подпісу Authenticode (STORM TEAM)",
+    "update_err_uac_cancelled": "Запуск усталявальніка адменены (пацвердзіце запыт UAC, каб усталяваць абнаўленне)",
+    "update_err_launch": "Не атрымалася запусціць усталявальнік абнаўлення (код {code})",
+    "update_speed_unit": "МБ/с",
+    "update_speed_kb_unit": "КБ/с",
+    "update_eta_label": "Засталося {time}",
+    "update_cancel_download": "Адмяніць спампоўку",
+    "update_cached_verified": "Правераны ўсталявальнік гатовы да запуску"
   },
   "ru": {
     "subtitle": "Трекер сбросов Gemini в Antigravity",
@@ -3261,7 +3485,35 @@
     "rec_reason_start_five_hour": "Таймер 5ч не начат - начните, чтобы пошёл сброс",
     "rec_reason_soonest_reset": "Ближайший сброс через {time}",
     "rec_reason_use_soonest": "Использовать в первую очередь",
-    "tip_compact_exit": "Выйти из компактного режима"
+    "tip_compact_exit": "Выйти из компактного режима",
+    "update_checking": "Проверка...",
+    "update_step_download": "Загрузка",
+    "update_step_verify": "Проверка",
+    "update_step_install": "Установка",
+    "update_stage_connecting": "Подключение к серверу...",
+    "update_stage_downloading": "Загрузка обновления...",
+    "update_stage_verifying": "Проверка SHA-256 и подписи STORM...",
+    "update_stage_launching": "Запуск установщика...",
+    "update_stage_restarting": "Установщик запущен. STORM LIMITS закроется, обновится и откроется автоматически.",
+    "update_stage_cancelled": "Загрузка обновления отменена",
+    "update_try_other_mirror": "Попробовать {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Загрузка отклонена: недоверенный адрес источника обновления",
+    "update_err_invalid_asset": "Некорректный файл пакета обновления",
+    "update_err_network": "Ошибка сети при загрузке обновления: {err}",
+    "update_err_http": "Сервер обновлений вернул ошибку HTTP {code}",
+    "update_err_size_cap": "Пакет обновления превышает лимит безопасности (300 МБ)",
+    "update_err_io": "Ошибка записи файла обновления на диск: {err}",
+    "update_err_sha_missing": "Отсутствует контрольная сумма SHA-256 для проверки пакета",
+    "update_err_sha_mismatch": "Контрольная сумма SHA-256 скачанного файла не совпала",
+    "update_err_signature": "Подпись Authenticode (STORM TEAM) не прошла проверку",
+    "update_err_uac_cancelled": "Запуск установщика отменён (подтвердите запрос UAC для установки обновления)",
+    "update_err_launch": "Не удалось запустить установщик обновления (код {code})",
+    "update_speed_unit": "МБ/с",
+    "update_speed_kb_unit": "КБ/с",
+    "update_eta_label": "осталось {time}",
+    "update_cancel_download": "Отменить загрузку",
+    "update_cached_verified": "Проверенный установщик готов к запуску"
   },
   "uk": {
     "subtitle": "Трекер скидань Gemini в Antigravity",
@@ -3614,7 +3866,35 @@
     "rec_reason_start_five_hour": "Таймер 5г не розпочато - почніть, щоб пішло скидання",
     "rec_reason_soonest_reset": "Найближче скидання через {time}",
     "rec_reason_use_soonest": "Використати в першу чергу",
-    "tip_compact_exit": "Вийти з компактного режиму"
+    "tip_compact_exit": "Вийти з компактного режиму",
+    "update_checking": "Перевірка...",
+    "update_step_download": "Завантаження",
+    "update_step_verify": "Перевірка",
+    "update_step_install": "Встановлення",
+    "update_stage_connecting": "Підключення до сервера...",
+    "update_stage_downloading": "Завантаження оновлення...",
+    "update_stage_verifying": "Перевірка SHA-256 та підпису STORM...",
+    "update_stage_launching": "Запуск інсталятора...",
+    "update_stage_restarting": "Інсталятор запущено. STORM LIMITS закриється, оновиться та відкриється автоматично.",
+    "update_stage_cancelled": "Завантаження оновлення скасовано",
+    "update_try_other_mirror": "Спробувати {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "Завантаження відхилено: недовірена адреса джерела оновлення",
+    "update_err_invalid_asset": "Некоректний файл пакета оновлення",
+    "update_err_network": "Помилка мережі під час завантаження оновлення: {err}",
+    "update_err_http": "Сервер оновлень повернув помилку HTTP {code}",
+    "update_err_size_cap": "Пакет оновлення перевищує ліміт безпеки (300 МБ)",
+    "update_err_io": "Помилка запису файлу оновлення на диск: {err}",
+    "update_err_sha_missing": "Відсутня контрольна сума SHA-256 для перевірки пакета",
+    "update_err_sha_mismatch": "Контрольна сума SHA-256 завантаженого файлу не збіглася",
+    "update_err_signature": "Підпис Authenticode (STORM TEAM) не пройшов перевірку",
+    "update_err_uac_cancelled": "Запуск інсталятора скасовано (підтвердьте запит UAC для встановлення оновлення)",
+    "update_err_launch": "Не вдалося запустити інсталятор оновлення (код {code})",
+    "update_speed_unit": "МБ/с",
+    "update_speed_kb_unit": "КБ/с",
+    "update_eta_label": "залишилося {time}",
+    "update_cancel_download": "Скасувати завантаження",
+    "update_cached_verified": "Перевірений інсталятор готовий до запуску"
   },
   "ur": {
     "subtitle": "Antigravity میں Gemini کی حدود کا ٹریکر",
@@ -3967,7 +4247,35 @@
     "rec_reason_start_five_hour": "5 گھنٹے کا ٹائمر شروع نہیں ہوا - ری سیٹ شروع کرنے کے لیے ابھی استعمال کریں",
     "rec_reason_soonest_reset": "قریب ترین ری سیٹ {time} میں",
     "rec_reason_use_soonest": "کوٹہ ختم ہونے سے پہلے استعمال کریں",
-    "tip_compact_exit": "کمپیکٹ موڈ سے باہر نکلیں"
+    "tip_compact_exit": "کمپیکٹ موڈ سے باہر نکلیں",
+    "update_checking": "جانچ ہو رہی ہے...",
+    "update_step_download": "ڈاؤن لوڈ",
+    "update_step_verify": "تصدیق",
+    "update_step_install": "انسٹالیشن",
+    "update_stage_connecting": "سرور سے رابطہ ہو رہا ہے...",
+    "update_stage_downloading": "اپ ڈیٹ ڈاؤن لوڈ ہو رہا ہے...",
+    "update_stage_verifying": "SHA-256 اور STORM دستخط کی تصدیق ہو رہی ہے...",
+    "update_stage_launching": "انسٹالر چلایا جا رہا ہے...",
+    "update_stage_restarting": "انسٹالر چل گیا ہے۔ STORM LIMITS بند ہو کر خودکار طریقے سے اپ ڈیٹ اور دوبارہ کھل جائے گا۔",
+    "update_stage_cancelled": "اپ ڈیٹ ڈاؤن لوڈ منسوخ کر دیا گیا",
+    "update_try_other_mirror": "{mirror} آزمائیں",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "ڈاؤن لوڈ مسترد: اپ ڈیٹ ماخذ کا پتہ قابلِ اعتماد نہیں ہے",
+    "update_err_invalid_asset": "اپ ڈیٹ پیکج کی فائل درست نہیں ہے",
+    "update_err_network": "اپ ڈیٹ ڈاؤن لوڈ کے دوران نیٹ ورک خرابی: {err}",
+    "update_err_http": "اپ ڈیٹ سرور نے HTTP {code} خرابی واپس کی",
+    "update_err_size_cap": "اپ ڈیٹ پیکج حفاظتی حد (300 MB) سے زیادہ ہے",
+    "update_err_io": "ڈسک پر اپ ڈیٹ فائل لکھنے میں خرابی: {err}",
+    "update_err_sha_missing": "پیکج کی تصدیق کے لیے SHA-256 چیک سم موجود نہیں ہے",
+    "update_err_sha_mismatch": "ڈاؤن لوڈ کردہ فائل کا SHA-256 چیک سم مطابقت نہیں رکھتا",
+    "update_err_signature": "Authenticode (STORM TEAM) دستخط کی تصدیق ناکام ہو گئی",
+    "update_err_uac_cancelled": "انسٹالر چلانا منسوخ ہو گیا (اپ ڈیٹ انسٹال کرنے کے لیے UAC درخواست کی منظوری دیں)",
+    "update_err_launch": "اپ ڈیٹ انسٹالر چلانے میں ناکامی (کوڈ {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "باقی {time}",
+    "update_cancel_download": "ڈاؤن لوڈ منسوخ کریں",
+    "update_cached_verified": "تصدیق شدہ انسٹالر چلانے کے لیے تیار ہے"
   },
   "ar": {
     "subtitle": "متتبع إعادة تعيين حدود Gemini في Antigravity",
@@ -4320,7 +4628,35 @@
     "rec_reason_start_five_hour": "مؤقت 5 ساعات لم يبدأ - استخدمه الآن لبدء إعادة التعيين",
     "rec_reason_soonest_reset": "أقرب إعادة تعيين خلال {time}",
     "rec_reason_use_soonest": "استخدمه أولاً قبل انتهاء الحصة",
-    "tip_compact_exit": "الخروج من الوضع المضغوط"
+    "tip_compact_exit": "الخروج من الوضع المضغوط",
+    "update_checking": "جارٍ التحقق...",
+    "update_step_download": "التنزيل",
+    "update_step_verify": "التحقق",
+    "update_step_install": "التثبيت",
+    "update_stage_connecting": "جارٍ الاتصال بالخادم...",
+    "update_stage_downloading": "جارٍ تنزيل التحديث...",
+    "update_stage_verifying": "جارٍ التحقق من SHA-256 وتوقيع STORM...",
+    "update_stage_launching": "جارٍ تشغيل المثبت...",
+    "update_stage_restarting": "تم تشغيل المثبت. سيُغلق STORM LIMITS ويتحدث ويعاد فتحه تلقائياً.",
+    "update_stage_cancelled": "تم إلغاء تنزيل التحديث",
+    "update_try_other_mirror": "جرّب {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "تم رفض التنزيل: عنوان مصدر التحديث غير موثوق",
+    "update_err_invalid_asset": "ملف حزمة التحديث غير صالح",
+    "update_err_network": "خطأ في الشبكة أثناء تنزيل التحديث: {err}",
+    "update_err_http": "أرجع خادم التحديثات خطأ HTTP {code}",
+    "update_err_size_cap": "تتجاوز حزمة التحديث حد الأمان (300 ميجابايت)",
+    "update_err_io": "خطأ في كتابة ملف التحديث على القرص: {err}",
+    "update_err_sha_missing": "المجموع الاختباري SHA-256 للتحقق من الحزمة مفقود",
+    "update_err_sha_mismatch": "لم يتطابق المجموع الاختباري SHA-256 للملف الذي تم تنزيله",
+    "update_err_signature": "فشل التحقق من توقيع Authenticode (STORM TEAM)",
+    "update_err_uac_cancelled": "تم إلغاء تشغيل المثبت (يرجى تأكيد طلب UAC لتثبيت التحديث)",
+    "update_err_launch": "تعذر تشغيل مثبت التحديث (الرمز {code})",
+    "update_speed_unit": "م.ب/ث",
+    "update_speed_kb_unit": "ك.ب/ث",
+    "update_eta_label": "المتبقي {time}",
+    "update_cancel_download": "إلغاء التنزيل",
+    "update_cached_verified": "المثبت الموثق جاهز للتشغيل"
   },
   "hi": {
     "subtitle": "Antigravity में Gemini सीमा रीसेट ट्रैकर",
@@ -4673,7 +5009,35 @@
     "rec_reason_start_five_hour": "5-घंटे का टाइमर शुरू नहीं हुआ - रीसेट शुरू करने के लिए अभी उपयोग करें",
     "rec_reason_soonest_reset": "निकटतम रीसेट {time} में",
     "rec_reason_use_soonest": "कोटा समाप्त होने से पहले उपयोग करें",
-    "tip_compact_exit": "कॉम्पैक्ट मोड से बाहर निकलें"
+    "tip_compact_exit": "कॉम्पैक्ट मोड से बाहर निकलें",
+    "update_checking": "जांच हो रही है...",
+    "update_step_download": "डाउनलोड",
+    "update_step_verify": "सत्यापन",
+    "update_step_install": "इंस्टॉल",
+    "update_stage_connecting": "सर्वर से कनेक्ट हो रहा है...",
+    "update_stage_downloading": "अपडेट डाउनलोड हो रहा है...",
+    "update_stage_verifying": "SHA-256 और STORM हस्ताक्षर सत्यापित हो रहे हैं...",
+    "update_stage_launching": "इंस्टॉलर शुरू हो रहा है...",
+    "update_stage_restarting": "इंस्टॉलर शुरू हो गया है। STORM LIMITS बंद होकर अपडेट होगा और स्वतः पुनः खुलेगा।",
+    "update_stage_cancelled": "अपडेट डाउनलोड रद्द किया गया",
+    "update_try_other_mirror": "{mirror} आज़माएं",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "डाउनलोड अस्वीकृत: अपडेट स्रोत का पता अविश्वसनीय है",
+    "update_err_invalid_asset": "अमान्य अपडेट पैकेज फ़ाइल",
+    "update_err_network": "अपडेट डाउनलोड करते समय नेटवर्क त्रुटि: {err}",
+    "update_err_http": "अपडेट सर्वर ने HTTP {code} त्रुटि लौटाई",
+    "update_err_size_cap": "अपडेट पैकेज सुरक्षा सीमा (300 MB) से अधिक है",
+    "update_err_io": "डिस्क पर अपडेट फ़ाइल लिखने में त्रुटि: {err}",
+    "update_err_sha_missing": "पैकेज सत्यापित करने के लिए SHA-256 चेकसम उपलब्ध नहीं है",
+    "update_err_sha_mismatch": "डाउनलोड की गई फ़ाइल का SHA-256 चेकसम मेल नहीं खाया",
+    "update_err_signature": "Authenticode (STORM TEAM) हस्ताक्षर सत्यापन विफल रहा",
+    "update_err_uac_cancelled": "इंस्टॉलर लॉन्च रद्द किया गया (अपडेट इंस्टॉल करने के लिए UAC अनुरोध की पुष्टि करें)",
+    "update_err_launch": "अपडेट इंस्टॉलर चलाने में विफल (कोड {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "{time} शेष",
+    "update_cancel_download": "डाउनलोड रद्द करें",
+    "update_cached_verified": "सत्यापित इंस्टॉलर चलाने के लिए तैयार है"
   },
   "bn": {
     "subtitle": "Antigravity-তে Gemini সীমা রিসেট ট্র্যাকার",
@@ -5026,7 +5390,35 @@
     "rec_reason_start_five_hour": "5 ঘণ্টার টাইমার শুরু হয়নি - রিসেট শুরু করতে এখনই ব্যবহার করুন",
     "rec_reason_soonest_reset": "নিকটতম রিসেট {time} পর",
     "rec_reason_use_soonest": "কোটা শেষ হওয়ার আগেই ব্যবহার করুন",
-    "tip_compact_exit": "কম্প্যাক্ট মোড থেকে বের হন"
+    "tip_compact_exit": "কম্প্যাক্ট মোড থেকে বের হন",
+    "update_checking": "যাচাই করা হচ্ছে...",
+    "update_step_download": "ডাউনলোড",
+    "update_step_verify": "যাচাই",
+    "update_step_install": "ইনস্টল",
+    "update_stage_connecting": "সার্ভারের সাথে সংযোগ হচ্ছে...",
+    "update_stage_downloading": "আপডেট ডাউনলোড হচ্ছে...",
+    "update_stage_verifying": "SHA-256 এবং STORM স্বাক্ষর যাচাই হচ্ছে...",
+    "update_stage_launching": "ইনস্টলার চালু হচ্ছে...",
+    "update_stage_restarting": "ইনস্টলার চালু হয়েছে। STORM LIMITS বন্ধ হয়ে আপডেট হবে এবং স্বয়ংক্রিয়ভাবে পুনরায় খুলবে।",
+    "update_stage_cancelled": "আপডেট ডাউনলোড বাতিল করা হয়েছে",
+    "update_try_other_mirror": "{mirror} চেষ্টা করুন",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "ডাউনলোড প্রত্যাখ্যাত: আপডেট উৎসের ঠিকানা বিশ্বস্ত নয়",
+    "update_err_invalid_asset": "অবৈধ আপডেট প্যাকেজ ফাইল",
+    "update_err_network": "আপডেট ডাউনলোডের সময় নেটওয়ার্ক ত্রুটি: {err}",
+    "update_err_http": "আপডেট সার্ভার HTTP {code} ত্রুটি ফেরত দিয়েছে",
+    "update_err_size_cap": "আপডেট প্যাকেজ নিরাপত্তা সীমা (300 MB) অতিক্রম করেছে",
+    "update_err_io": "ডিস্কে আপডেট ফাইল লেখার ত্রুটি: {err}",
+    "update_err_sha_missing": "প্যাকেজ যাচাইয়ের জন্য SHA-256 চেকসাম অনুপস্থিত",
+    "update_err_sha_mismatch": "ডাউনলোড করা ফাইলের SHA-256 চেকসাম মেলেনি",
+    "update_err_signature": "Authenticode (STORM TEAM) স্বাক্ষর যাচাই ব্যর্থ হয়েছে",
+    "update_err_uac_cancelled": "ইনস্টলার চালু করা বাতিল হয়েছে (আপডেট ইনস্টল করতে UAC অনুরোধ নিশ্চিত করুন)",
+    "update_err_launch": "আপডেট ইনস্টলার চালু করা যায়নি (কোড {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "বাকি {time}",
+    "update_cancel_download": "ডাউনলোড বাতিল করুন",
+    "update_cached_verified": "যাচাইকৃত ইনস্টলার চালানোর জন্য প্রস্তুত"
   },
   "ja": {
     "subtitle": "Antigravity Gemini 上限リセットモニター",
@@ -5379,7 +5771,35 @@
     "rec_reason_start_five_hour": "5時間タイマー未開始 - 今すぐ使ってリセットを開始",
     "rec_reason_soonest_reset": "最短リセットまで {time}",
     "rec_reason_use_soonest": "クォータ失効前に優先使用",
-    "tip_compact_exit": "コンパクトモードを終了"
+    "tip_compact_exit": "コンパクトモードを終了",
+    "update_checking": "確認中...",
+    "update_step_download": "ダウンロード",
+    "update_step_verify": "検証",
+    "update_step_install": "インストール",
+    "update_stage_connecting": "サーバーに接続中...",
+    "update_stage_downloading": "アップデートをダウンロード中...",
+    "update_stage_verifying": "SHA-256 と STORM 署名を検証中...",
+    "update_stage_launching": "インストーラーを起動中...",
+    "update_stage_restarting": "インストーラーを起動しました。STORM LIMITS は自動的に終了し、更新後に再起動します。",
+    "update_stage_cancelled": "アップデートのダウンロードをキャンセルしました",
+    "update_try_other_mirror": "{mirror} を試す",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "ダウンロードが拒否されました: 信頼できない更新ソース URL です",
+    "update_err_invalid_asset": "無効なアップデートパッケージファイルです",
+    "update_err_network": "アップデートのダウンロード中にネットワークエラーが発生しました: {err}",
+    "update_err_http": "アップデートサーバーが HTTP {code} エラーを返しました",
+    "update_err_size_cap": "アップデートパッケージが安全上限 (300 MB) を超えています",
+    "update_err_io": "アップデートファイルのディスク書き込みエラー: {err}",
+    "update_err_sha_missing": "パッケージ検証用の SHA-256 チェックサムが見つかりません",
+    "update_err_sha_mismatch": "ダウンロードしたファイルの SHA-256 チェックサムが一致しません",
+    "update_err_signature": "Authenticode (STORM TEAM) 署名の検証に失敗しました",
+    "update_err_uac_cancelled": "インストーラーの起動がキャンセルされました (更新をインストールするには UAC プロンプトを承認してください)",
+    "update_err_launch": "アップデートインストーラーの起動に失敗しました (コード {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "残り {time}",
+    "update_cancel_download": "ダウンロードをキャンセル",
+    "update_cached_verified": "検証済みインストーラーの起動準備が完了しました"
   },
   "zh": {
     "subtitle": "Antigravity Gemini 额度重置监控",
@@ -5732,7 +6152,182 @@
     "rec_reason_start_five_hour": "5 小时计时器未开始 - 立即使用以启动重置",
     "rec_reason_soonest_reset": "最近重置剩余 {time}",
     "rec_reason_use_soonest": "在配额过期前优先使用",
-    "tip_compact_exit": "退出紧凑模式"
+    "tip_compact_exit": "退出紧凑模式",
+    "update_checking": "正在检查...",
+    "update_step_download": "下载",
+    "update_step_verify": "校验",
+    "update_step_install": "安装",
+    "update_stage_connecting": "正在连接服务器...",
+    "update_stage_downloading": "正在下载更新...",
+    "update_stage_verifying": "正在校验 SHA-256 与 STORM 签名...",
+    "update_stage_launching": "正在启动安装程序...",
+    "update_stage_restarting": "安装程序已启动。STORM LIMITS 将自动关闭、完成更新并重新打开。",
+    "update_stage_cancelled": "已取消更新下载",
+    "update_try_other_mirror": "尝试 {mirror}",
+    "update_verified_badge": "SHA-256 + STORM TEAM",
+    "update_err_untrusted_url": "下载已拒绝: 更新源地址不受信任",
+    "update_err_invalid_asset": "无效的更新安装包文件",
+    "update_err_network": "下载更新时发生网络错误: {err}",
+    "update_err_http": "更新服务器返回 HTTP {code} 错误",
+    "update_err_size_cap": "更新安装包超出安全限制 (300 MB)",
+    "update_err_io": "将更新文件写入磁盘时出错: {err}",
+    "update_err_sha_missing": "缺少用于校验安装包的 SHA-256 校验和",
+    "update_err_sha_mismatch": "已下载文件的 SHA-256 校验和不匹配",
+    "update_err_signature": "Authenticode (STORM TEAM) 签名校验失败",
+    "update_err_uac_cancelled": "已取消启动安装程序 (请确认 UAC 提示以安装更新)",
+    "update_err_launch": "无法启动更新安装程序 (错误代码 {code})",
+    "update_speed_unit": "MB/s",
+    "update_speed_kb_unit": "KB/s",
+    "update_eta_label": "剩余 {time}",
+    "update_cancel_download": "取消下载",
+    "update_cached_verified": "已校验的安装程序准备就绪"
   }
 };
+
+  const STORM_NOTE_LANG_ALIASES = {
+    "de": ["deutsch", "german", "de"],
+    "en": ["english", "en"],
+    "es": ["español", "espanol", "spanish", "es"],
+    "fr": ["français", "francais", "french", "fr"],
+    "it": ["italiano", "italian", "it"],
+    "pt-BR": ["português (brasil)", "portugues (brasil)", "português", "portugues", "pt-br", "pt"],
+    "vi": ["tiếng việt", "tieng viet", "vietnamese", "vi"],
+    "be": ["беларуская", "belarusian", "be"],
+    "ru": ["русский", "russian", "ru"],
+    "uk": ["українська", "ukrainian", "uk"],
+    "ur": ["اردو", "urdu", "ur"],
+    "ar": ["العربية", "arabic", "ar"],
+    "hi": ["हिन्दी", "हिंदी", "hindi", "hi"],
+    "bn": ["বাংলা", "bengali", "bangla", "bn"],
+    "ja": ["日本語", "japanese", "ja"],
+    "zh": ["简体中文", "中文", "chinese", "zh", "zh-cn"]
+  };
+
+  const LEADING_WHATS_NEW_RE = /^#{1,4}\s*(?:what'?s\s+new|что\s+нового|що\s+нового|што\s+новага|was\s+ist\s+neu|novedades|nouveautés|novità|novidades|có\s+gì\s+mới|ما\s+الجديد|نیا\s+کیا\s+ہے|नया\s+क्या\s+है|নতুন\s+কী\s+আছে|新機能|更新内容|主要更新与改进)\s*\n+/i;
+
+  function stripChecksumAndHtmlArtifacts(md) {
+    let s = String(md || "").replace(/\r\n/g, "\n");
+    // Remove collapsible SHA-256 / Checksums details blocks
+    s = s.replace(/<details\b[^>]*>\s*<summary[^>]*>[\s\S]*?(?:sha-?256|checksum|файлы|files|assets)[\s\S]*?<\/summary>[\s\S]*?<\/details>/gi, "");
+    // Strip remaining <details>/<summary>/<b> wrappers cleanly
+    s = s.replace(/<\/?(?:details|summary)[^>]*>/gi, "");
+    s = s.replace(/<\/?b>/gi, "**");
+    // Strip standalone SHA-256 table sections if present outside <details>
+    s = s.replace(/^#{1,4}\s*(?:sha-?256|checksums?)\b[\s\S]*$/gim, "");
+    // Avoid duplicating the modal's own "WHAT'S NEW" kicker directly above a top heading
+    s = s.trim().replace(LEADING_WHATS_NEW_RE, "");
+    return s.trim();
+  }
+
+  function matchSummaryLanguageCode(label) {
+    const clean = String(label || "").trim().toLowerCase();
+    if (!clean) return null;
+    const entries = Object.entries(STORM_NOTE_LANG_ALIASES);
+    // Pass 1: exact alias/endonym match across all 16 languages
+    for (const [code, aliases] of entries) {
+      if (aliases.some((a) => clean === a)) return code;
+    }
+    // Pass 2: multi-character alias containment (never 2-letter codes like "en" or "es")
+    for (const [code, aliases] of entries) {
+      if (aliases.some((a) => a.length > 2 && clean.includes(a))) return code;
+    }
+    // Pass 3: 2-letter ISO codes matched strictly on word boundaries
+    for (const [code, aliases] of entries) {
+      if (aliases.some((a) => a.length === 2 && new RegExp(`(?:^|[^a-z])${a}(?:$|[^a-z])`).test(clean))) {
+        return code;
+      }
+    }
+    return null;
+  }
+
+  function extractDetailsMap(raw) {
+    const map = {};
+    const re = /<details\b[^>]*>\s*<summary[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const label = m[1].replace(/<[^>]+>/g, "").trim().toLowerCase();
+      const body = m[2].trim();
+      if (!label || !body) continue;
+      if (/sha-?256|checksum/.test(label)) continue;
+      const matched = matchSummaryLanguageCode(label);
+      if (matched) {
+        map[matched] = body;
+      }
+    }
+    return map;
+  }
+
+  function extractMarkerMap(raw) {
+    const map = {};
+    const re = /<!--\s*lang:([a-zA-Z-]+)\s*-->([\s\S]*?)(?=<!--\s*lang:[a-zA-Z-]+\s*-->|$)/gi;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const codeRaw = m[1].trim();
+      const body = m[2].trim();
+      if (!body) continue;
+      for (const [code, aliases] of Object.entries(STORM_NOTE_LANG_ALIASES)) {
+        if (code.toLowerCase() === codeRaw.toLowerCase() || aliases.includes(codeRaw.toLowerCase())) {
+          map[code] = body;
+          break;
+        }
+      }
+    }
+    return map;
+  }
+
+  function extractHeadingMap(raw) {
+    const map = {};
+    const lines = raw.split("\n");
+    let curCode = null;
+    let buf = [];
+    const flush = () => {
+      if (curCode && buf.length) {
+        map[curCode] = buf.join("\n").trim();
+      }
+      buf = [];
+    };
+    for (const line of lines) {
+      const hm = line.match(/^#{1,3}\s+(.+?)\s*$/);
+      if (hm) {
+        const label = hm[1].replace(/[*_`]/g, "").trim().toLowerCase();
+        let matched = null;
+        for (const [code, aliases] of Object.entries(STORM_NOTE_LANG_ALIASES)) {
+          if (aliases.some((a) => label === a)) {
+            matched = code;
+            break;
+          }
+        }
+        if (matched) {
+          flush();
+          curCode = matched;
+          continue;
+        }
+      }
+      if (curCode) buf.push(line);
+    }
+    flush();
+    return map;
+  }
+
+  window.stormSelectLocalizedNotes = function (notes, lang) {
+    const raw = String(notes || "").replace(/\r\n/g, "\n").trim();
+    if (!raw) return "";
+    const req = String(lang || "en").trim();
+    const normLang = STORM_NOTE_LANG_ALIASES[req]
+      ? req
+      : (req.toLowerCase().startsWith("pt") ? "pt-BR" : req.slice(0, 2).toLowerCase());
+
+    const detailsMap = extractDetailsMap(raw);
+    const markerMap = Object.keys(detailsMap).length ? {} : extractMarkerMap(raw);
+    const headingMap = (!Object.keys(detailsMap).length && !Object.keys(markerMap).length)
+      ? extractHeadingMap(raw)
+      : {};
+    const pool = Object.keys(detailsMap).length ? detailsMap : (Object.keys(markerMap).length ? markerMap : headingMap);
+
+    if (Object.keys(pool).length > 0) {
+      const picked = pool[normLang] || pool.en || pool.ru || Object.values(pool)[0] || "";
+      return stripChecksumAndHtmlArtifacts(picked);
+    }
+    return stripChecksumAndHtmlArtifacts(raw);
+  };
 })();

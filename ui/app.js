@@ -180,6 +180,25 @@
   const I18N = window.STORM_I18N || { en: {} };
   let activeUpdateInfo = null;
   let activeUpdateMirror = "storm";
+  let isCheckingUpdates = false;
+  let updateState = {
+    stage: "idle",
+    mirror: "storm",
+    downloaded: 0,
+    total: 0,
+    pct: 0,
+    speed_bps: 0,
+    eta_secs: null,
+    error_key: null,
+    error_args: {},
+    can_switch_mirror: false,
+    alt_mirror: null
+  };
+
+  function isUpdateBusyStage(st) {
+    const stage = st || (updateState && updateState.stage) || "idle";
+    return stage === "connecting" || stage === "downloading" || stage === "verifying" || stage === "launching" || stage === "restarting";
+  }
   let activeSettingsTab = "appearance";
   let activeMainTab = "home";
   let isWindowMaximized = false;
@@ -609,6 +628,20 @@
     requestAnimationFrame(syncWinMaxSnapRect);
   }
 
+  function syncOpenUpdateModalLanguage() {
+    if (!activeUpdateInfo) return;
+    const updModal = document.getElementById("updateModal");
+    if (updModal && !updModal.classList.contains("hidden")) {
+      const lang = effectiveLang();
+      const localized = window.stormSelectLocalizedNotes
+        ? window.stormSelectLocalizedNotes(activeUpdateInfo.notes, lang)
+        : (activeUpdateInfo.notes || "");
+      const box = document.getElementById("updNotesBox");
+      if (box) box.innerHTML = renderReleaseMd(localized || activeUpdateInfo.title || "") || "-";
+      applyUpdateUiState();
+    }
+  }
+
   function translateStaticUi(force) {
     const curLang = effectiveLang();
     if (!force && lastRenderedLang === curLang) return;
@@ -667,6 +700,7 @@
       if (sel) sel.value = appState.settings.language || "auto";
     }
     stormSyncAllSelects();
+    syncOpenUpdateModalLanguage();
   }
 
   function accountWindowSortMetrics(acc, kind) {
@@ -2508,6 +2542,7 @@
   function closeModalById(id, immediate) {
     const el = document.getElementById(id);
     if (!el || el.classList.contains("hidden")) return;
+    if (id === "updateModal" && !immediate && isUpdateBusyStage()) return;
     const prevTimer = modalCloseTimers.get(id);
     if (prevTimer) {
       clearTimeout(prevTimer);
@@ -2555,8 +2590,11 @@
 
   function formatBytes(n) {
     if (!n || n <= 0) return "";
-    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-    if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+    const mbUnit = tr("mb_unit") || "MB";
+    const kbSpeed = tr("update_speed_kb_unit") || "KB/s";
+    const kbUnit = kbSpeed.split("/")[0].trim() || "KB";
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} ${mbUnit}`;
+    if (n >= 1024) return `${Math.round(n / 1024)} ${kbUnit}`;
     return `${n} B`;
   }
 
@@ -2564,67 +2602,130 @@
     const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
     const out = [];
     let inList = false;
+    let inTable = false;
     const inline = (txt) => {
       let outTxt = escapeHtml(txt);
       outTxt = outTxt.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      outTxt = outTxt.replace(/\*([^*]+)\*/g, "<em>$1</em>");
       outTxt = outTxt.replace(/`([^`]+)`/g, "<code>$1</code>");
       return outTxt;
     };
-    const closeList = () => {
+    const closeBlocks = () => {
       if (inList) {
         out.push("</ul>");
         inList = false;
       }
+      if (inTable) {
+        out.push("</tbody></table>");
+        inTable = false;
+      }
     };
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
       if (!line) {
-        closeList();
+        closeBlocks();
         continue;
       }
-      if (/^#{1,4}\s+/.test(line)) {
-        closeList();
+      if (/^---+$/.test(line)) {
+        closeBlocks();
+        out.push("<hr/>");
+      } else if (/^#{1,4}\s+/.test(line)) {
+        closeBlocks();
         out.push(`<h4>${inline(line.replace(/^#{1,4}\s+/, ""))}</h4>`);
+      } else if (/^>\s?/.test(line)) {
+        closeBlocks();
+        out.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`);
       } else if (/^[-*]\s+/.test(line)) {
+        if (inTable) { out.push("</tbody></table>"); inTable = false; }
         if (!inList) {
           out.push("<ul>");
           inList = true;
         }
         out.push(`<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`);
+      } else if (line.startsWith("|") && line.endsWith("|")) {
+        if (inList) { out.push("</ul>"); inList = false; }
+        const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+        if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
+        if (!inTable) {
+          out.push(`<table><thead><tr>${cells.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>`);
+          inTable = true;
+        } else {
+          out.push(`<tr>${cells.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`);
+        }
       } else {
-        closeList();
+        closeBlocks();
         out.push(`<p style="margin:4px 0">${inline(line)}</p>`);
       }
     }
-    closeList();
+    closeBlocks();
     return out.join("");
   }
+
+  function formatLocalizedDateTime(iso) {
+    if (!iso) return "";
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      const lang = effectiveLang();
+      const pad2 = (n) => String(n).padStart(2, "0");
+      if (lang === "ru" || lang === "be" || lang === "uk" || lang === "de") {
+        return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      }
+      return d.toLocaleString(lang, {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    } catch {
+      return "";
+    }
+  }
+
+  function formatSpeed(bps) {
+    if (!bps || bps <= 0) return "";
+    if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} ${tr("update_speed_unit")}`;
+    return `${Math.max(1, Math.round(bps / 1024))} ${tr("update_speed_kb_unit")}`;
+  }
+
+  function formatEta(secs) {
+    if (typeof secs !== "number" || secs <= 0 || !isFinite(secs)) return "";
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    const t = mins > 0
+      ? `${mins}${tr("mins_short")} ${rem}${tr("secs_short")}`
+      : `${rem}${tr("secs_short")}`;
+    return tr("update_eta_label", { time: t });
+  }
+
+  const UPD_ICON_DOWNLOAD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" fill="var(--ico-cyan)" fill-opacity="0.16"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+  const UPD_ICON_SPINNER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-cyan)" stroke-opacity="0.28"/><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+  const UPD_ICON_CTA_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5" fill="var(--ico-cyan)" fill-opacity="0.18" stroke-opacity="0.82"/><path d="m8.8 12.2 2.2 2.2 4.4-4.6"/></svg>`;
+  const UPD_ICON_CHECK = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-emerald)"/></svg>`;
+  const UPD_ICON_ERR = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10" fill="var(--ico-rose)" fill-opacity="0.22" stroke="var(--ico-rose)"/><line x1="12" y1="8" x2="12" y2="12" stroke="var(--ico-rose)"/><line x1="12" y1="16" x2="12.01" y2="16" stroke="var(--ico-rose)"/></svg>`;
+  const UPD_ICON_INFO = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-sky)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-sky)"/></svg>`;
 
   function renderUpdateModalMirror() {
     if (!activeUpdateInfo) return;
     const info = activeUpdateInfo;
     const hasSgw = !!info.sgw_download_url;
     const hasGh = !!info.github_download_url;
+    const busy = isUpdateBusyStage();
     if (activeUpdateMirror === "storm" && !hasSgw && hasGh) activeUpdateMirror = "github";
     if (activeUpdateMirror === "github" && !hasGh && hasSgw) activeUpdateMirror = "storm";
 
     document.querySelectorAll("[data-umir]").forEach((btn) => {
       const m = btn.getAttribute("data-umir");
       btn.classList.toggle("active", m === activeUpdateMirror);
-      btn.disabled = (m === "storm" && !hasSgw) || (m === "github" && !hasGh);
+      btn.disabled = busy || (m === "storm" && !hasSgw) || (m === "github" && !hasGh);
     });
 
     const sz = activeUpdateMirror === "storm" ? (info.sgw_asset_size || info.asset_size) : (info.github_asset_size || info.asset_size);
     const mirName = activeUpdateMirror === "storm" ? "STORM GAMES WORLD" : "GitHub";
-    let dateStr = "";
-    if (info.published_at) {
-      try {
-        const d = new Date(info.published_at);
-        if (!isNaN(d.getTime())) {
-          dateStr = d.toLocaleDateString(effectiveLang(), { day: "2-digit", month: "short", year: "numeric" });
-        }
-      } catch {}
-    }
+    const dateStr = formatLocalizedDateTime(info.published_at);
+    const isPortable = !!(info.is_portable || (appState && appState.is_portable));
+    const modeLabel = isPortable ? tr("portable_mode") : tr("installed_mode");
 
     const chips = [
       `<span class="storm-upd-chip active"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>${escapeHtml(mirName)}</span>`
@@ -2633,26 +2734,217 @@
       chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.28" stroke="var(--ico-emerald)"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" stroke="var(--ico-teal)"/></svg><span class="tabular">${escapeHtml(formatBytes(sz))}</span></span>`);
     }
     if (dateStr) {
-      chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.20" stroke="var(--ico-amber)"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-orange)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-orange)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-rose)"/></svg>${escapeHtml(dateStr)}</span>`);
+      chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.20" stroke="var(--ico-amber)"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-orange)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-orange)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-rose)"/></svg><span class="tabular">${escapeHtml(dateStr)}</span></span>`);
     }
+    chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-cyan)"/></svg>${escapeHtml(tr("update_verified_badge"))}</span>`);
+    chips.push(`<span class="storm-upd-chip">${escapeHtml(modeLabel)}</span>`);
     document.getElementById("updMetaChips").innerHTML = chips.join("");
+  }
+
+  function applyUpdateUiState() {
+    const st = updateState || { stage: "idle" };
+    const stage = st.stage || "idle";
+    const busy = isUpdateBusyStage(stage);
+
+    const wrap = document.getElementById("updProgWrap");
+    const stageEl = document.getElementById("updProgStage");
+    const bytesEl = document.getElementById("updProgBytes");
+    const fill = document.getElementById("updProgFill");
+    const stepDl = document.getElementById("updStepDownload");
+    const stepVf = document.getElementById("updStepVerify");
+    const stepIn = document.getElementById("updStepInstall");
+    const line1 = document.getElementById("updStepLine1");
+    const line2 = document.getElementById("updStepLine2");
+
+    const statusBox = document.getElementById("updStatusBox");
+    const statusIco = document.getElementById("updStatusIco");
+    const statusMsg = document.getElementById("updStatusMsg");
+    const switchRetryBtn = document.getElementById("btnSwitchMirrorRetry");
+
+    const btn = document.getElementById("btnStartUpdate");
+    const btnIco = document.getElementById("btnStartUpdateIcon");
+    const btnTxt = document.getElementById("btnStartUpdateText");
+    const laterBtn = document.getElementById("btnLaterUpdate");
+    const skipBtn = document.getElementById("btnSkipUpdate");
+
+    const showProg = busy;
+    if (wrap) wrap.classList.toggle("hidden", !showProg);
+
+    // Stepper state
+    const setStep = (el, cls) => {
+      if (!el) return;
+      el.classList.remove("active", "done", "error");
+      if (cls) el.classList.add(cls);
+    };
+    if (stage === "connecting" || stage === "downloading") {
+      setStep(stepDl, "active");
+      setStep(stepVf, "");
+      setStep(stepIn, "");
+      if (line1) line1.classList.remove("done");
+      if (line2) line2.classList.remove("done");
+    } else if (stage === "verifying") {
+      setStep(stepDl, "done");
+      setStep(stepVf, "active");
+      setStep(stepIn, "");
+      if (line1) line1.classList.add("done");
+      if (line2) line2.classList.remove("done");
+    } else if (stage === "launching" || stage === "restarting") {
+      setStep(stepDl, "done");
+      setStep(stepVf, "done");
+      setStep(stepIn, stage === "restarting" ? "done" : "active");
+      if (line1) line1.classList.add("done");
+      if (line2) line2.classList.add("done");
+    } else {
+      setStep(stepDl, "");
+      setStep(stepVf, "");
+      setStep(stepIn, "");
+      if (line1) line1.classList.remove("done");
+      if (line2) line2.classList.remove("done");
+    }
+
+    // Progress bar & telemetry text
+    if (fill) {
+      fill.classList.remove("is-indeterminate", "is-verifying", "is-success", "is-error");
+      if (stage === "connecting" || (stage === "downloading" && (!st.total || st.total <= 0))) {
+        fill.classList.add("is-indeterminate");
+        fill.style.width = "38%";
+      } else if (stage === "verifying") {
+        fill.classList.add("is-verifying");
+        fill.style.width = "100%";
+      } else if (stage === "launching" || stage === "restarting") {
+        fill.classList.add("is-success");
+        fill.style.width = "100%";
+      } else {
+        fill.style.width = `${Math.max(0, Math.min(100, st.pct || 0))}%`;
+      }
+    }
+
+    if (stageEl) {
+      if (stage === "connecting") stageEl.textContent = tr("update_stage_connecting");
+      else if (stage === "downloading") {
+        stageEl.textContent = st.total > 0
+          ? `${tr("update_stage_downloading")} ${st.pct || 0}%`
+          : tr("update_stage_downloading");
+      } else if (stage === "verifying") stageEl.textContent = tr("update_stage_verifying");
+      else if (stage === "launching" || stage === "restarting") stageEl.textContent = tr("update_stage_launching");
+      else stageEl.textContent = "";
+    }
+
+    if (bytesEl) {
+      if (stage === "downloading") {
+        const parts = [];
+        if (st.total > 0) parts.push(`${formatBytes(st.downloaded)} / ${formatBytes(st.total)}`);
+        else if (st.downloaded > 0) parts.push(formatBytes(st.downloaded));
+        const spd = formatSpeed(st.speed_bps);
+        if (spd) parts.push(spd);
+        const eta = formatEta(st.eta_secs);
+        if (eta) parts.push(eta);
+        bytesEl.textContent = parts.join(" - ");
+      } else if (stage === "verifying" || stage === "launching" || stage === "restarting") {
+        bytesEl.textContent = "100%";
+      } else {
+        bytesEl.textContent = "";
+      }
+    }
+
+    // Inline status box (errors, cancelled, restarting)
+    if (statusBox && statusIco && statusMsg) {
+      statusBox.classList.remove("is-error", "is-success", "is-info");
+      if (switchRetryBtn) switchRetryBtn.classList.add("hidden");
+      if (stage === "error") {
+        statusBox.classList.remove("hidden");
+        statusBox.classList.add("is-error");
+        statusIco.innerHTML = UPD_ICON_ERR;
+        const key = st.error_key || "update_error_default";
+        const resolved = tr(key, st.error_args || {});
+        statusMsg.textContent = resolved && resolved !== key ? resolved : String(key);
+        if (switchRetryBtn && st.can_switch_mirror && st.alt_mirror) {
+          const altLabel = st.alt_mirror === "github" ? "GitHub" : "STORM GAMES WORLD";
+          switchRetryBtn.textContent = tr("update_try_other_mirror", { mirror: altLabel });
+          switchRetryBtn.dataset.altMirror = st.alt_mirror;
+          switchRetryBtn.classList.remove("hidden");
+        }
+      } else if (stage === "cancelled") {
+        statusBox.classList.remove("hidden");
+        statusBox.classList.add("is-info");
+        statusIco.innerHTML = UPD_ICON_INFO;
+        statusMsg.textContent = tr("update_stage_cancelled");
+      } else if (stage === "restarting") {
+        statusBox.classList.remove("hidden");
+        statusBox.classList.add("is-success");
+        statusIco.innerHTML = UPD_ICON_CHECK;
+        statusMsg.textContent = tr("update_stage_restarting");
+      } else {
+        statusBox.classList.add("hidden");
+        statusMsg.textContent = "";
+      }
+    }
+
+    // Primary CTA button
+    if (btn && btnTxt && btnIco) {
+      btn.disabled = busy;
+      btnIco.classList.toggle("spinning", busy && stage !== "restarting");
+      btnIco.innerHTML = busy ? (stage === "restarting" ? UPD_ICON_CTA_CHECK : UPD_ICON_SPINNER) : UPD_ICON_DOWNLOAD;
+      if (stage === "connecting") btnTxt.textContent = tr("update_stage_connecting");
+      else if (stage === "downloading") {
+        btnTxt.textContent = st.total > 0 ? `${tr("update_downloading")} ${st.pct || 0}%` : tr("update_downloading");
+      } else if (stage === "verifying") btnTxt.textContent = tr("update_step_verify");
+      else if (stage === "launching" || stage === "restarting") btnTxt.textContent = tr("update_stage_launching");
+      else if (stage === "error") btnTxt.textContent = tr("update_retry");
+      else btnTxt.textContent = tr("update_now");
+    }
+
+    // Secondary buttons: Later turns into Cancel while downloading/connecting
+    if (laterBtn) {
+      if (stage === "connecting" || stage === "downloading") {
+        laterBtn.textContent = tr("update_cancel_download");
+        laterBtn.disabled = false;
+      } else if (stage === "verifying" || stage === "launching" || stage === "restarting") {
+        laterBtn.textContent = tr("update_later");
+        laterBtn.disabled = true;
+      } else {
+        laterBtn.textContent = tr("update_later");
+        laterBtn.disabled = false;
+      }
+    }
+    if (skipBtn) {
+      skipBtn.disabled = busy;
+    }
+
+    // Keep titlebar update pill in sync with progress
+    const pillVer = document.getElementById("updatePillVer");
+    if (pillVer && activeUpdateInfo) {
+      const cleanVer = String(activeUpdateInfo.latest_version || "").replace(/^[vV]/, "");
+      pillVer.textContent = stage === "downloading" && st.total > 0 ? `${st.pct || 0}%` : cleanVer;
+    }
+
+    renderUpdateModalMirror();
   }
 
   function openUpdateModal(info) {
     activeUpdateInfo = info;
-    activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "2.0.0").replace(/^[vV]/, "");
+    if (!isUpdateBusyStage()) {
+      activeUpdateMirror = info.source === "github" && info.github_download_url ? "github" : (info.sgw_download_url ? "storm" : "github");
+      updateState = {
+        stage: "idle",
+        mirror: activeUpdateMirror,
+        downloaded: 0,
+        total: info.asset_size || 0,
+        pct: 0,
+        speed_bps: 0,
+        eta_secs: null,
+        error_key: null,
+        error_args: {},
+        can_switch_mirror: false,
+        alt_mirror: null
+      };
+    }
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "2.0.7").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
     document.getElementById("updNotesBox").innerHTML = renderReleaseMd(localized || info.title || "") || "-";
-    document.getElementById("updProgWrap").classList.add("hidden");
-    document.getElementById("updProgFill").style.width = "0%";
-    const btn = document.getElementById("btnStartUpdate");
-    const btnTxt = document.getElementById("btnStartUpdateText");
-    if (btn) btn.disabled = false;
-    if (btnTxt) btnTxt.textContent = tr("update_now");
-    renderUpdateModalMirror();
+    applyUpdateUiState();
     openModalById("updateModal");
   }
 
@@ -2680,46 +2972,76 @@
     }
   };
 
+  function setCheckUpdatesBusy(busy) {
+    isCheckingUpdates = !!busy;
+    const aboutBtn = document.getElementById("btnCheckUpdatesAbout");
+    if (aboutBtn) {
+      aboutBtn.disabled = isCheckingUpdates;
+      const sp = aboutBtn.querySelector("span[data-i18n]");
+      if (sp) sp.textContent = isCheckingUpdates ? tr("update_checking") : tr("check_updates");
+    }
+  }
+
   window.__stormOnUpdateChecked = function (info, manual) {
+    setCheckUpdatesBusy(false);
     if (!info) return;
     const pill = document.getElementById("btnUpdatePill");
-    const pillTxt = document.getElementById("updatePillText");
+    const pillVer = document.getElementById("updatePillVer");
     if (info.has_update) {
       activeUpdateInfo = info;
       if (pill) pill.classList.remove("hidden");
-      if (pillTxt) pillTxt.textContent = `${tr("update_pill_btn")} ${String(info.latest_version || "").replace(/^[vV]/, "")}`;
+      if (pillVer) pillVer.textContent = String(info.latest_version || "").replace(/^[vV]/, "");
       openUpdateModal(info);
     } else {
       if (pill) pill.classList.add("hidden");
-      // Law #56: Silent when up-to-date (zero "Up-to-date" popup!); only surface network errors on manual check
+      // Law #56: zero blocking "Up-to-date" popup; manual check shows brief non-blocking toast, or error modal on network fail
       if (manual && info.source === "error") {
         const errEl = document.getElementById("updErrorText");
-        if (errEl) errEl.textContent = tr("update_error_default");
+        const rawErr = String(info.error || "");
+        const errKey = rawErr.startsWith("ERR:") ? rawErr.slice(4) : "update_error_default";
+        if (errEl) errEl.textContent = tr(errKey);
         openModalById("updateErrorModal");
+      } else if (manual) {
+        window.__stormToast("info", tr("update_uptodate"));
       }
     }
   };
 
-  window.__stormOnUpdateProgress = function (downloaded, total, pct) {
-    const wrap = document.getElementById("updProgWrap");
-    if (wrap) wrap.classList.remove("hidden");
-    const lbl = document.getElementById("updProgLabel");
-    if (lbl) lbl.textContent = `${pct}%`;
-    const bytes = document.getElementById("updProgBytes");
-    if (bytes) bytes.textContent = total > 0 ? `${formatBytes(downloaded)} / ${formatBytes(total)}` : formatBytes(downloaded);
-    const fill = document.getElementById("updProgFill");
-    if (fill) fill.style.width = `${pct}%`;
+  window.__stormOnUpdateState = function (st) {
+    if (!st) return;
+    if (st.stage === "connecting" || st.stage === "downloading" || st.stage === "verifying" || st.stage === "launching" || st.stage === "restarting") {
+      clearErrorToasts();
+    }
+    updateState = Object.assign({}, updateState, st);
+    if (st.mirror === "github" || st.mirror === "storm") {
+      activeUpdateMirror = st.mirror;
+    }
+    applyUpdateUiState();
+    if (st.stage === "restarting") {
+      setTimeout(() => {
+        closeModalById("updateModal", true);
+        if (updateState && updateState.stage === "restarting") {
+          updateState.stage = "idle";
+        }
+      }, 360);
+    }
   };
 
-  window.__stormUpdateDownloadError = function () {
-    const btn = document.getElementById("btnStartUpdate");
-    const btnTxt = document.getElementById("btnStartUpdateText");
-    const wrap = document.getElementById("updProgWrap");
-    const fill = document.getElementById("updProgFill");
-    if (btn) btn.disabled = false;
-    if (btnTxt) btnTxt.textContent = tr("update_now");
-    if (wrap) wrap.classList.add("hidden");
-    if (fill) fill.style.width = "0%";
+  window.__stormOnUpdateProgress = function (downloaded, total, pct) {
+    window.__stormOnUpdateState({
+      stage: "downloading",
+      downloaded: downloaded || 0,
+      total: total || 0,
+      pct: pct || 0
+    });
+  };
+
+  window.__stormUpdateDownloadError = function (msg) {
+    window.__stormOnUpdateState({
+      stage: "error",
+      error_key: msg || "update_error_default",
+      error_args: {}
+    });
   };
 
   window.__stormVaultSaved = function (res) {
@@ -3933,8 +4255,6 @@
       if (activeUpdateInfo && activeUpdateInfo.has_update) openUpdateModal(activeUpdateInfo);
     });
   }
-  const btnSetUpd = document.getElementById("btnSetCheckUpd");
-  if (btnSetUpd) btnSetUpd.addEventListener("click", () => sendIpc("check_updates", { manual: true }));
   const btnOpenDir = document.getElementById("btnOpenDataDir");
   if (btnOpenDir) btnOpenDir.addEventListener("click", () => sendIpc("open_data_dir"));
   const btnExpBak = document.getElementById("btnExportBackup");
@@ -3942,25 +4262,71 @@
   const btnImpBak = document.getElementById("btnImportBackup");
   if (btnImpBak) btnImpBak.addEventListener("click", () => sendIpc("import_backup"));
   document.getElementById("btnCheckUpdatesAbout").addEventListener("click", () => {
+    if (isCheckingUpdates) return;
+    setCheckUpdatesBusy(true);
     sendIpc("check_updates", { manual: true });
   });
   const btnRetryUpd = document.getElementById("btnRetryUpdateCheck");
   if (btnRetryUpd) {
     btnRetryUpd.addEventListener("click", () => {
       closeModalById("updateErrorModal", true);
+      setCheckUpdatesBusy(true);
       sendIpc("check_updates", { manual: true });
     });
   }
-  document.getElementById("btnStartUpdate").addEventListener("click", () => {
-    if (!activeUpdateInfo) return;
-    const btn = document.getElementById("btnStartUpdate");
-    const btnTxt = document.getElementById("btnStartUpdateText");
-    if (btn) btn.disabled = true;
-    if (btnTxt) btnTxt.textContent = tr("update_downloading");
-    document.getElementById("updProgWrap").classList.remove("hidden");
+  function clearErrorToasts() {
+    const stack = document.getElementById("toastStack");
+    if (!stack) return;
+    stack.querySelectorAll(".toast.error").forEach((el) => el.remove());
+  }
+
+  function triggerUpdateDownload(mirrorOverride) {
+    if (!activeUpdateInfo || isUpdateBusyStage()) return;
+    clearErrorToasts();
+    if (mirrorOverride === "github" || mirrorOverride === "storm") {
+      activeUpdateMirror = mirrorOverride;
+    }
+    window.__stormOnUpdateState({
+      stage: "connecting",
+      mirror: activeUpdateMirror,
+      downloaded: 0,
+      total: activeUpdateMirror === "storm"
+        ? (activeUpdateInfo.sgw_asset_size || activeUpdateInfo.asset_size || 0)
+        : (activeUpdateInfo.github_asset_size || activeUpdateInfo.asset_size || 0),
+      pct: 0,
+      speed_bps: 0,
+      eta_secs: null,
+      error_key: null,
+      error_args: {},
+      can_switch_mirror: false,
+      alt_mirror: null
+    });
     sendIpc("download_update", { mirror: activeUpdateMirror === "github" ? "github" : "sgw" });
+  }
+  document.getElementById("btnStartUpdate").addEventListener("click", () => {
+    triggerUpdateDownload();
   });
+  const btnSwitchRetry = document.getElementById("btnSwitchMirrorRetry");
+  if (btnSwitchRetry) {
+    btnSwitchRetry.addEventListener("click", () => {
+      const alt = btnSwitchRetry.dataset.altMirror;
+      if (alt) triggerUpdateDownload(alt);
+    });
+  }
+  const btnLaterUpd = document.getElementById("btnLaterUpdate");
+  if (btnLaterUpd) {
+    btnLaterUpd.addEventListener("click", () => {
+      if (updateState && (updateState.stage === "connecting" || updateState.stage === "downloading")) {
+        sendIpc("cancel_update");
+        return;
+      }
+      if (!isUpdateBusyStage()) {
+        closeModalById("updateModal");
+      }
+    });
+  }
   document.getElementById("btnSkipUpdate").addEventListener("click", () => {
+    if (isUpdateBusyStage()) return;
     if (activeUpdateInfo && activeUpdateInfo.latest_version) {
       sendIpc("skip_update_version", { version: activeUpdateInfo.latest_version });
     }

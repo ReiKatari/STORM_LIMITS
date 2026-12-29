@@ -1331,7 +1331,7 @@ namespace StormLimits.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "2.0.6";
+        private const string AppVersion = "2.0.7";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -3087,11 +3087,23 @@ namespace StormLimits.Installer
             Directory.CreateDirectory(opts.TargetDir);
             onProgress?.Invoke(10, "stop");
 
+            // Give running STORM LIMITS a brief graceful exit window (up to 2.5s) before forced termination
+            var waitUntil = DateTime.UtcNow.AddMilliseconds(2500);
+            while (DateTime.UtcNow < waitUntil)
+            {
+                bool anyAlive = false;
+                foreach (var pName in new[] { "STORM LIMITS", "storm_limits" })
+                {
+                    if (Process.GetProcessesByName(pName).Length > 0) { anyAlive = true; break; }
+                }
+                if (!anyAlive) break;
+                System.Threading.Thread.Sleep(100);
+            }
             foreach (var pName in new[] { "STORM LIMITS", "storm_limits" })
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(2000); } catch { }
                 }
             }
 
@@ -3490,12 +3502,18 @@ namespace StormLimits.Installer
             }
 
             bool autoRun = false;
+            bool updateMode = false;
+            bool portableFlag = false;
             foreach (var a in args)
             {
                 if (a.Equals("--auto", StringComparison.OrdinalIgnoreCase) || a.Equals("/auto", StringComparison.OrdinalIgnoreCase))
                     autoRun = true;
+                else if (a.Equals("--update", StringComparison.OrdinalIgnoreCase) || a.Equals("/update", StringComparison.OrdinalIgnoreCase))
+                    updateMode = true;
+                else if (a.Equals("--portable", StringComparison.OrdinalIgnoreCase) || a.Equals("/portable", StringComparison.OrdinalIgnoreCase))
+                    portableFlag = true;
             }
-            if (silent || autoRun)
+            if (silent || autoRun || updateMode)
             {
                 string? customDir = null;
                 foreach (var a in args)
@@ -3506,8 +3524,15 @@ namespace StormLimits.Installer
                 string target = !string.IsNullOrWhiteSpace(customDir)
                     ? customDir!
                     : InstallerForm.GetDefaultStandardPath(InstallerForm.DetectExistingInstall());
-                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(target, false, true, true, true, true));
-                if (autoRun)
+                bool isPortable = portableFlag || File.Exists(Path.Combine(target, ".portable"));
+                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(
+                    target,
+                    isPortable,
+                    DesktopShortcut: !isPortable,
+                    StartMenuShortcut: !isPortable,
+                    FirewallRules: !isPortable,
+                    InstallCert: !isPortable));
+                if (autoRun || updateMode)
                 {
                     string exePath = Path.Combine(target, "STORM LIMITS.exe");
                     if (File.Exists(exePath))

@@ -29,7 +29,8 @@
             <path d="M12 3v12m0 0-4-4m4 4 4-4" stroke="var(--ico-emerald)"/>
             <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="var(--ico-cyan)"/>
           </svg>
-          <span id="updatePillText" data-i18n="update_pill_btn">Обновление</span>
+          <span id="updatePillText" data-i18n="update_pill_btn">Update</span>
+          <span id="updatePillVer" class="upd-pill-ver tabular"></span>
         </button>
       </div>
 
@@ -992,7 +993,7 @@
     </div>
   </div>
 
-  <!-- Canonical 560px STORM Update Modal (Laws #9, #53, #57, STORM READER parity) -->
+  <!-- Canonical 560px STORM HYPERION 2026 Update Modal (Sec. 8.9-8.10, Laws 40/53/56/63/76/77) -->
   <div class="modal-backdrop hidden" id="updateModal">
     <div class="modal-card storm-upd-modal">
       <div class="storm-upd-head">
@@ -1003,7 +1004,7 @@
           </svg>
         </div>
         <div class="storm-upd-title-col">
-          <h3 id="updModalTitle" data-i18n="update_available">Доступно обновление</h3>
+          <h3 id="updModalTitle" data-i18n="update_available">Update available</h3>
           <span class="storm-upd-sub">STORM LIMITS</span>
         </div>
       </div>
@@ -1011,8 +1012,8 @@
       <div class="modal-body storm-upd-body">
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
-            <span class="storm-upd-kicker" data-i18n="update_current_label">ТЕКУЩАЯ</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">2.0.0</strong>
+            <span class="storm-upd-kicker" data-i18n="update_current_label">CURRENT</span>
+            <strong class="storm-upd-ver tabular" id="updCurVer">2.0.7</strong>
           </div>
           <div class="storm-upd-arrow">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1021,42 +1022,68 @@
             </svg>
           </div>
           <div class="storm-upd-ver-col right">
-            <span class="storm-upd-kicker" data-i18n="update_new_label">НОВАЯ</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">2.0.1</strong>
+            <span class="storm-upd-kicker" data-i18n="update_new_label">NEW</span>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">2.0.7</strong>
           </div>
         </div>
 
         <div class="upd-meta-chips" id="updMetaChips"></div>
 
-        <div class="storm-upd-kicker" data-i18n="update_whats_new">ЧТО НОВОГО</div>
+        <div class="storm-upd-kicker" data-i18n="update_whats_new">WHAT'S NEW</div>
         <div class="upd-md" id="updNotesBox"></div>
 
-        <div class="storm-upd-kicker" data-i18n="update_source_label">ИСТОЧНИК ЗАГРУЗКИ</div>
+        <div class="storm-upd-kicker" data-i18n="update_source_label">DOWNLOAD SOURCE</div>
         <div class="storm-upd-mirrors" id="updMirrors">
           <button class="storm-upd-mirror" data-umir="github" type="button">GitHub</button>
           <button class="storm-upd-mirror active" data-umir="storm" type="button">STORM GAMES WORLD</button>
         </div>
 
-        <div class="storm-upd-prog hidden" id="updProgWrap">
-          <div class="upd-prog-top">
-            <span id="updProgLabel" class="tabular">0%</span>
-            <span class="tabular" id="updProgBytes"></span>
+        <div class="storm-upd-prog hidden" id="updProgWrap" aria-live="polite">
+          <div class="storm-upd-stepper" id="updStepper">
+            <div class="upd-step" id="updStepDownload" data-step="download">
+              <span class="upd-step-dot">1</span>
+              <span class="upd-step-lbl" data-i18n="update_step_download">Download</span>
+            </div>
+            <span class="upd-step-line" id="updStepLine1"></span>
+            <div class="upd-step" id="updStepVerify" data-step="verify">
+              <span class="upd-step-dot">2</span>
+              <span class="upd-step-lbl" data-i18n="update_step_verify">Verify</span>
+            </div>
+            <span class="upd-step-line" id="updStepLine2"></span>
+            <div class="upd-step" id="updStepInstall" data-step="install">
+              <span class="upd-step-dot">3</span>
+              <span class="upd-step-lbl" data-i18n="update_step_install">Install</span>
+            </div>
           </div>
-          <div class="mini-track" style="height:7px;"><div class="mini-fill" id="updProgFill" style="width:0%;background:var(--accent);"></div></div>
+          <div class="upd-prog-top">
+            <span id="updProgStage" class="upd-prog-stage"></span>
+            <span class="tabular upd-prog-bytes" id="updProgBytes"></span>
+          </div>
+          <div class="mini-track upd-prog-track"><div class="mini-fill upd-prog-fill" id="updProgFill" style="width:0%;"></div></div>
+        </div>
+
+        <div class="upd-status-box hidden" id="updStatusBox" role="alert">
+          <div class="upd-status-row">
+            <span class="upd-status-ico" id="updStatusIco"></span>
+            <span class="upd-status-msg" id="updStatusMsg"></span>
+          </div>
+          <button class="btn-3d btn-ghost btn-sm upd-switch-retry hidden" id="btnSwitchMirrorRetry" type="button"></button>
         </div>
 
         <button class="btn-3d btn-primary full-width storm-upd-cta" id="btnStartUpdate" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          <span id="btnStartUpdateText" data-i18n="update_now">Обновить</span>
+          <span class="upd-cta-ico" id="btnStartUpdateIcon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </span>
+          <span id="btnStartUpdateText" data-i18n="update_now">Update</span>
         </button>
 
         <div class="storm-upd-secondary">
-          <button class="btn-3d btn-ghost" data-close-modal="updateModal" type="button" data-i18n="update_later">Позже</button>
-          <button class="btn-3d btn-ghost" id="btnSkipUpdate" type="button" data-i18n="update_skip">Пропустить</button>
+          <button class="btn-3d btn-ghost" id="btnLaterUpdate" type="button" data-i18n="update_later">Later</button>
+          <button class="btn-3d btn-ghost" id="btnSkipUpdate" type="button" data-i18n="update_skip">Skip</button>
         </div>
 
         <button class="storm-upd-link-btn" id="btnOpenReleasePage" type="button">
@@ -1065,7 +1092,7 @@
             <polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/>
             <line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/>
           </svg>
-          <span data-i18n="update_open_page">Открыть страницу релиза</span>
+          <span data-i18n="update_open_page">Open release page</span>
         </button>
       </div>
     </div>
@@ -1083,16 +1110,16 @@
           </svg>
         </div>
         <div class="storm-upd-title-col">
-          <h3 data-i18n="check_updates">Проверить обновления</h3>
+          <h3 data-i18n="check_updates">Check for updates</h3>
           <span class="storm-upd-sub">STORM LIMITS</span>
         </div>
       </div>
       <div class="modal-body storm-upd-body">
-        <p class="modal-text" id="updErrorText" style="text-align:center;" data-i18n="update_error_default">Не удалось проверить обновления</p>
+        <p class="modal-text" id="updErrorText" style="text-align:center;" data-i18n="update_error_default">Failed to check for updates</p>
       </div>
       <div class="modal-foot">
-        <button class="btn-3d btn-ghost" data-close-modal="updateErrorModal" type="button" data-i18n="close">Закрыть</button>
-        <button class="btn-3d btn-primary" id="btnRetryUpdateCheck" type="button" data-i18n="update_retry">Повторить</button>
+        <button class="btn-3d btn-ghost" data-close-modal="updateErrorModal" type="button" data-i18n="close">Close</button>
+        <button class="btn-3d btn-primary" id="btnRetryUpdateCheck" type="button" data-i18n="update_retry">Retry</button>
       </div>
     </div>
   </div>
