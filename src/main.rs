@@ -24,11 +24,11 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
-use tao::window::{Window, WindowBuilder};
+use tao::window::{Fullscreen, Window, WindowBuilder};
 use tokio::sync::watch;
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
@@ -61,7 +61,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW,
     GWL_EXSTYLE, GWLP_WNDPROC, HTMAXBUTTON, HWND_TOP, ICON_BIG, ICON_SMALL, IDC_HAND, IMAGE_ICON,
     LR_SHARED, MSGFLT_ALLOW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, WM_ACTIVATE, WM_COPYDATA, WM_DROPFILES, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST,
+    SWP_SHOWWINDOW, WM_ACTIVATE, WM_COPYDATA, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_NCDESTROY, WM_NCHITTEST,
     WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
     WM_NCPAINT, WM_PAINT, WM_SETCURSOR, WM_SETICON, WM_SHOWWINDOW, WM_SIZE, WM_WINDOWPOSCHANGED, WNDCLASSEXW,
     WS_CHILD, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_VISIBLE,
@@ -86,6 +86,7 @@ const WM_COPYGLOBALDATA: u32 = 0x0049;
 const WM_POWERBROADCAST: u32 = 0x0218;
 const PBT_APMRESUMESUSPEND: usize = 0x0007;
 const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
+const VK_F11: usize = 0x7A;
 
 const ICON_PNG_BYTES: &[u8] = include_bytes!("../assets/icon_128.png");
 const GUIDE_MAIN_PNG: &[u8] = include_bytes!("../assets/guide/main.png");
@@ -606,6 +607,13 @@ unsafe extern "system" fn main_window_subclass_proc(
                     let _ = sc.proxy.send_event(UserEvent::SyncVisibility);
                 }
             }
+            WM_KEYDOWN => {
+                // Law 77 (G-FULL-HOTKEYS-AND-F11-FULLSCREEN): native VK_F11 toggle (ignore key auto-repeat)
+                if wparam == VK_F11 && ((lparam as usize) & (1usize << 30)) == 0 {
+                    let _ = sc.proxy.send_event(UserEvent::ToggleFullscreen);
+                    return 0;
+                }
+            }
             WM_NCDESTROY => {
                 destroy_snap_overlay();
             }
@@ -1049,7 +1057,35 @@ fn apply_saved_window_geometry(window: &Window, settings: &AppSettings) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct FullscreenRestoreState {
+    is_fullscreen: bool,
+    was_maximized: bool,
+    normal_rect: Option<(i32, i32, u32, u32)>,
+}
+
+impl FullscreenRestoreState {
+    fn capture_enter(&mut self, was_maximized: bool, normal_rect: Option<(i32, i32, u32, u32)>) {
+        self.is_fullscreen = true;
+        self.was_maximized = was_maximized;
+        self.normal_rect = if was_maximized { None } else { normal_rect };
+    }
+
+    fn take_restore(&mut self) -> Option<(bool, Option<(i32, i32, u32, u32)>)> {
+        if !self.is_fullscreen {
+            return None;
+        }
+        self.is_fullscreen = false;
+        let out = (self.was_maximized, self.normal_rect.take());
+        self.was_maximized = false;
+        Some(out)
+    }
+}
+
 fn persist_window_geometry(window: &Window, ctrl: &AppController) {
+    if window.fullscreen().is_some() {
+        return;
+    }
     let is_max = window.is_maximized();
     let is_min = window.is_minimized();
     let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -2329,6 +2365,7 @@ fn main() {
 
     let mut shown_once = false;
     let mut last_is_max: Option<bool> = None;
+    let mut fullscreen_state = FullscreenRestoreState::default();
     let mut last_reported_visible: Option<bool> = None;
     let mut last_bg_theme: Option<String> = Some(settings.theme.clone());
     let mut pending_state_while_hidden = false;
@@ -2487,12 +2524,77 @@ fn main() {
                     );
                 }
                 UserEvent::ToggleMaximizeWindow => {
+                    if fullscreen_state.is_fullscreen {
+                        let _ = fullscreen_state.take_restore();
+                        window.set_fullscreen(None);
+                    }
                     let next_max = !window.is_maximized();
                     window.set_maximized(next_max);
                     last_is_max = Some(next_max);
                     let _ = webview.evaluate_script(&format!(
-                        "window.__stormWindowState && window.__stormWindowState({{maximized:{next_max}}});"
+                        "window.__stormWindowState && window.__stormWindowState({{maximized:{next_max},fullscreen:false}});"
                     ));
+                }
+                UserEvent::ToggleFullscreen => {
+                    if !fullscreen_state.is_fullscreen {
+                        let was_maximized = window.is_maximized();
+                        let normal_rect = if was_maximized {
+                            None
+                        } else {
+                            window.outer_position().ok().map(|p| {
+                                let sz = window.inner_size();
+                                (p.x, p.y, sz.width, sz.height)
+                            })
+                        };
+                        fullscreen_state.capture_enter(was_maximized, normal_rect);
+                        window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                        let is_max = window.is_maximized();
+                        last_is_max = Some(is_max);
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max},fullscreen:true}});"
+                        ));
+                    } else if let Some((was_maximized, normal_rect)) = fullscreen_state.take_restore() {
+                        window.set_fullscreen(None);
+                        if was_maximized {
+                            window.set_maximized(true);
+                        } else {
+                            window.set_maximized(false);
+                            if let Some((x, y, w, h)) = normal_rect {
+                                if w >= 360 && h >= 420 {
+                                    window.set_inner_size(PhysicalSize::new(w, h));
+                                    window.set_outer_position(PhysicalPosition::new(x, y));
+                                }
+                            }
+                        }
+                        let is_max = window.is_maximized();
+                        last_is_max = Some(is_max);
+                        raise_snap_overlay_top();
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max},fullscreen:false}});"
+                        ));
+                    }
+                }
+                UserEvent::ExitFullscreen => {
+                    if let Some((was_maximized, normal_rect)) = fullscreen_state.take_restore() {
+                        window.set_fullscreen(None);
+                        if was_maximized {
+                            window.set_maximized(true);
+                        } else {
+                            window.set_maximized(false);
+                            if let Some((x, y, w, h)) = normal_rect {
+                                if w >= 360 && h >= 420 {
+                                    window.set_inner_size(PhysicalSize::new(w, h));
+                                    window.set_outer_position(PhysicalPosition::new(x, y));
+                                }
+                            }
+                        }
+                        let is_max = window.is_maximized();
+                        last_is_max = Some(is_max);
+                        raise_snap_overlay_top();
+                        let _ = webview.evaluate_script(&format!(
+                            "window.__stormWindowState && window.__stormWindowState({{maximized:{is_max},fullscreen:false}});"
+                        ));
+                    }
                 }
                 UserEvent::UpdateSnapOverlay(rect) => {
                     sync_snap_overlay_hwnd(win_hwnd, rect);
@@ -2898,6 +3000,12 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
         }
         "window_toggle_maximize" => {
             let _ = ctrl.proxy.send_event(UserEvent::ToggleMaximizeWindow);
+        }
+        "window_toggle_fullscreen" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ToggleFullscreen);
+        }
+        "window_exit_fullscreen" => {
+            let _ = ctrl.proxy.send_event(UserEvent::ExitFullscreen);
         }
         "window_hide_to_tray" => {
             let _ = ctrl.proxy.send_event(UserEvent::HideToTray);
@@ -3349,6 +3457,9 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                     if s.icon_only_nav != v {
                         s.icon_only_nav = v;
                         eco_field_changed = true;
+                    }
+                    if !v && obj.get("sidebar_collapsed").is_none() && s.nav_structure == "s1" {
+                        s.sidebar_collapsed = false;
                     }
                 }
                 if let Some(v) = obj.get("refresh_interval_secs").and_then(|x| x.as_u64()) {
@@ -4140,5 +4251,24 @@ mod shell_tests {
             Some("acc-1")
         );
         assert_eq!(resolve_totp_target_id(&[], Some("acc-1"), None), None);
+    }
+
+    #[test]
+    fn fullscreen_toggle_snapshot_and_restore_preserves_prior_state() {
+        let mut fs = FullscreenRestoreState::default();
+        assert!(!fs.is_fullscreen);
+        assert_eq!(fs.take_restore(), None);
+
+        // Normal window -> fullscreen -> exact bounds restored
+        fs.capture_enter(false, Some((120, 80, 1280, 820)));
+        assert!(fs.is_fullscreen);
+        assert_eq!(fs.take_restore(), Some((false, Some((120, 80, 1280, 820)))));
+        assert!(!fs.is_fullscreen);
+
+        // Maximized window -> fullscreen -> maximized restored
+        fs.capture_enter(true, Some((0, 0, 1920, 1080)));
+        assert!(fs.is_fullscreen);
+        assert_eq!(fs.take_restore(), Some((true, None)));
+        assert!(!fs.is_fullscreen);
     }
 }

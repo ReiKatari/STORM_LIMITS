@@ -925,6 +925,8 @@ pub enum UserEvent {
     MinimizeWindow,
     SyncVisibility,
     ToggleMaximizeWindow,
+    ToggleFullscreen,
+    ExitFullscreen,
     UpdateSnapOverlay(SnapMaxRect),
     DragWindow,
     UiReady,

@@ -183,6 +183,7 @@
   let activeSettingsTab = "appearance";
   let activeMainTab = "home";
   let isWindowMaximized = false;
+  let isWindowFullscreen = false;
   let accountSearchQuery = "";
   let accountFilterMode = "all";
   let staticBoot = null;
@@ -432,7 +433,11 @@
       syncCompactButtonIcon(isCompact);
     }
     const sbBtn = document.getElementById("btnToggleSidebar");
-    if (sbBtn) sbBtn.classList.toggle("active", navStruct === "s1" ? !!settings.sidebar_collapsed : !!settings.icon_only_nav);
+    const sbCollapsedVisual = isSidebarVisuallyCollapsed(settings);
+    if (sbBtn) {
+      sbBtn.classList.toggle("active", sbCollapsedVisual);
+      sbBtn.setAttribute("aria-expanded", String(!sbCollapsedVisual));
+    }
     requestAnimationFrame(syncWinMaxSnapRect);
   }
 
@@ -2663,8 +2668,16 @@
 
   window.__stormWindowState = function (st) {
     if (!st) return;
-    isWindowMaximized = !!st.maximized;
-    syncWindowMaxIcon();
+    if (typeof st.maximized === "boolean") {
+      isWindowMaximized = st.maximized;
+      syncWindowMaxIcon();
+    }
+    if (typeof st.fullscreen === "boolean") {
+      isWindowFullscreen = st.fullscreen;
+      document.body.classList.toggle("storm-fullscreen", isWindowFullscreen);
+      document.documentElement.dataset.stormFullscreen = isWindowFullscreen ? "1" : "0";
+      requestAnimationFrame(() => syncWinMaxSnapRect(true));
+    }
   };
 
   window.__stormOnUpdateChecked = function (info, manual) {
@@ -3064,16 +3077,69 @@
     }
   });
 
+  function isTypingTarget(el) {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || !!el.isContentEditable;
+  }
+
+  function toggleFullscreenMode() {
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      sendIpc("window_toggle_fullscreen");
+      return;
+    }
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+      isWindowFullscreen = true;
+      document.body.classList.add("storm-fullscreen");
+      document.documentElement.dataset.stormFullscreen = "1";
+    } else if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+      isWindowFullscreen = false;
+      document.body.classList.remove("storm-fullscreen");
+      document.documentElement.dataset.stormFullscreen = "0";
+    } else {
+      isWindowFullscreen = !isWindowFullscreen;
+      document.body.classList.toggle("storm-fullscreen", isWindowFullscreen);
+      document.documentElement.dataset.stormFullscreen = isWindowFullscreen ? "1" : "0";
+    }
+  }
+
+  function stepUiScale(delta) {
+    if (!appState || !appState.settings) return;
+    const steps = ["75", "85", "100", "115", "125", "150", "175", "200"];
+    if (delta === 0) {
+      updateLiveSettings({ scale: "100" });
+      return;
+    }
+    const curRaw = String(appState.settings.scale || "100");
+    let idx = steps.indexOf(curRaw);
+    if (idx < 0) idx = steps.indexOf("100");
+    const nextIdx = Math.max(0, Math.min(steps.length - 1, idx + delta));
+    updateLiveSettings({ scale: steps[nextIdx] });
+  }
+
   document.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
-    const inEditable = tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable);
+    const inEditable = isTypingTarget(e.target);
     const anyModalOpen = ALL_MODAL_IDS.concat(["oauthModal"]).some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains("hidden");
     });
 
+    // Law 77: Universal F11 fullscreen toggle / exact restore
+    if (e.key === "F11" || e.code === "F11") {
+      e.preventDefault();
+      toggleFullscreenMode();
+      return;
+    }
     if (e.key === "Escape") {
-      closeTopmostModal();
+      if (!closeTopmostModal() && isWindowFullscreen) {
+        if (window.ipc && typeof window.ipc.postMessage === "function") {
+          sendIpc("window_exit_fullscreen");
+        } else {
+          toggleFullscreenMode();
+        }
+      }
       return;
     }
     if (e.key === "F1") {
@@ -3082,27 +3148,81 @@
       switchTab("guide");
       return;
     }
+    if (e.key === "F5") {
+      e.preventDefault();
+      sendIpc("refresh_all");
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === "k") {
+      const code = e.code || "";
+      const k = (e.key || "").toLowerCase();
+      if (code === "KeyK" || k === "k") {
         e.preventDefault();
         closeTopmostModal();
         openCmdPalette();
         return;
       }
-      if (k === "r") {
+      if (code === "KeyF" || k === "f") {
+        e.preventDefault();
+        closeTopmostModal();
+        switchTab("accounts");
+        const sInp = document.getElementById("accountSearchInput");
+        if (sInp) {
+          sInp.focus();
+          sInp.select();
+        }
+        return;
+      }
+      if (code === "KeyB" || k === "b") {
+        e.preventDefault();
+        toggleSidebarPanel();
+        return;
+      }
+      if (code === "KeyR" || k === "r") {
         e.preventDefault();
         sendIpc("refresh_all");
         return;
       }
-      if (e.key === ",") {
+      if (code === "Comma" || e.key === ",") {
         e.preventDefault();
         renderSettingsModal();
         openModalById("settingsModal");
         return;
       }
+      if (code === "Equal" || code === "NumpadAdd" || e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        stepUiScale(1);
+        return;
+      }
+      if (code === "Minus" || code === "NumpadSubtract" || e.key === "-") {
+        e.preventDefault();
+        stepUiScale(-1);
+        return;
+      }
+      if (code === "Digit0" || code === "Numpad0" || e.key === "0") {
+        e.preventDefault();
+        stepUiScale(0);
+        return;
+      }
+      if (!anyModalOpen) {
+        if (code === "Digit1") { e.preventDefault(); switchTab("home"); return; }
+        if (code === "Digit2") { e.preventDefault(); switchTab("accounts"); return; }
+        if (code === "Digit3") { e.preventDefault(); switchTab("whenreset"); return; }
+        if (code === "Digit4") { e.preventDefault(); switchTab("guide"); return; }
+      }
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !anyModalOpen) {
+      const structMap = { Digit1: "s1", Digit2: "s2", Digit3: "s3", Digit4: "s4", Digit5: "s5" };
+      if (structMap[e.code]) {
+        e.preventDefault();
+        updateLiveSettings({ nav_structure: structMap[e.code] });
+        renderQuickStrip();
+        return;
+      }
     }
     if (!inEditable && !anyModalOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === "/") { e.preventDefault(); openCmdPalette(); return; }
+      if (e.key === "?") { e.preventDefault(); switchTab("guide"); return; }
       if (e.key === "1") { switchTab("home"); return; }
       if (e.key === "2") { switchTab("accounts"); return; }
       if (e.key === "3") { switchTab("whenreset"); return; }
@@ -3690,15 +3810,50 @@
     closeModalById("renameModal");
   });
 
-  document.getElementById("btnToggleSidebar").addEventListener("click", () => {
-    if (!appState) return;
-    const navStruct = (appState.settings && appState.settings.nav_structure) || "s1";
+  function isSidebarVisuallyCollapsed(settings) {
+    if (!settings) {
+      return document.body.classList.contains("sidebar-collapsed") || document.body.getAttribute("data-icon-only") === "1";
+    }
+    const navStruct = settings.nav_structure || "s1";
     if (navStruct === "s1") {
-      updateLiveSettings({ sidebar_collapsed: !appState.settings.sidebar_collapsed });
+      return Boolean(settings.sidebar_collapsed || settings.icon_only_nav);
+    }
+    return Boolean(settings.icon_only_nav);
+  }
+
+  function toggleSidebarPanel() {
+    if (!appState || !appState.settings) {
+      const collapsedNow = isSidebarVisuallyCollapsed(null);
+      if (collapsedNow) {
+        document.body.classList.remove("sidebar-collapsed");
+        document.body.setAttribute("data-icon-only", "0");
+      } else {
+        document.body.classList.add("sidebar-collapsed");
+        document.body.setAttribute("data-icon-only", "0");
+      }
+      const sbBtn = document.getElementById("btnToggleSidebar");
+      if (sbBtn) {
+        sbBtn.classList.toggle("active", !collapsedNow);
+        sbBtn.setAttribute("aria-expanded", String(collapsedNow));
+      }
+      requestAnimationFrame(() => syncWinMaxSnapRect());
+      return;
+    }
+    const navStruct = appState.settings.nav_structure || "s1";
+    if (navStruct === "s1") {
+      if (isSidebarVisuallyCollapsed(appState.settings)) {
+        // DEF-022: Expanding MUST clear BOTH sidebar_collapsed AND icon_only_nav so sidebar is never trapped narrow!
+        updateLiveSettings({ sidebar_collapsed: false, icon_only_nav: false });
+      } else {
+        // Collapse cleanly to 58px icon rail locally without forcing icon_only_nav across sibling apps
+        updateLiveSettings({ sidebar_collapsed: true, icon_only_nav: false });
+      }
     } else {
       updateLiveSettings({ icon_only_nav: !appState.settings.icon_only_nav });
     }
-  });
+  }
+
+  document.getElementById("btnToggleSidebar").addEventListener("click", toggleSidebarPanel);
 
   (function bindSidebarResizer() {
     const resizer = document.getElementById("sidebarResizer");
@@ -3840,7 +3995,17 @@
   const norEl = document.getElementById("setNotifyOnReset");
   if (norEl) norEl.addEventListener("change", (e) => updateLiveSettings({ notify_on_reset: e.target.checked }));
   const ionEl = document.getElementById("setIconOnlyNav");
-  if (ionEl) ionEl.addEventListener("change", (e) => updateLiveSettings({ icon_only_nav: e.target.checked }));
+  if (ionEl) {
+    ionEl.addEventListener("change", (e) => {
+      const checked = !!e.target.checked;
+      const navStruct = (appState && appState.settings && appState.settings.nav_structure) || "s1";
+      if (navStruct === "s1") {
+        updateLiveSettings({ icon_only_nav: checked, sidebar_collapsed: false });
+      } else {
+        updateLiveSettings({ icon_only_nav: checked });
+      }
+    });
+  }
   let resizeRaf = 0;
   window.addEventListener("resize", () => {
     if (resizeRaf) return;

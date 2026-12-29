@@ -284,6 +284,9 @@ pub fn apply_ecosystem_profile(settings: &mut AppSettings, profile: &EcosystemPr
     if let Some(io) = profile.icon_only_nav {
         if settings.icon_only_nav != io {
             settings.icon_only_nav = io;
+            if !io && settings.nav_structure == "s1" && settings.sidebar_collapsed {
+                settings.sidebar_collapsed = false;
+            }
             changed = true;
         }
     }

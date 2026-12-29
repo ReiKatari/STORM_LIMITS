@@ -3505,18 +3505,7 @@ input[type="checkbox"]:active {
   color: var(--muted);
 }
 
-/* Sidebar collapse (Law #58) */
-body.sidebar-collapsed .sidebar {
-  width: 0 !important;
-  min-width: 0 !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
-  border-right: none !important;
-  border-left: none !important;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
+/* Legacy Law #58 zero-width collapse replaced by canonical Law 76 / DEF-022 58px interactive icon rail below (P0-910) */
 
 /* Unified 30px 3-zone Footer Statusbar (Law #58) */
 .statusbar {
@@ -5212,77 +5201,7 @@ body.app-hidden .ss-portal .ss-menu {
   line-height: 1.25;
 }
 
-/* =========================================================================
-   G-COLLAPSED-SIDEBAR-CONTAINMENT (58px Icon-Only Rail, 0 Clip, 0 Scrollbar)
-   ========================================================================= */
-.sidebar {
-  overflow-x: hidden !important;
-}
-body.sidebar-collapsed .sidebar,
-.sidebar.collapsed,
-.sidebar.icon-only,
-body[data-struct="s4"] .sidebar,
-body.icon-only-nav[data-struct="s1"] .sidebar {
-  width: 58px !important;
-  min-width: 58px !important;
-  max-width: 64px !important;
-  padding: 10px 6px !important;
-  opacity: 1 !important;
-  border-right: 1px solid var(--t-border) !important;
-  align-items: center;
-  overflow-x: hidden !important;
-}
-body.sidebar-collapsed .sidebar .nav-lbl,
-body.sidebar-collapsed .sidebar .nav-meta,
-body.sidebar-collapsed .sidebar .nav-badge,
-body.sidebar-collapsed .sidebar .sidebar-section-head,
-body.sidebar-collapsed .sidebar .sidebar-accounts,
-body.sidebar-collapsed .sidebar .sidebar-brand-text,
-body.sidebar-collapsed .sidebar .sidebar-title,
-body.sidebar-collapsed .sidebar .sidebar-sub,
-body.sidebar-collapsed .sidebar .sidebar-status-card,
-body.sidebar-collapsed .sidebar .sidebar-status-row,
-body.sidebar-collapsed .sidebar .sb-footer-meta,
-body.sidebar-collapsed .sidebar .btn-lbl,
-.sidebar.collapsed .nav-lbl,
-.sidebar.collapsed .sidebar-brand-text,
-.sidebar.collapsed .sidebar-status-card,
-.sidebar.collapsed .sb-footer-meta,
-.sidebar.collapsed .btn-lbl,
-body[data-struct="s4"] .sidebar .nav-lbl,
-body[data-struct="s4"] .sidebar .nav-meta,
-body[data-struct="s4"] .sidebar .nav-badge,
-body[data-struct="s4"] .sidebar .sidebar-section-head,
-body[data-struct="s4"] .sidebar .sidebar-accounts,
-body.icon-only-nav[data-struct="s1"] .sidebar .nav-lbl,
-body.icon-only-nav[data-struct="s1"] .sidebar .nav-meta,
-body.icon-only-nav[data-struct="s1"] .sidebar .nav-badge,
-body.icon-only-nav[data-struct="s1"] .sidebar .sidebar-section-head,
-body.icon-only-nav[data-struct="s1"] .sidebar .sidebar-accounts {
-  display: none !important;
-}
-body.sidebar-collapsed .sidebar .nav-group,
-body[data-struct="s4"] .sidebar .nav-group,
-body.icon-only-nav[data-struct="s1"] .sidebar .nav-group {
-  width: 100%;
-  align-items: center;
-  padding: 2px;
-}
-body.sidebar-collapsed .sidebar .nav-pill,
-body[data-struct="s4"] .sidebar .nav-pill,
-body.icon-only-nav[data-struct="s1"] .sidebar .nav-pill {
-  width: 40px !important;
-  height: 36px !important;
-  padding: 0 !important;
-  justify-content: center;
-  gap: 0;
-  overflow: visible;
-}
-body.sidebar-collapsed .sidebar-resizer,
-body[data-struct="s4"] .sidebar-resizer,
-body.icon-only-nav[data-struct="s1"] .sidebar-resizer {
-  display: none !important;
-}
+/* Legacy collapsed sidebar override consolidated into canonical Law 76 / DEF-022 section below (P0-910) */
 
 /* =========================================================================
    5 UNIVERSAL NAVIGATION STRUCTURES (s1..s5) + ICON-ONLY TOOLTIPS
@@ -6025,6 +5944,7 @@ body[data-struct="s4"] .sidebar,
   align-items: center !important;
   overflow-x: hidden !important;
   opacity: 1 !important;
+  pointer-events: auto !important;
   border-right: 1px solid var(--s-border) !important;
 }
 body.sidebar-collapsed .sidebar-resizer,
@@ -6074,21 +5994,43 @@ body[data-struct="s4"] .sidebar .acc-tile-badges,
 .sidebar.collapsed .btn-lbl {
   display: none !important;
 }
+body.sidebar-collapsed .sidebar .nav-group,
+body[data-icon-only="1"] .sidebar .nav-group,
+body[data-struct="s4"] .sidebar .nav-group {
+  width: 100%;
+  align-items: center;
+  padding: 2px 0;
+}
 body.sidebar-collapsed .sidebar .nav-pill,
 body[data-icon-only="1"] .sidebar .nav-pill,
 body[data-struct="s4"] .sidebar .nav-pill {
+  position: relative;
   width: 40px !important;
   height: 36px !important;
   padding: 0 !important;
   justify-content: center !important;
   gap: 0 !important;
-  overflow: hidden;
+  overflow: visible;
 }
+body.sidebar-collapsed .sidebar .nav-pill .nav-alert-dot,
+body[data-icon-only="1"] .sidebar .nav-pill .nav-alert-dot,
+body[data-struct="s4"] .sidebar .nav-pill .nav-alert-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  margin: 0 !important;
+}
+/* DEF-022: Collapsed/icon-only sidebar MUST preserve all account avatar icons cleanly */
 body.sidebar-collapsed .sidebar .sidebar-accounts,
 body[data-icon-only="1"] .sidebar .sidebar-accounts,
 body[data-struct="s4"] .sidebar .sidebar-accounts {
+  display: flex !important;
+  flex-direction: column;
   width: 100%;
   align-items: center;
+  gap: 6px;
   padding: 2px 0;
   overflow-x: hidden !important;
 }
