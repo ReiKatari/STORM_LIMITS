@@ -497,14 +497,13 @@ pub fn emit_limits_status_feed_if_changed(feed: &LimitsStatusFeed) {
     };
     let digest: [u8; 32] = Sha256::digest(&canonical).into();
     let lock = LAST_STATUS_HASH.get_or_init(|| Mutex::new([0u8; 32]));
-    {
-        let mut prev = lock.lock().unwrap_or_else(|e| e.into_inner());
-        if *prev == digest {
-            return;
-        }
+    let mut prev = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if *prev == digest {
+        return;
+    }
+    if storage::write_json_atomic(&limits_status_path(), feed).is_ok() {
         *prev = digest;
     }
-    let _ = storage::write_json_atomic(&limits_status_path(), feed);
 }
 
 #[derive(Debug, Clone)]
@@ -1215,14 +1214,15 @@ impl ProfileWatcherState {
         }
         let bytes = fs::read(path).ok()?;
         let hash: [u8; 32] = Sha256::digest(&bytes).into();
-        self.last_mtime = mtime;
-        self.last_len = len;
         if hash == self.last_hash {
+            self.last_mtime = mtime;
+            self.last_len = len;
             return None;
         }
-        self.last_hash = hash;
-
         let profile = serde_json::from_slice::<crate::models::EcosystemProfile>(&bytes).ok()?;
+        self.last_mtime = mtime;
+        self.last_len = len;
+        self.last_hash = hash;
         if let Some(updater) = profile.effective_updater() {
             if updater.eq_ignore_ascii_case("STORM LIMITS")
                 || updater.eq_ignore_ascii_case("STORM_LIMITS")

@@ -80,7 +80,7 @@ pub async fn fetch_whenreset(
 
     match get_with_backoff(http, JSON_API_URL).await {
         Ok(resp) if resp.status().is_success() => {
-            if let Ok(json_val) = resp.json::<Value>().await {
+            if let Ok(json_val) = crate::quota::read_response_json_bounded(resp, 2 * 1024 * 1024).await {
                 if let Ok(mut data) = parse_whenreset_json(&json_val, now) {
                     // Enrich events from RSS if JSON payload omitted individual posts
                     if data.events.is_empty() {
@@ -177,7 +177,7 @@ async fn fetch_rss_text(http: &reqwest::Client) -> Result<String, String> {
     if !resp.status().is_success() {
         return Err(format!("RSS HTTP {}", resp.status().as_u16()));
     }
-    resp.text()
+    crate::quota::read_response_text_bounded(resp, 2 * 1024 * 1024)
         .await
         .map_err(|e| format!("RSS read error: {e}"))
 }
@@ -422,7 +422,7 @@ pub fn parse_whenreset_rss(xml: &str, now: DateTime<Utc>) -> Result<WhenResetDat
         Some(gaps[gaps.len() / 2])
     };
     let estimated_next_at = match (last_reset_at, median_gap_hours) {
-        (Some(last), Some(med)) => Some(last + Duration::seconds((med * 3600.0) as i64)),
+        (Some(last), Some(med)) => last.checked_add_signed(Duration::seconds((med * 3600.0).clamp(0.0, 366.0 * 86400.0) as i64)),
         _ => None,
     };
     let elapsed_days = last_reset_at.map(|lr| (now - lr).num_seconds() as f64 / 86400.0);

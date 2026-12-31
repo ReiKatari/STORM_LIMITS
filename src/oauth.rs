@@ -343,14 +343,15 @@ pub async fn start_google_login(
 
     if !token_res.status().is_success() {
         let status = token_res.status().as_u16();
-        let body = token_res.text().await.unwrap_or_default();
+        let body = crate::quota::read_response_text_bounded(token_res, 512 * 1024).await.unwrap_or_default();
         let err_code = extract_oauth_error_code(&body);
         return Err(format!("OAuth token exchange failed (HTTP {status}: {err_code})"));
     }
 
-    let tokens: TokenResponse = token_res
-        .json()
+    let token_bytes = crate::quota::read_response_bytes_bounded(token_res, 512 * 1024)
         .await
+        .map_err(|e| format!("Token read failed: {e}"))?;
+    let tokens: TokenResponse = serde_json::from_slice(&token_bytes)
         .map_err(|e| format!("Invalid token JSON: {e}"))?;
     let expires_in = tokens.expires_in.unwrap_or(3600).clamp(120, 86_400);
 
@@ -362,7 +363,8 @@ pub async fn start_google_login(
         .map_err(|e| format!("Userinfo request failed: {e}"))?;
 
     let userinfo: UserInfoResponse = if user_res.status().is_success() {
-        user_res.json().await.unwrap_or(UserInfoResponse {
+        let ubytes = crate::quota::read_response_bytes_bounded(user_res, 512 * 1024).await.unwrap_or_default();
+        serde_json::from_slice(&ubytes).unwrap_or(UserInfoResponse {
             id: None,
             email: None,
             name: None,
@@ -682,14 +684,15 @@ pub async fn refresh_access_token(
 
     if !res.status().is_success() {
         let status = res.status().as_u16();
-        let body = res.text().await.unwrap_or_default();
+        let body = crate::quota::read_response_text_bounded(res, 512 * 1024).await.unwrap_or_default();
         let err_code = extract_oauth_error_code(&body);
         return Err(format!("Token refresh failed (HTTP {status}: {err_code})"));
     }
 
-    let parsed: TokenResponse = res
-        .json()
+    let rbytes = crate::quota::read_response_bytes_bounded(res, 512 * 1024)
         .await
+        .map_err(|_| "Refresh body too large".to_string())?;
+    let parsed: TokenResponse = serde_json::from_slice(&rbytes)
         .map_err(|_| "Invalid refresh response".to_string())?;
     Ok(RefreshedToken {
         access_token: parsed.access_token,

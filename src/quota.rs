@@ -431,6 +431,48 @@ pub fn apply_overrides(account: &mut AccountRecord, now: DateTime<Utc>) {
 /// 1% of the weekly quota equals 10% of a 5-hour window.
 pub const WEEKLY_TO_FIVE_HOUR_RATIO: f64 = 10.0;
 
+pub const MAX_API_JSON_BYTES: usize = 4 * 1024 * 1024;
+
+/// Streams an HTTP response body with a strict upper bound so oversized/malicious payloads cannot OOM.
+pub async fn read_response_bytes_bounded(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if let Some(cl) = resp.content_length() {
+        if cl as usize > max_bytes {
+            return Err(format!("Response exceeds limit ({cl} > {max_bytes} bytes)"));
+        }
+    }
+    let mut out = Vec::with_capacity(max_bytes.min(64 * 1024));
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("HTTP body read error: {e}"))?
+    {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("Response body exceeded {max_bytes} byte limit"));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+pub async fn read_response_json_bounded(
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Value, String> {
+    let bytes = read_response_bytes_bounded(resp, max_bytes).await?;
+    serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("Invalid JSON response: {e}"))
+}
+
+pub async fn read_response_text_bounded(
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<String, String> {
+    let bytes = read_response_bytes_bounded(resp, max_bytes).await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub fn reconcile_five_hour_with_weekly(
     five_hour: &mut Option<QuotaWindow>,
     weekly: &Option<QuotaWindow>,
@@ -538,7 +580,7 @@ async fn fetch_from_base(
                     .await
             {
                 if res.status().is_success() {
-                    if let Ok(v) = res.json::<Value>().await {
+                    if let Ok(v) = read_response_json_bounded(res, MAX_API_JSON_BYTES).await {
                         if let Some(pid) = extract_project_id(&v) {
                             project_id = Some(pid.clone());
                             account.project_id = Some(pid);
@@ -569,7 +611,7 @@ async fn fetch_from_base(
                 post_json_with_backoff(http, &summary_url, access_token, ua, &proj_body).await
             {
                 if res.status().is_success() {
-                    if let Ok(v) = res.json::<Value>().await {
+                    if let Ok(v) = read_response_json_bounded(res, MAX_API_JSON_BYTES).await {
                         let parsed = parse_quota_summary(&v, now);
                         let has_gemini_timer = parsed
                             .gemini_five_hour
@@ -607,7 +649,7 @@ async fn fetch_from_base(
                 Ok(res) => {
                     let status = res.status();
                     if status.is_success() {
-                        if let Ok(v) = res.json::<Value>().await {
+                        if let Ok(v) = read_response_json_bounded(res, MAX_API_JSON_BYTES).await {
                             let parsed_models = parse_available_models(&v, now);
                             models_ok = true;
                             if parsed_models.len() >= models.len() {

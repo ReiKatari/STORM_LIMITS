@@ -1,7 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-pub const SIDEBAR_WIDTH_DEFAULT: u32 = 268;
+pub const SIDEBAR_WIDTH_DEFAULT: u32 = 224;
 pub const SIDEBAR_WIDTH_MIN: u32 = 224;
 pub const SIDEBAR_WIDTH_MAX: u32 = 420;
 
@@ -25,11 +25,14 @@ pub const VALID_THEMES: &[&str] = &[
 pub const VALID_NAV_STRUCTURES: &[&str] = &["s1", "s2", "s3", "s4", "s5"];
 
 pub const VALID_ICON_PACKS: &[&str] = &[
-    "minimal",
-    "studio_3d",
-    "neon_prism",
-    "jewel_craft",
-    "aurora_glass",
+    "prism_crystal_3d",
+    "isometric_diorama_3d",
+    "candy_lacquer_studio",
+    "stained_glass_facets",
+    "cyber_hologram_tube",
+    "tactile_clay_soft3d",
+    "horology_microgear",
+    "obsidian_plasma_core",
 ];
 
 pub const VALID_LAYOUT_VIEWS: &[&str] = &["flagship", "compact", "minimal", "cybergrid"];
@@ -88,7 +91,7 @@ pub fn normalize_theme_name(raw: &str) -> String {
         "warhammer_40k" | "warhammer-40k" | "warhammer 40k" | "warhammer40k" | "warhammer"
         | "t12" => "warhammer_40k".to_string(),
         "city" | "t13" => "city".to_string(),
-        _ => "day".to_string(),
+        _ => "midnight".to_string(),
     }
 }
 
@@ -106,7 +109,7 @@ pub fn normalize_icon_pack(raw: &str) -> String {
     if VALID_ICON_PACKS.contains(&lc.as_str()) {
         lc
     } else {
-        "studio_3d".to_string()
+        "prism_crystal_3d".to_string()
     }
 }
 
@@ -273,7 +276,7 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "studio_3d".to_string()
+    "prism_crystal_3d".to_string()
 }
 
 fn default_layout_view() -> String {
@@ -283,7 +286,7 @@ fn default_layout_view() -> String {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "day".to_string(),
+            theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
             font: "Century Gothic".to_string(),
             scale: "auto".to_string(),
@@ -301,7 +304,7 @@ impl Default for AppSettings {
             sync_ecosystem_profile: true,
             reduced_motion: false,
             nav_structure: "s1".to_string(),
-            icon_pack: "studio_3d".to_string(),
+            icon_pack: "prism_crystal_3d".to_string(),
             layout_view: "flagship".to_string(),
             icon_only_nav: false,
             notify_on_reset: true,
@@ -789,7 +792,7 @@ pub struct BestAccountRecommendation {
     pub reset_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EcosystemAppInfo {
     pub slug: String,
     pub name: String,
@@ -1253,16 +1256,19 @@ mod tests {
     #[test]
     fn settings_default_font_and_canonical_mapping_work() {
         let def = AppSettings::default();
-        assert_eq!(def.theme, "day");
+        assert_eq!(def.theme, "midnight");
         assert_eq!(def.font, "Century Gothic");
         assert_eq!(def.nav_structure, "s1");
-        assert_eq!(def.icon_pack, "studio_3d");
+        assert_eq!(def.icon_pack, "prism_crystal_3d");
         assert_eq!(def.layout_view, "flagship");
         assert!(!def.icon_only_nav);
         assert!(def.font_default_v2_migrated);
         assert_eq!(VALID_THEMES.len(), 13);
         assert!(is_light_theme("day") && is_light_theme("dream") && is_light_theme("elements") && is_light_theme("city"));
         assert!(!is_light_theme("night") && !is_light_theme("midnight") && !is_light_theme("cyberpunk_2077") && !is_light_theme("warhammer_40k"));
+        assert_eq!(VALID_ICON_PACKS.len(), 8);
+        assert_eq!(normalize_icon_pack("studio_3d"), "prism_crystal_3d");
+        assert_eq!(normalize_theme_name("t03"), "midnight");
         assert_eq!(normalize_theme_name("dark"), "blade");
         assert_eq!(normalize_theme_name("cyberpunk"), "cyberpunk_2077");
         assert_eq!(normalize_theme_name("warhammer"), "warhammer_40k");

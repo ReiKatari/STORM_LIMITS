@@ -77,13 +77,27 @@
     { id: "s5", labelKey: "struct_s5", fallback: "5. Плавающий остров" }
   ];
 
+  const THEME_CODES = {
+    day: "t01", night: "t02", midnight: "t03", dream: "t04", elements: "t05",
+    gothic: "t06", energy: "t07", blade: "t08", electro: "t09", fantasy: "t10",
+    cyberpunk_2077: "t11", warhammer_40k: "t12", city: "t13"
+  };
+
   const ICON_PACKS = [
-    { id: "minimal", labelKey: "ico_pack_minimal", fallback: "Минимал" },
-    { id: "studio_3d", labelKey: "ico_pack_studio_3d", fallback: "Объем 3D" },
-    { id: "neon_prism", labelKey: "ico_pack_neon_prism", fallback: "Неон-призма" },
-    { id: "jewel_craft", labelKey: "ico_pack_jewel_craft", fallback: "Самоцветы" },
-    { id: "aurora_glass", labelKey: "ico_pack_aurora_glass", fallback: "Аврора-стекло" }
+    { id: "prism_crystal_3d", labelKey: "ico_pack_prism_crystal_3d", fallback: "1. Кристальная призма 3D" },
+    { id: "isometric_diorama_3d", labelKey: "ico_pack_isometric_diorama_3d", fallback: "2. Изометрическая диорама" },
+    { id: "candy_lacquer_studio", labelKey: "ico_pack_candy_lacquer_studio", fallback: "3. Лак-студия 3D" },
+    { id: "stained_glass_facets", labelKey: "ico_pack_stained_glass_facets", fallback: "4. Витражные грани" },
+    { id: "cyber_hologram_tube", labelKey: "ico_pack_cyber_hologram_tube", fallback: "5. Кибер-голограмма" },
+    { id: "tactile_clay_soft3d", labelKey: "ico_pack_tactile_clay_soft3d", fallback: "6. Мягкая глина 3D" },
+    { id: "horology_microgear", labelKey: "ico_pack_horology_microgear", fallback: "7. Микромеханика" },
+    { id: "obsidian_plasma_core", labelKey: "ico_pack_obsidian_plasma_core", fallback: "8. Обсидиан-плазма" }
   ];
+  const VALID_ICON_PACK_IDS = new Set(ICON_PACKS.map((p) => p.id));
+  function normalizeIconPackId(raw) {
+    const k = String(raw || "").trim().toLowerCase();
+    return VALID_ICON_PACK_IDS.has(k) ? k : "prism_crystal_3d";
+  }
 
   const LAYOUT_VIEWS = [
     { id: "flagship", labelKey: "view_flagship", fallback: "Флагман 2026" },
@@ -93,14 +107,14 @@
   ];
 
   function normalizeThemeId(raw) {
-    const s = String(raw || "day").trim().toLowerCase().replace(/^storm[\s_]+|^theme-/, "");
+    const s = String(raw || "midnight").trim().toLowerCase().replace(/^storm[\s_]+|^theme-/, "");
     if (s === "dark" || s === "t08") return "blade";
     if (s === "storm" || s === "t07") return "energy";
     if (s === "elemental" || s === "t05") return "elements";
     if (s === "cyberpunk" || s === "cyberpunk-2077" || s === "cyberpunk 2077" || s === "t11") return "cyberpunk_2077";
     if (s === "warhammer" || s === "warhammer-40k" || s === "warhammer 40k" || s === "warhammer40k" || s === "t12") return "warhammer_40k";
     const found = THEMES.find((t) => t.id === s);
-    return found ? found.id : "day";
+    return found ? found.id : "midnight";
   }
 
   function themeCssClass(raw) {
@@ -114,7 +128,7 @@
     "#84CC16", "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0"
   ];
 
-  const previewHover = { theme: null, accent: null, font: null };
+  const previewHover = { theme: null, accent: null, font: null, struct: null, iconPack: null, view: null };
 
   const ACCENT_BUTTON_GRADIENTS = {
     "#8B5CF6": { top: "#7c3aed", bot: "#6d28d9", fg: "#ffffff" },
@@ -377,7 +391,7 @@
     return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
   }
 
-  const SIDEBAR_WIDTH_DEFAULT = 268;
+  const SIDEBAR_WIDTH_DEFAULT = 224;
   const SIDEBAR_WIDTH_MIN = 224;
   const SIDEBAR_WIDTH_MAX = 420;
 
@@ -389,23 +403,40 @@
     return Math.round(Math.max(SIDEBAR_WIDTH_MIN, Math.min(upper, n)));
   }
 
+  let lastHydratedIconPack = "";
+  function hydratePrismIcons(packId, force) {
+    if (!window.StormPrismIcons || typeof window.StormPrismIcons.render !== "function") return;
+    const pk = normalizeIconPackId(packId);
+    if (!force && lastHydratedIconPack === pk) return;
+    lastHydratedIconPack = pk;
+    document.querySelectorAll("[data-prism-ico]").forEach((slot) => {
+      const key = slot.getAttribute("data-prism-ico") || "home";
+      const sz = parseInt(slot.getAttribute("data-prism-size"), 10) || 20;
+      slot.innerHTML = window.StormPrismIcons.render(key, sz, pk);
+    });
+  }
+
   function applyThemeAndSettings(settings) {
     if (!settings) return;
-    const normTheme = normalizeThemeId(settings.theme || "day");
+    const normTheme = normalizeThemeId(settings.theme || "midnight");
+    const themeCode = THEME_CODES[normTheme] || "t03";
     const classes = [themeCssClass(normTheme)];
     if (settings.compact_mode) classes.push("compact-mode");
     if (settings.sidebar_collapsed) classes.push("sidebar-collapsed");
     if (settings.reduced_motion) classes.push("reduced-motion");
     if (!isWindowVisible || document.hidden) classes.push("app-hidden");
     document.body.className = classes.join(" ");
+    document.body.setAttribute("data-theme", themeCode);
+    document.body.setAttribute("data-reduced-motion", settings.reduced_motion ? "1" : "0");
 
     const navStruct = settings.nav_structure || "s1";
-    const iconPack = settings.icon_pack || "studio_3d";
+    const iconPack = normalizeIconPackId(settings.icon_pack);
     const layoutView = settings.layout_view || "flagship";
     document.body.setAttribute("data-struct", navStruct);
     document.body.setAttribute("data-icon-pack", iconPack);
     document.body.setAttribute("data-layout-view", layoutView);
     document.body.setAttribute("data-icon-only", settings.icon_only_nav ? "1" : "0");
+    hydratePrismIcons(iconPack, false);
 
     const sbWidth = settings.sidebar_width ? clampSidebarWidth(settings.sidebar_width) : SIDEBAR_WIDTH_DEFAULT;
     document.documentElement.style.setProperty("--sidebar-width", `${sbWidth}px`);
@@ -465,6 +496,9 @@
     const existing = document.getElementById("stormSelectPortal");
     if (existing) existing.remove();
     document.querySelectorAll(".storm-select-trigger.open").forEach((el) => el.classList.remove("open"));
+    if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+      window.StormModalStack.remove("select-portal");
+    }
   }
 
   function stormOpenSelectMenu(selectEl, triggerEl) {
@@ -492,11 +526,15 @@
     const list = document.createElement("div");
     list.className = "ss-list";
 
+    const isLangSelect = selectEl.id === "setLang";
     Array.from(selectEl.options).forEach((opt) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "ss-item" + (opt.value === selectEl.value ? " active" : "");
-      btn.innerHTML = `<span class="ss-mark"></span><span class="ss-label">${escapeHtml(opt.textContent)}</span>`;
+      const flagHtml = isLangSelect && window.StormLanguageFlags
+        ? window.StormLanguageFlags.renderLanguageFlag(opt.value, 20, 14) + " "
+        : "";
+      btn.innerHTML = `<span class="ss-mark"></span>${flagHtml}<span class="ss-label">${escapeHtml(opt.textContent)}</span>`;
       btn.addEventListener("click", () => {
         selectEl.value = opt.value;
         selectEl.dispatchEvent(new Event("change", { bubbles: true }));
@@ -514,6 +552,9 @@
     });
     portal.appendChild(menu);
     document.body.appendChild(portal);
+    if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+      window.StormModalStack.push("select-portal", () => { stormCloseSelectMenu(); return true; });
+    }
   }
 
   function stormSyncSelectTrigger(selectEl) {
@@ -532,7 +573,10 @@
     const row = selectEl.closest(".form-row");
     const lblEl = row ? row.querySelector(".form-label") : null;
     const lblIconSvg = lblEl ? lblEl.querySelector("svg") : null;
-    const icoHtml = lblIconSvg ? lblIconSvg.outerHTML : "";
+    const flagHtml = selectEl.id === "setLang" && window.StormLanguageFlags
+      ? window.StormLanguageFlags.renderLanguageFlag(selectEl.value || "auto", 20, 14)
+      : "";
+    const icoHtml = flagHtml || (lblIconSvg ? lblIconSvg.outerHTML : "");
     trig.innerHTML = `<span class="ss-trig-left">${icoHtml}<span class="ss-trig-label">${escapeHtml(lbl)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
   }
 
@@ -573,6 +617,8 @@
   }
 
   function hasAnyOpenModal() {
+    const ctxEl = document.getElementById("stormCtxMenu");
+    if (ctxEl && !ctxEl.hidden) return true;
     return ALL_MODAL_IDS.concat(["oauthModal", "globalDropOverlay"]).some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains("hidden");
@@ -953,11 +999,13 @@
 
   function applyTotpBarFill(bar, pct, barColor) {
     if (!bar) return;
+    const scaleVal = Math.max(0, Math.min(1, pct / 100));
     const prevPct = typeof bar._lastPct === "number" ? bar._lastPct : pct;
     bar._lastPct = pct;
+    if (bar.style.width !== "100%") bar.style.width = "100%";
     if (pct - prevPct > 50) {
       bar.style.transition = "none";
-      bar.style.width = `${pct.toFixed(2)}%`;
+      bar.style.transform = `scaleX(${scaleVal.toFixed(4)})`;
       bar.style.backgroundColor = barColor;
       void bar.offsetWidth;
       requestAnimationFrame(() => {
@@ -965,7 +1013,7 @@
       });
       return;
     }
-    bar.style.width = `${pct.toFixed(2)}%`;
+    bar.style.transform = `scaleX(${scaleVal.toFixed(4)})`;
     bar.style.backgroundColor = barColor;
   }
 
@@ -1620,7 +1668,8 @@
     const apps = ((appState && appState.ecosystem_apps) || []).filter(
       (a) => String((a && a.slug) || "").toUpperCase() !== "ANTIGRAVITY" && String((a && a.category) || "").toLowerCase() !== "ide"
     );
-    const fp = `${effectiveLang()}|${JSON.stringify(apps)}`;
+    const activeEcoPack = normalizeIconPackId(appState && appState.settings && appState.settings.icon_pack);
+    const fp = `${effectiveLang()}|${activeEcoPack}|${JSON.stringify(apps)}`;
     if (renderFingerprints.eco === fp && grid.childElementCount > 0) return;
     renderFingerprints.eco = fp;
 
@@ -1630,6 +1679,10 @@
     }
 
     function ecoAppIconSvg(app) {
+      if (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
+        const key = window.StormPrismIcons.getProgramIconKey((app && app.name) || (app && app.slug) || "");
+        return `<span class="eco-app-icon-svg">${window.StormPrismIcons.render(key, 28, activeEcoPack)}</span>`;
+      }
       const slug = String((app && app.slug) || (app && app.name) || "").toUpperCase();
       if (slug.includes("CONNECT")) {
         return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M3.6 9h16.8M3.6 15h16.8" stroke="var(--ico-cyan)"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" stroke="var(--ico-emerald)"/></svg>`;
@@ -1975,9 +2028,11 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = (staticBoot && staticBoot.version) || appState.version || "2.0.0";
+    const ver = String((staticBoot && staticBoot.version) || appState.version || "3.0.0").replace(/^[vV]+(?=\d)/, "");
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
+    const tvb = document.getElementById("titleVersionBadge");
+    if (tvb) { tvb.textContent = ver; tvb.setAttribute("data-app-version", ver); }
     const ai = document.getElementById("aboutIcon");
     if (ai && staticBoot && staticBoot.app_icon_url) ai.src = staticBoot.app_icon_url;
 
@@ -1994,7 +2049,7 @@
       const count = (appState.accounts || []).length;
       sys.innerHTML = `
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_version"))}</span><span class="about-sys-val tabular">${escapeHtml(ver)}</span></div>
-        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><span class="about-sys-val">Windows x64</span></div>
+        <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_os"))}</span><span class="about-sys-val" style="display:inline-flex;align-items:center;gap:6px;">${window.StormPlatformIcons ? window.StormPlatformIcons.renderPlatformIcon("windows", 16) : ""}Windows x64</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_engine"))}</span><span class="about-sys-val">Rust + WebView2</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_mode"))}</span><span class="about-sys-val">${escapeHtml(modeLabel)}</span></div>
         <div class="about-sys-row"><span class="about-sys-lbl">${escapeHtml(tr("sys_storage"))}</span><span class="about-sys-val">Windows DPAPI + .bak2</span></div>
@@ -2007,7 +2062,7 @@
     const preview = document.getElementById("appearancePreview");
     if (!preview || !appState || !appState.settings) return;
     const s = appState.settings;
-    const themeId = normalizeThemeId(previewHover.theme || s.theme || "day");
+    const themeId = normalizeThemeId(previewHover.theme || s.theme || "midnight");
     const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
     const accentHex = (previewHover.accent || s.accent || "#8B5CF6").toUpperCase();
     const rawFontId = previewHover.font || s.font || "Century Gothic";
@@ -2035,17 +2090,34 @@
 
     const badge = document.getElementById("previewStateBadge");
     if (badge) {
-      const isHover = !!(previewHover.theme || previewHover.accent || previewHover.font);
+      const isHover = !!(previewHover.theme || previewHover.accent || previewHover.font || previewHover.struct || previewHover.iconPack || previewHover.view);
       const statePrefix = tr(isHover ? "preview_hover_badge" : "preview_active_badge");
+      const effPack = previewHover.iconPack || normalizeIconPackId(s.icon_pack);
+      const effStruct = previewHover.struct || s.nav_structure || "s1";
       badge.classList.toggle("is-hovering", isHover);
-      badge.textContent = `${statePrefix}: ${themeObj.name} - ${accentHex} - ${fontObj.label}`;
+      badge.textContent = `${statePrefix}: ${themeObj.name} - ${accentHex} - ${fontObj.label} - ${effStruct.toUpperCase()} - ${effPack}`;
     }
   }
 
-  function renderSettingsModal() {
+  let lastSettingsModalFp = "";
+  function renderSettingsModal(force) {
     if (!appState) return;
     const s = appState.settings;
-    const normTheme = normalizeThemeId(s.theme || "day");
+    const normTheme = normalizeThemeId(s.theme || "midnight");
+    const normPack = normalizeIconPackId(s.icon_pack);
+    const settingsFp = [
+      effectiveLang(), normTheme, s.accent, s.font, s.scale, s.refresh_interval_secs,
+      !!s.always_on_top, s.close_to_tray !== false, s.auto_check_updates !== false,
+      s.sync_ecosystem_profile !== false, !!s.reduced_motion, s.notify_on_reset !== false,
+      !!s.icon_only_nav, s.nav_structure || "s1", normPack, s.layout_view || "flagship",
+      activeSettingsTab, (appState.accounts || []).length, s.custom_oauth_client_id || "",
+      !!s.has_custom_oauth_client_secret, appState.version || "", (appState.ecosystem_apps || []).length
+    ].join("|");
+    if (!force && lastSettingsModalFp === settingsFp) {
+      applyAppearancePreview();
+      return;
+    }
+    lastSettingsModalFp = settingsFp;
     populateLanguageSelect();
     document.getElementById("setLang").value = s.language || "auto";
     document.getElementById("setScale").value = s.scale || "auto";
@@ -2101,12 +2173,15 @@
       }).join("");
     }
 
-    const curPack = s.icon_pack || "studio_3d";
+    const curPack = normPack;
     const ipGrid = document.getElementById("iconPackGrid");
     if (ipGrid) {
       ipGrid.innerHTML = ICON_PACKS.map((pk) => {
         const lbl = tr(pk.labelKey);
-        return `<button class="hyp-opt-btn ${curPack === pk.id ? "active" : ""}" data-icon-pack="${pk.id}" type="button">${escapeHtml(lbl === pk.labelKey ? pk.fallback : lbl)}</button>`;
+        const swatches = window.StormPrismIcons
+          ? `<span class="hyp-ico-preview-row">${window.StormPrismIcons.render("home", 18, pk.id)}${window.StormPrismIcons.render("shield", 18, pk.id)}${window.StormPrismIcons.render("settings", 18, pk.id)}</span>`
+          : "";
+        return `<button class="hyp-opt-btn ${curPack === pk.id ? "active" : ""}" data-icon-pack="${pk.id}" type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 6px;">${swatches}<span>${escapeHtml(lbl === pk.labelKey ? pk.fallback : lbl)}</span></button>`;
       }).join("");
     }
 
@@ -2350,9 +2425,10 @@
     // Skip rebuilding Settings modal DOM while it is closed (P0-301)
     const sm = document.getElementById("settingsModal");
     if (sm && !sm.classList.contains("hidden")) {
-      renderSettingsModal();
+      renderSettingsModal(!!force);
     }
     renderStatusBar();
+    invalidateTickerCache();
   }
 
   function updateLiveSettings(patch) {
@@ -2503,6 +2579,7 @@
     }
   }
 
+  const modalLifoOrder = [];
   function openModalById(id) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -2517,6 +2594,12 @@
     }
     el.classList.remove("modal-closing");
     el.classList.remove("hidden");
+    const prevIdx = modalLifoOrder.indexOf(id);
+    if (prevIdx >= 0) modalLifoOrder.splice(prevIdx, 1);
+    modalLifoOrder.push(id);
+    if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+      window.StormModalStack.push("modal:" + id, () => closeModalById(id));
+    }
     syncWinMaxSnapRect();
   }
 
@@ -2549,6 +2632,11 @@
       modalCloseTimers.delete(id);
     }
     stormCloseSelectMenu();
+    const lIdx = modalLifoOrder.indexOf(id);
+    if (lIdx >= 0) modalLifoOrder.splice(lIdx, 1);
+    if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+      window.StormModalStack.remove("modal:" + id);
+    }
     if (id === "vaultModal") clearVaultSecretInputs();
     if (id === "deleteConfirmModal") pendingDeleteAccountId = null;
     if (immediate) {
@@ -2569,9 +2657,20 @@
   }
 
   function closeTopmostModal() {
+    if (typeof closeStormContextMenu === "function" && closeStormContextMenu()) {
+      return true;
+    }
     if (document.getElementById("stormSelectPortal")) {
       stormCloseSelectMenu();
       return true;
+    }
+    for (let i = modalLifoOrder.length - 1; i >= 0; i--) {
+      const id = modalLifoOrder[i];
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains("hidden")) {
+        closeModalById(id);
+        return true;
+      }
     }
     for (const id of ALL_MODAL_IDS) {
       const el = document.getElementById(id);
@@ -3236,13 +3335,32 @@
     return !!(el && typeof el.getClientRects === "function" && el.getClientRects().length > 0);
   }
 
+  let tickerCacheDirty = true;
+  let cachedCountdownNodes = [];
+  let cachedPaceNodes = [];
+  let cachedTotpNodes = [];
+  let lastTickerCacheAt = 0;
+  function invalidateTickerCache() {
+    tickerCacheDirty = true;
+  }
+  function ensureTickerCache(nowMs) {
+    if (!tickerCacheDirty && nowMs - lastTickerCacheAt < 2500) return;
+    tickerCacheDirty = false;
+    lastTickerCacheAt = nowMs;
+    cachedCountdownNodes = Array.from(document.querySelectorAll("[data-countdown-iso]"));
+    cachedPaceNodes = Array.from(document.querySelectorAll("[data-pace-reset-iso]"));
+    cachedTotpNodes = Array.from(document.querySelectorAll("[data-totp-acc]"));
+  }
+
   function runCountdownTick() {
     if (!isWindowVisible || document.hidden) return;
     const nowMs = Date.now();
     const nowSec = Math.floor(nowMs / 1000);
+    ensureTickerCache(nowMs);
     let crossedZero = false;
 
-    document.querySelectorAll("[data-countdown-iso]").forEach((el) => {
+    cachedCountdownNodes.forEach((el) => {
+      if (!el.isConnected) { tickerCacheDirty = true; return; }
       if (!isElRendered(el)) return;
       const iso = el.getAttribute("data-countdown-iso");
       if (!iso) return;
@@ -3264,7 +3382,8 @@
       sendIpc("refresh_all");
     }
 
-    document.querySelectorAll("[data-pace-reset-iso]").forEach((box) => {
+    cachedPaceNodes.forEach((box) => {
+      if (!box.isConnected) { tickerCacheDirty = true; return; }
       if (!isElRendered(box)) return;
       const iso = box.getAttribute("data-pace-reset-iso");
       if (!iso) return;
@@ -3290,7 +3409,8 @@
     const pct = Math.max(0, Math.min(100, (remMs / 30000) * 100));
     const barColor = secs <= 5 ? "#f43f5e" : secs <= 10 ? "#f59e0b" : "#10b981";
 
-    document.querySelectorAll("[data-totp-acc]").forEach((box) => {
+    cachedTotpNodes.forEach((box) => {
+      if (!box.isConnected) { tickerCacheDirty = true; return; }
       if (!isElRendered(box)) return;
       const accId = box.getAttribute("data-totp-acc");
       if (!accId) return;
@@ -3848,7 +3968,7 @@
       return;
     }
 
-    const themeBtn = targetEl.closest("[data-theme]");
+    const themeBtn = targetEl.closest("button[data-theme]");
     if (themeBtn) {
       previewHover.theme = null;
       updateLiveSettings({ theme: themeBtn.getAttribute("data-theme") });
@@ -3856,7 +3976,7 @@
       return;
     }
 
-    const accentBtn = targetEl.closest("[data-accent]");
+    const accentBtn = targetEl.closest("button[data-accent]");
     if (accentBtn) {
       previewHover.accent = null;
       updateLiveSettings({ accent: accentBtn.getAttribute("data-accent") });
@@ -3864,7 +3984,7 @@
       return;
     }
 
-    const fontBtn = targetEl.closest("[data-font]");
+    const fontBtn = targetEl.closest("button[data-font]");
     if (fontBtn) {
       previewHover.font = null;
       updateLiveSettings({ font: fontBtn.getAttribute("data-font") });
@@ -4456,7 +4576,10 @@
     const groups = [
       { id: "themeChips", key: "theme", attr: "data-theme" },
       { id: "accentDots", key: "accent", attr: "data-accent" },
-      { id: "fontPills", key: "font", attr: "data-font" }
+      { id: "fontPills", key: "font", attr: "data-font" },
+      { id: "navStructureGrid", key: "struct", attr: "data-nav-struct" },
+      { id: "iconPackGrid", key: "iconPack", attr: "data-icon-pack" },
+      { id: "layoutViewGrid", key: "view", attr: "data-layout-view" }
     ];
     groups.forEach(({ id, key, attr }) => {
       const box = document.getElementById(id);
@@ -4503,5 +4626,125 @@
     });
   }
 
+  // Law 82 (DEF-034): Universal 13-theme Right-Click Context Menu
+  let closeStormContextMenu = () => false;
+  (function initStormContextMenu() {
+    const menu = document.createElement("div");
+    menu.id = "stormCtxMenu";
+    menu.className = "storm-ctx-menu";
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    document.body.appendChild(menu);
+
+    closeStormContextMenu = () => {
+      if (menu.hidden) return false;
+      menu.hidden = true;
+      menu.innerHTML = "";
+      if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+        window.StormModalStack.remove("ctx-menu");
+      }
+      requestAnimationFrame(() => syncWinMaxSnapRect(true));
+      return true;
+    };
+
+    function addBtn(label, kbd, danger, onClick) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "storm-ctx-item" + (danger ? " is-danger" : "");
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = `<span>${escapeHtml(label)}</span>${kbd ? `<span class="storm-ctx-kbd">${escapeHtml(kbd)}</span>` : ""}`;
+      b.addEventListener("click", () => {
+        closeStormContextMenu();
+        onClick();
+      });
+      menu.appendChild(b);
+    }
+    function addSep() {
+      const s = document.createElement("div");
+      s.className = "storm-ctx-sep";
+      menu.appendChild(s);
+    }
+
+    document.addEventListener("contextmenu", (e) => {
+      if (e.defaultPrevented) return;
+      const target = e.target;
+      const editable = target && target.closest && target.closest("input, textarea, [contenteditable='true']");
+      const accTile = target && target.closest && target.closest("[data-select-acc], [data-acc-card]");
+      const accId = accTile ? (accTile.getAttribute("data-select-acc") || accTile.getAttribute("data-acc-card")) : null;
+
+      e.preventDefault();
+      menu.innerHTML = "";
+
+      if (editable) {
+        addBtn(tr("ctx_cut"), "Ctrl+X", false, () => { try { document.execCommand("cut"); } catch (err) { void err; } });
+        addBtn(tr("ctx_copy"), "Ctrl+C", false, () => { try { document.execCommand("copy"); } catch (err) { void err; } });
+        addBtn(tr("ctx_paste"), "Ctrl+V", false, () => { try { document.execCommand("paste"); } catch (err) { void err; } });
+        addSep();
+        addBtn(tr("ctx_select_all"), "Ctrl+A", false, () => { try { editable.select(); } catch (err) { void err; } });
+      } else if (accId) {
+        addBtn(tr("ctx_refresh_acc"), "", false, () => sendIpc("refresh_account", { id: accId }));
+        addBtn(tr("ctx_copy_login"), "", false, () => sendIpc("copy_vault_field", { id: accId, field: "login" }));
+        addBtn(tr("ctx_copy_totp"), "", false, () => sendIpc("copy_totp", { id: accId }));
+        addSep();
+        addBtn(tr("ctx_vault"), "", false, () => { if (typeof openVaultModal === "function") openVaultModal(accId); });
+        addBtn(tr("ctx_timers"), "", false, () => { if (typeof openTimersModal === "function") openTimersModal(accId); });
+        addSep();
+        addBtn(tr("ctx_settings"), "Ctrl+,", false, () => { renderSettingsModal(true); openModalById("settingsModal"); });
+      } else {
+        addBtn(tr("refresh_all"), "F5", false, () => sendIpc("refresh_all"));
+        addBtn(tr("ctx_compact"), "", false, () => sendIpc("window_toggle_compact"));
+        addBtn(tr("ctx_fullscreen"), "F11", false, () => sendIpc("window_toggle_fullscreen"));
+        addSep();
+        addBtn(tr("ctx_settings"), "Ctrl+,", false, () => { renderSettingsModal(true); openModalById("settingsModal"); });
+      }
+
+      menu.hidden = false;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const mr = menu.getBoundingClientRect();
+      const left = Math.max(6, Math.min(vw - mr.width - 6, e.clientX));
+      const top = Math.max(6, Math.min(vh - mr.height - 6, e.clientY));
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+      if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+        window.StormModalStack.push("ctx-menu", () => closeStormContextMenu());
+      }
+      requestAnimationFrame(() => syncWinMaxSnapRect(true));
+    });
+
+    document.addEventListener("pointerdown", (e) => {
+      if (!menu.hidden && !menu.contains(e.target)) closeStormContextMenu();
+    }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !menu.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeStormContextMenu();
+      }
+    }, true);
+    window.addEventListener("blur", () => closeStormContextMenu());
+  })();
+
+  // Law 84 (DEF-037): Anti-Copy Shield protecting UI chrome while preserving vault copy, inputs & DnD
+  (function initStormSiteShield() {
+    document.documentElement.setAttribute("data-storm-shield", "active");
+    const allowCopySel = "input, textarea, select, [contenteditable='true'], pre, code, [data-allow-copy='1'], .vault-val, .totp-code-btn, .upd-md, a[download], [data-storm-download], input[type='file']";
+    document.addEventListener("copy", (e) => {
+      const t = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+      if (t && t.closest && t.closest(allowCopySel)) return;
+      e.preventDefault();
+    });
+  })();
+
+  // Law 88 (DEF-042): CrashShield safe error boundary
+  if (window.StormCrashShield && typeof window.StormCrashShield.install === "function") {
+    try { window.StormCrashShield.install(); } catch (err) { void err; }
+  }
+  // Law 86 (DEF-040): Accessible live region
+  if (window.StormLiveRegion && typeof window.StormLiveRegion.init === "function") {
+    try { window.StormLiveRegion.init(); } catch (err) { void err; }
+  }
+
+  hydratePrismIcons("prism_crystal_3d", true);
   sendIpc("init");
 })();

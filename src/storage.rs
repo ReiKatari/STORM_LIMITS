@@ -123,7 +123,13 @@ pub fn read_ecosystem_profile_at(path: &Path) -> Option<EcosystemProfile> {
     serde_json::from_str::<EcosystemProfile>(&raw).ok()
 }
 
+static ECO_PROFILE_WRITE_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+
 pub fn write_ecosystem_profile_at(path: &Path, settings: &AppSettings) -> Result<(), String> {
+    let _write_guard = ECO_PROFILE_WRITE_LOCK
+        .get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Cannot create ecosystem dir: {e}"))?;
     }
@@ -1586,7 +1592,7 @@ mod tests {
         let mut bad_settings = AppSettings::default();
         import_safe_backup_json(&bad_payload, &mut bad_accounts, &mut bad_settings)
             .expect("sanitized import");
-        assert_eq!(bad_settings.theme, "day");
+        assert_eq!(bad_settings.theme, "midnight");
         assert_eq!(bad_settings.accent, "#8B5CF6");
         assert_eq!(bad_accounts[0].expires_at, None);
     }

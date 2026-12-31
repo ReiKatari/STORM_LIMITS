@@ -95,6 +95,8 @@ const GUIDE_WHENRESET_PNG: &[u8] = include_bytes!("../assets/guide/whenreset.png
 const GUIDE_SETTINGS_PNG: &[u8] = include_bytes!("../assets/guide/settings.png");
 const UI_INDEX_HTML: &[u8] = include_bytes!("../ui/index.html");
 const UI_STYLES_CSS: &[u8] = include_bytes!("../ui/styles.css");
+const UI_PRISM_ADDON_CSS: &[u8] = include_bytes!("../ui/storm_prism_addon.css");
+const UI_PRISM_JS: &[u8] = include_bytes!("../ui/storm_prism.min.js");
 const UI_I18N_JS: &[u8] = include_bytes!("../ui/i18n.js");
 const UI_GUIDE_JS: &[u8] = include_bytes!("../ui/guide.js");
 const UI_UNIFORM_ICON_GRID_JS: &[u8] = include_bytes!("../ui/storm_uniform_icon_grid.js");
@@ -950,11 +952,15 @@ fn activate_existing_instance(forward_arg: Option<&str>) -> bool {
                                     cbData: bytes.len() as u32,
                                     lpData: bytes.as_ptr() as *mut _,
                                 };
-                                SendMessageW(
+                                let mut _res: usize = 0;
+                                windows_sys::Win32::UI::WindowsAndMessaging::SendMessageTimeoutW(
                                     hwnd,
                                     WM_COPYDATA,
                                     0,
                                     &cds as *const COPYDATASTRUCT as LPARAM,
+                                    windows_sys::Win32::UI::WindowsAndMessaging::SMTO_ABORTIFHUNG,
+                                    2000,
+                                    &mut _res,
                                 );
                             }
                         }
@@ -1354,9 +1360,7 @@ impl AppController {
             let apps = ecosystem::discover_ecosystem_apps();
             let changed = {
                 let mut st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-                let prev = serde_json::to_vec(&st.ecosystem_apps).ok();
-                let next = serde_json::to_vec(&apps).ok();
-                if prev != next {
+                if st.ecosystem_apps != apps {
                     st.ecosystem_apps = apps;
                     true
                 } else {
@@ -1423,6 +1427,7 @@ impl AppController {
                 let mut any_updated = false;
                 for u in updated_accounts {
                     if let Some(existing) = st.accounts.iter_mut().find(|a| a.id == u.id) {
+                        let before_json = serde_json::to_vec(&*existing).ok();
                         existing.tier = u.tier;
                         existing.project_id = u.project_id;
                         existing.last_snapshot = u.last_snapshot;
@@ -1435,7 +1440,10 @@ impl AppController {
                         existing.override_5h_remaining = u.override_5h_remaining;
                         existing.override_weekly_reset = u.override_weekly_reset;
                         existing.override_weekly_remaining = u.override_weekly_remaining;
-                        any_updated = true;
+                        let after_json = serde_json::to_vec(&*existing).ok();
+                        if before_json != after_json {
+                            any_updated = true;
+                        }
                     }
                 }
                 let save_opt = if any_updated && !st.accounts.is_empty() {
@@ -1949,30 +1957,30 @@ impl AppController {
     fn import_backup_raw(&self, raw: String) {
         let ctrl_bg = self.clone();
         self.rt.spawn_blocking(move || {
-            let res = {
-                let mut st = ctrl_bg.state.lock().unwrap_or_else(|e| e.into_inner());
-                let mut accounts_clone = st.accounts.clone();
-                let mut settings_clone = st.settings.clone();
-                match storage::import_safe_backup_json(
-                    &raw,
-                    &mut accounts_clone,
-                    &mut settings_clone,
-                ) {
-                    Ok(count) => {
-                        let now = Utc::now();
-                        for acc in &mut accounts_clone {
-                            if acc.is_manual {
-                                quota::refresh_manual_account(acc, now);
-                            } else {
-                                quota::apply_overrides(acc, now);
-                            }
+            let (mut accounts_clone, mut settings_clone) = {
+                let st = ctrl_bg.state.lock().unwrap_or_else(|e| e.into_inner());
+                (st.accounts.clone(), st.settings.clone())
+            };
+            let res = match storage::import_safe_backup_json(
+                &raw,
+                &mut accounts_clone,
+                &mut settings_clone,
+            ) {
+                Ok(count) => {
+                    let now = Utc::now();
+                    for acc in &mut accounts_clone {
+                        if acc.is_manual {
+                            quota::refresh_manual_account(acc, now);
+                        } else {
+                            quota::apply_overrides(acc, now);
                         }
-                        st.accounts = accounts_clone.clone();
-                        st.settings = settings_clone.clone();
-                        Ok((count, accounts_clone, settings_clone))
                     }
-                    Err(e) => Err(e),
+                    let mut st = ctrl_bg.state.lock().unwrap_or_else(|e| e.into_inner());
+                    st.accounts = accounts_clone.clone();
+                    st.settings = settings_clone.clone();
+                    Ok((count, accounts_clone, settings_clone))
                 }
+                Err(e) => Err(e),
             };
             match res {
                 Ok((count, accounts_snap, settings_snap)) => {
@@ -2361,6 +2369,18 @@ fn main() {
                         Cow::Borrowed(UI_STYLES_CSS),
                         true,
                     ),
+                    "/storm_prism_addon.css" => (
+                        200,
+                        "text/css; charset=utf-8",
+                        Cow::Borrowed(UI_PRISM_ADDON_CSS),
+                        true,
+                    ),
+                    "/storm_prism.js" => (
+                        200,
+                        "application/javascript; charset=utf-8",
+                        Cow::Borrowed(UI_PRISM_JS),
+                        true,
+                    ),
                     "/i18n.js" => (
                         200,
                         "application/javascript; charset=utf-8",
@@ -2420,7 +2440,12 @@ fn main() {
             if cache_immutable {
                 builder = builder.header(CACHE_CONTROL, "public, max-age=31536000, immutable");
             }
-            builder.body(body).unwrap()
+            builder.body(body).unwrap_or_else(|_| {
+                Response::builder()
+                    .status(500)
+                    .body(Cow::Borrowed(b"Internal error".as_slice()))
+                    .unwrap_or_else(|_| Response::new(Cow::Borrowed(b"".as_slice())))
+            })
         })
         .with_navigation_handler(|uri| {
             uri.starts_with("http://storm.localhost/")
@@ -3041,9 +3066,15 @@ fn main() {
                         &eff_lang,
                         payload.settings.compact_mode,
                     );
-                    let tray_tip = {
-                        let st = ctrl.state.lock().unwrap_or_else(|e| e.into_inner());
-                        format_tray_tooltip(&st.accounts, &eff_lang)
+                    let tray_tip = if let Some(ref n) = payload.nearest_reset {
+                        format!(
+                            "STORM LIMITS - {} ({}): {}",
+                            n.account_label,
+                            format_window_tag(n.window_kind, &eff_lang),
+                            format_short_duration((n.reset_time - Utc::now()).num_seconds(), &eff_lang)
+                        )
+                    } else {
+                        "STORM LIMITS".to_string()
                     };
                     tray_handle.update_tooltip(&tray_tip);
 
@@ -4138,13 +4169,18 @@ fn handle_ipc(ctrl: &AppController, msg: IpcMessage) {
                 let trimmed = u.trim();
                 if let Ok(parsed) = url::Url::parse(trimmed) {
                     if parsed.scheme() == "https" && parsed.host_str().is_some() {
-                        let _ = open::that(trimmed);
+                        let url_owned = trimmed.to_string();
+                        ctrl.rt.spawn_blocking(move || {
+                            let _ = open::that(url_owned);
+                        });
                     }
                 }
             }
         }
         "open_data_dir" => {
-            let _ = open::that(storage::app_data_dir());
+            ctrl.rt.spawn_blocking(|| {
+                let _ = open::that(storage::app_data_dir());
+            });
         }
         "export_backup" => {
             let ctrl_bg = ctrl.clone();

@@ -271,7 +271,7 @@ async fn fetch_mirror(client: &reqwest::Client, url: &str, source: &str) -> Opti
     if !resp.status().is_success() {
         return None;
     }
-    let json = resp.json::<Value>().await.ok()?;
+    let json = crate::quota::read_response_json_bounded(resp, 2 * 1024 * 1024).await.ok()?;
     parse_release_json(&json, source)
 }
 

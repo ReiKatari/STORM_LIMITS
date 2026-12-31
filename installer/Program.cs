@@ -66,7 +66,8 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
+            Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
+            InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, PrimaryColor);
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -145,7 +146,8 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
+            Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
+            InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, AccentColor);
 
             int boxSize = 16;
             int by = (Height - boxSize) / 2;
@@ -217,7 +219,8 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
+            Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
+            InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, AccentColor);
 
             int size = 16;
             int cy = (Height - size) / 2;
@@ -343,7 +346,8 @@ namespace StormLimits.Installer
         {
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(13, 11, 24)));
+            Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
+            InstallerForm.PaintOpticalDotGrid(g, this, _bg, IsDayTheme, AccentColor);
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
             using var path = InstallerForm.GetRoundedRectPath(rect, 6);
@@ -606,7 +610,7 @@ namespace StormLimits.Installer
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             Color parentBg = InstallerForm.ResolveOpaqueBackColor(Parent, BackColor);
-            g.Clear(parentBg);
+            InstallerForm.PaintOpticalDotGrid(g, this, parentBg, _isDayTheme, _accentColor);
 
             if (Width < 8 || Height < 6) return;
 
@@ -1287,7 +1291,7 @@ namespace StormLimits.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
 
         public static FontFamily? TryGet(string name)
@@ -1330,8 +1334,49 @@ namespace StormLimits.Installer
 
     public sealed class InstallerForm : Form
     {
+        public const int OpticalDotGridStepPx = 22;
+        public const string DesignSystemName = "STORM PRISM";
+        public const string DesignSystemVersion = "5.0.0";
+
+        internal static void PaintOpticalDotGrid(Graphics g, Control target, Color bg, bool isDay, Color accent)
+        {
+            g.Clear(bg);
+            int offX = 0;
+            int offY = 0;
+            Control? cur = target;
+            while (cur != null && cur is not Form)
+            {
+                offX += cur.Left;
+                offY += cur.Top;
+                cur = cur.Parent;
+            }
+            int step = OpticalDotGridStepPx;
+            int startX = -((offX % step) + step) % step;
+            int startY = -((offY % step) + step) % step;
+            Color dotCol = isDay
+                ? Color.FromArgb(26, 15, 23, 42)
+                : Color.FromArgb(30, 226, 232, 240);
+            Color accentDotCol = Color.FromArgb(isDay ? 22 : 34, accent);
+            var oldSmooth = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var dotBrush = new SolidBrush(dotCol);
+            using var accBrush = new SolidBrush(accentDotCol);
+            int row = (offY + startY) / step;
+            for (int y = startY; y < target.Height + step; y += step, row++)
+            {
+                int col = (offX + startX) / step;
+                for (int x = startX; x < target.Width + step; x += step, col++)
+                {
+                    if (x < -2 || y < -2 || x > target.Width + 2 || y > target.Height + 2) continue;
+                    bool isAccent = ((row + col) & 7) == 0;
+                    g.FillEllipse(isAccent ? accBrush : dotBrush, x - 1f, y - 1f, 2f, 2f);
+                }
+            }
+            g.SmoothingMode = oldSmooth;
+        }
+
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "2.0.7";
+        private const string AppVersion = "3.0.0";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1368,7 +1413,7 @@ namespace StormLimits.Installer
         private readonly List<Font> _chromeFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
-        private string _committedTheme = "STORM DAY";
+        private string _committedTheme = "STORM MIDNIGHT";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
         private bool _uiInitialized = false;
@@ -1531,7 +1576,7 @@ namespace StormLimits.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             finally
             {
                 if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
@@ -1550,7 +1595,7 @@ namespace StormLimits.Installer
                 });
                 return;
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             // Security (P0-751 / Law 71): Never fall back to launching the GUI app elevated.
         }
 
@@ -1989,13 +2034,13 @@ namespace StormLimits.Installer
 
         public InstallerForm()
         {
-            try { SetCurrentProcessExplicitAppUserModelID("STORM.LIMITS.INSTALLER"); } catch { }
+            try { SetCurrentProcessExplicitAppUserModelID("STORM.LIMITS.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("STORM DAY", isPreview: false);
+            ApplyTheme("STORM MIDNIGHT", isPreview: false);
             ApplyAccent(0, isPreview: false);
             LoadEcosystemAppearanceReadOnly();
             _uiInitialized = true;
@@ -2023,7 +2068,7 @@ namespace StormLimits.Installer
 
         private static string NormalizeThemeDisplay(string? raw)
         {
-            string s = (raw ?? "day").Trim().ToLowerInvariant();
+            string s = (raw ?? "midnight").Trim().ToLowerInvariant();
             if (s.StartsWith("storm ")) s = s.Substring(6).Trim();
             else if (s.StartsWith("storm_")) s = s.Substring(6).Trim();
             else if (s.StartsWith("theme-")) s = s.Substring(6).Trim();
@@ -2042,14 +2087,14 @@ namespace StormLimits.Installer
                 "cyberpunk_2077" or "cyberpunk-2077" or "cyberpunk 2077" or "cyberpunk" or "t11" => "STORM CYBERPUNK 2077",
                 "warhammer_40k" or "warhammer-40k" or "warhammer 40k" or "warhammer40k" or "warhammer" or "t12" => "STORM WARHAMMER 40K",
                 "city" or "t13" => "STORM CITY",
-                _ => "STORM DAY"
+                _ => "STORM MIDNIGHT"
             };
         }
 
         private static string ThemeDisplayToSlug(string display)
         {
             int idx = Array.FindIndex(CanonicalThemes, t => t.Equals(display, StringComparison.OrdinalIgnoreCase));
-            return idx >= 0 ? CanonicalThemeSlugs[idx] : "day";
+            return idx >= 0 ? CanonicalThemeSlugs[idx] : "midnight";
         }
 
         private static string EcosystemProfilePath()
@@ -2119,7 +2164,7 @@ namespace StormLimits.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
 
         /// <summary>
@@ -2154,7 +2199,7 @@ namespace StormLimits.Installer
                 File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(tmp, path, overwrite: true);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
 
         private static readonly Color[] AccentPalette =
@@ -2222,7 +2267,7 @@ namespace StormLimits.Installer
                 using var col = new System.Drawing.Text.InstalledFontCollection();
                 foreach (var fam in col.Families) set.Add(fam.Name);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             return set;
         }
 
@@ -2341,7 +2386,7 @@ namespace StormLimits.Installer
                     var loc = k?.GetValue("InstallLocation") as string;
                     if (!string.IsNullOrWhiteSpace(loc)) return loc;
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             }
             return null;
         }
@@ -2382,7 +2427,7 @@ namespace StormLimits.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -2402,7 +2447,7 @@ namespace StormLimits.Installer
                 ChangeWindowMessageFilter(WM_COPYDATA, MSGFLT_ALLOW);
                 ChangeWindowMessageFilter(WM_COPYGLOBALDATA, MSGFLT_ALLOW);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
 
         protected override void WndProc(ref Message m)
@@ -2432,7 +2477,7 @@ namespace StormLimits.Installer
                                         txtInstallPath.Text = Path.Combine(droppedPath, AppFolderName);
                                 }
                             }
-                            catch { }
+                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                         }
                     }
                 }
@@ -2477,7 +2522,7 @@ namespace StormLimits.Installer
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
-            this.AllowDrop = true;
+            this.AllowDrop = false;
             this.BackColor = Color.FromArgb(13, 11, 24);
             this.ForeColor = Color.FromArgb(248, 250, 252);
             this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
@@ -2490,6 +2535,7 @@ namespace StormLimits.Installer
             };
             headerPanel.Paint += (s, e) =>
             {
+                PaintOpticalDotGrid(e.Graphics, headerPanel, headerPanel.BackColor, isDayTheme, currentAccent);
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 if (_headerLogoBitmap != null)
@@ -2546,17 +2592,17 @@ namespace StormLimits.Installer
             {
                 Location = new Point(632, 16),
                 Size = new Size(188, 24),
-                BackColor = Color.White,
-                ForeColor = Color.Black,
+                BackColor = Color.FromArgb(24, 22, 62),
+                ForeColor = Color.White,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
             cmbTheme.Items.AddRange(CanonicalThemes);
-            cmbTheme.SetCommittedIndex(0);
+            cmbTheme.SetCommittedIndex(2);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
             {
-                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM DAY";
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM MIDNIGHT";
                 ApplyTheme(_committedTheme, isPreview: false);
                 WriteExplicitEcosystemProfile();
             };
@@ -2704,9 +2750,19 @@ namespace StormLimits.Installer
             {
                 if (!IsDisposed && lblPercent != null) lblPercent.Text = $"{pct}%";
             };
+            bodyPanel.Paint += (s, e) =>
+            {
+                PaintOpticalDotGrid(e.Graphics, bodyPanel, bodyPanel.BackColor, isDayTheme, currentAccent);
+            };
             this.Controls.Add(bodyPanel);
 
-            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(20, 16, 38) };
+            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
+            bottomPanel.Paint += (s, e) =>
+            {
+                PaintOpticalDotGrid(e.Graphics, bottomPanel, bottomPanel.BackColor, isDayTheme, currentAccent);
+                using var pTop = new Pen(Color.FromArgb(70, currentAccent), 1f);
+                e.Graphics.DrawLine(pTop, 0, 0, bottomPanel.Width, 0);
+            };
             btnCancel = new VolumetricButton { Location = new Point(516, 13), Size = new Size(130, 38), ForeColor = Color.White };
             btnCancel.Click += (s, e) => this.Close();
             bottomPanel.Controls.Add(btnCancel);
@@ -2864,7 +2920,7 @@ namespace StormLimits.Installer
             if (IsHandleCreated)
             {
                 int dark = isDayTheme ? 0 : 1;
-                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch { }
+                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             }
             headerPanel.Invalidate();
             bodyPanel.Invalidate();
@@ -3025,10 +3081,12 @@ namespace StormLimits.Installer
 
                 await Task.Run(() => PerformInstall(opts, (pct, stepKey) =>
                 {
-                    if (!IsDisposed)
+                    if (IsDisposed || !IsHandleCreated) return;
+                    try
                     {
-                        this.Invoke(new Action(() =>
+                        this.BeginInvoke(new Action(() =>
                         {
+                            if (IsDisposed) return;
                             progressBar.Value = Math.Clamp(pct, 0, 100);
                             lblStatus.Text = stepKey switch
                             {
@@ -3039,6 +3097,14 @@ namespace StormLimits.Installer
                                 _ => currentPack.StepStop
                             };
                         }));
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[StormInstaller:Progress] {ex.Message}");
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[StormInstaller:Progress] {ex.Message}");
                     }
                 }));
 
@@ -3103,7 +3169,7 @@ namespace StormLimits.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(2000); } catch { }
+                    try { p.Kill(); p.WaitForExit(2000); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 }
             }
 
@@ -3112,10 +3178,10 @@ namespace StormLimits.Installer
             {
                 foreach (var oldFile in Directory.GetFiles(opts.TargetDir, "*.old_storm", SearchOption.AllDirectories))
                 {
-                    try { File.Delete(oldFile); } catch { }
+                    try { File.Delete(oldFile); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
 
             string targetExe = Path.Combine(opts.TargetDir, ExeName);
             string targetCer = Path.Combine(opts.TargetDir, "STORM_SERTIFICATE.cer");
@@ -3133,7 +3199,7 @@ namespace StormLimits.Installer
                         store.Open(OpenFlags.ReadWrite);
                         store.Add(cert);
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 }
             }
 
@@ -3159,7 +3225,7 @@ namespace StormLimits.Installer
                     catch (IOException)
                     {
                         string backupOld = outPath + ".old_storm";
-                        try { if (File.Exists(backupOld)) File.Delete(backupOld); } catch { }
+                        try { if (File.Exists(backupOld)) File.Delete(backupOld); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                         try
                         {
                             File.Move(outPath, backupOld, overwrite: true);
@@ -3174,7 +3240,7 @@ namespace StormLimits.Installer
                     if (outPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
                         outPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     {
-                        try { DeleteFileW(outPath + ":Zone.Identifier"); } catch { }
+                        try { DeleteFileW(outPath + ":Zone.Identifier"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                     }
                     done++;
                     onProgress?.Invoke(40 + (int)((float)done / total * 45), "extract");
@@ -3189,7 +3255,7 @@ namespace StormLimits.Installer
                 File.WriteAllText(Path.Combine(opts.TargetDir, ".portable"), "STORM LIMITS\n");
                 Directory.CreateDirectory(Path.Combine(opts.TargetDir, "data"));
             }
-            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch { }
+            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
 
             onProgress?.Invoke(90, "integrate");
             if (opts.DesktopShortcut)
@@ -3216,21 +3282,21 @@ namespace StormLimits.Installer
                         File.Copy(selfExe, uninstExe, overwrite: true);
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
 
-                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_LIMITS", throwOnMissingSubKey: false); } catch { }
+                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_LIMITS", throwOnMissingSubKey: false); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 try
                 {
                     string legacyExe = Path.Combine(opts.TargetDir, "storm_limits.exe");
                     if (File.Exists(legacyExe)) File.Delete(legacyExe);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 try
                 {
                     string legacyStartLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppDisplayName}.lnk");
                     if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 using var key = Registry.CurrentUser.CreateSubKey(UninstallSubKey);
                 key?.SetValue("DisplayName", AppDisplayName);
                 key?.SetValue("DisplayVersion", AppVersion);
@@ -3250,7 +3316,7 @@ namespace StormLimits.Installer
                     ecoKey?.SetValue("UriScheme", "storm://limits/");
                     ecoKey?.SetValue("UpdatedAt", DateTime.UtcNow.ToString("O"));
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
 
                 // Register storm:// protocol handler if absent or already owned by STORM LIMITS (P1-104)
                 try
@@ -3268,7 +3334,7 @@ namespace StormLimits.Installer
                         cmdKey?.SetValue("", $"\"{targetExe}\" \"%1\"");
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             }
 
             if (opts.FirewallRules)
@@ -3288,7 +3354,7 @@ namespace StormLimits.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 }
             }
 
@@ -3298,33 +3364,33 @@ namespace StormLimits.Installer
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
                 if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName);
                 if (Directory.Exists(startDir)) Directory.Delete(startDir, recursive: true);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_LIMITS", throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 Registry.LocalMachine.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(StormAppsSubKey, throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 using var curCmd = Registry.CurrentUser.OpenSubKey(@"Software\Classes\storm\shell\open\command");
@@ -3335,7 +3401,7 @@ namespace StormLimits.Installer
                     Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\storm", throwOnMissingSubKey: false);
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
 
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
@@ -3358,7 +3424,7 @@ namespace StormLimits.Installer
                     // Safe self-cleanup via environment variable (zero string interpolation into -Command, P2-502)
                     var psi = new ProcessStartInfo
                     {
-                        FileName = "powershell.exe",
+                        FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         WindowStyle = ProcessWindowStyle.Hidden
@@ -3369,7 +3435,7 @@ namespace StormLimits.Installer
                     psi.ArgumentList.Add("Hidden");
                     psi.ArgumentList.Add("-Command");
                     psi.ArgumentList.Add("Start-Sleep -Milliseconds 900; if ($env:STORM_UNINSTALL_DIR) { Remove-Item -LiteralPath $env:STORM_UNINSTALL_DIR -Recurse -Force -ErrorAction SilentlyContinue }");
-                    try { Process.Start(psi); } catch { }
+                    try { Process.Start(psi); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 }
             }
 
@@ -3388,7 +3454,7 @@ namespace StormLimits.Installer
                 {
                     var psi = new ProcessStartInfo
                     {
-                        FileName = "netsh",
+                        FileName = Path.Combine(Environment.SystemDirectory, "netsh.exe"),
                         UseShellExecute = false,
                         CreateNoWindow = true
                     };
@@ -3404,7 +3470,7 @@ namespace StormLimits.Installer
                     using var p = Process.Start(psi);
                     p?.WaitForExit(4000);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             }
         }
 
@@ -3416,7 +3482,7 @@ namespace StormLimits.Installer
                 {
                     var psi = new ProcessStartInfo
                     {
-                        FileName = "netsh",
+                        FileName = Path.Combine(Environment.SystemDirectory, "netsh.exe"),
                         UseShellExecute = false,
                         CreateNoWindow = true
                     };
@@ -3428,7 +3494,7 @@ namespace StormLimits.Installer
                     using var p = Process.Start(psi);
                     p?.WaitForExit(4000);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             }
         }
 
@@ -3451,7 +3517,7 @@ namespace StormLimits.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
 
         private static void CreateShortcut(string lnkPath, string targetExe, string iconPath, string desc)
@@ -3468,7 +3534,7 @@ namespace StormLimits.Installer
                 sc.Description = desc;
                 sc.Save();
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
         }
     }
 
@@ -3495,7 +3561,7 @@ namespace StormLimits.Installer
                     using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM LIMITS");
                     dir = k?.GetValue("InstallLocation") as string ?? "";
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
                 if (string.IsNullOrWhiteSpace(dir)) dir = AppDomain.CurrentDomain.BaseDirectory;
                 InstallerForm.PerformUninstall(dir, silent);
                 return;
@@ -3525,13 +3591,22 @@ namespace StormLimits.Installer
                     ? customDir!
                     : InstallerForm.GetDefaultStandardPath(InstallerForm.DetectExistingInstall());
                 bool isPortable = portableFlag || File.Exists(Path.Combine(target, ".portable"));
-                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(
-                    target,
-                    isPortable,
-                    DesktopShortcut: !isPortable,
-                    StartMenuShortcut: !isPortable,
-                    FirewallRules: !isPortable,
-                    InstallCert: !isPortable));
+                try
+                {
+                    InstallerForm.PerformInstall(new InstallerForm.InstallOptions(
+                        target,
+                        isPortable,
+                        DesktopShortcut: !isPortable,
+                        StartMenuShortcut: !isPortable,
+                        FirewallRules: !isPortable,
+                        InstallCert: !isPortable));
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[StormInstaller:SilentInstall] {ex.Message}");
+                    Environment.ExitCode = 1;
+                    return;
+                }
                 if (autoRun || updateMode)
                 {
                     string exePath = Path.Combine(target, "STORM LIMITS.exe");

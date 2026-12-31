@@ -1,0 +1,500 @@
+/* ============================================================================
+   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.0.0)
+   Laws 79-90 | DEF-024..DEF-047 | ASCII '-' | Zero CDN | GPU-only motion
+   ============================================================================ */
+
+:root {
+  --st-specular-rim: rgba(196, 181, 253, 0.22);
+  --st-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --st-ease-snap: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --prism-dot-ink: rgba(226, 232, 240, 0.085);
+  --prism-dot-accent: rgba(139, 92, 246, 0.14);
+  --prism-dot-step: 22px;
+  --t-bg: #0a091c;
+  --t-bg2: #121030;
+  --t-surf: #18163e;
+  --t-surf2: #221f54;
+  --t-elev: #282460;
+  --t-fg: #ffffff;
+  --t-accent: var(--accent, #8b5cf6);
+  --t-accent-rgb: var(--accent-rgb, 139, 92, 246);
+  --st-line-hi: rgba(148, 163, 184, 0.34);
+  --st-control-bg: rgba(15, 23, 42, 0.56);
+}
+
+/* 13-theme specular rims & 22px Optical Dot-Field tint (DEF-038, DEF-043) */
+body.theme-day, body[data-theme="t01"] {
+  --st-specular-rim: rgba(255, 255, 255, 0.92);
+  --prism-dot-ink: rgba(15, 23, 42, 0.08);
+  --prism-dot-accent: rgba(var(--accent-rgb, 139, 92, 246), 0.12);
+  --t-bg: #f8fafd; --t-bg2: #eef2f8; --t-surf: #ffffff; --t-surf2: #f1f5fb; --t-elev: #e6ecf5; --t-fg: #000000;
+  --st-line-hi: rgba(15, 23, 42, 0.20); --st-control-bg: #ffffff;
+}
+body.theme-night, body[data-theme="t02"] {
+  --st-specular-rim: rgba(226, 232, 240, 0.14);
+  --t-bg: #06070a; --t-bg2: #0c0e14; --t-surf: #12151f; --t-surf2: #181c28; --t-elev: #202536; --t-fg: #ffffff;
+}
+body.theme-midnight, body[data-theme="t03"] {
+  --st-specular-rim: rgba(196, 181, 253, 0.24);
+  --t-bg: #0a091c; --t-bg2: #121030; --t-surf: #18163e; --t-surf2: #221f54; --t-elev: #282460; --t-fg: #ffffff;
+}
+body.theme-dream, body[data-theme="t04"] {
+  --st-specular-rim: rgba(255, 255, 255, 0.86);
+  --prism-dot-ink: rgba(30, 27, 75, 0.075);
+  --t-bg: #fdf8ff; --t-bg2: #f5ecff; --t-surf: #ffffff; --t-surf2: #f8f1ff; --t-elev: #efe3ff; --t-fg: #000000;
+  --st-line-hi: rgba(76, 29, 149, 0.22); --st-control-bg: #ffffff;
+}
+body.theme-elements, body[data-theme="t05"] {
+  --st-specular-rim: rgba(255, 255, 255, 0.88);
+  --prism-dot-ink: rgba(12, 74, 110, 0.08);
+  --t-bg: #f4fbfd; --t-bg2: #e7f6fa; --t-surf: #ffffff; --t-surf2: #edf8fb; --t-elev: #dff2f7; --t-fg: #000000;
+  --st-line-hi: rgba(12, 74, 110, 0.22); --st-control-bg: #ffffff;
+}
+body.theme-gothic, body[data-theme="t06"] { --st-specular-rim: rgba(244, 114, 182, 0.20); --t-bg: #110814; --t-bg2: #1a0d1f; --t-surf: #24122b; --t-elev: #31193b; --t-fg: #ffffff; }
+body.theme-energy, body[data-theme="t07"] { --st-specular-rim: rgba(56, 189, 248, 0.24); --t-bg: #07101f; --t-bg2: #0d1b33; --t-surf: #122545; --t-elev: #1a335c; --t-fg: #ffffff; }
+body.theme-blade, body[data-theme="t08"] { --st-specular-rim: rgba(226, 232, 240, 0.20); --t-bg: #0d1117; --t-bg2: #141a23; --t-surf: #1b2330; --t-elev: #242f40; --t-fg: #ffffff; }
+body.theme-electro, body[data-theme="t09"] { --st-specular-rim: rgba(125, 211, 252, 0.26); --t-bg: #06131c; --t-bg2: #0b2130; --t-surf: #102e42; --t-elev: #17405c; --t-fg: #ffffff; }
+body.theme-fantasy, body[data-theme="t10"] { --st-specular-rim: rgba(251, 191, 36, 0.22); --t-bg: #120e09; --t-bg2: #1e170e; --t-surf: #2a2115; --t-elev: #392d1c; --t-fg: #ffffff; }
+body.theme-cyberpunk_2077, body[data-theme="t11"] { --st-specular-rim: rgba(252, 238, 10, 0.26); --t-bg: #111006; --t-bg2: #1c1a0a; --t-surf: #27240f; --t-elev: #332f14; --t-fg: #ffffff; }
+body.theme-warhammer_40k, body[data-theme="t12"] { --st-specular-rim: rgba(212, 175, 55, 0.24); --t-bg: #0e0c0d; --t-bg2: #181416; --t-surf: #221d20; --t-elev: #2f282c; --t-fg: #ffffff; }
+body.theme-city, body[data-theme="t13"] {
+  --st-specular-rim: rgba(255, 255, 255, 0.72);
+  --prism-dot-ink: rgba(15, 23, 42, 0.085);
+  --t-bg: #f1f3f7; --t-bg2: #e5e9f0; --t-surf: #ffffff; --t-surf2: #eef1f6; --t-elev: #dfe5ee; --t-fg: #000000;
+  --st-line-hi: rgba(15, 23, 42, 0.22); --st-control-bg: #ffffff;
+}
+
+/* Law 89 / DEF-043: 22px Optical Dot-Field (pure CSS, zero canvas shaders) */
+.app-shell,
+.main-scroll {
+  background-image:
+    radial-gradient(circle at center, var(--prism-dot-ink) 1px, transparent 1.1px),
+    radial-gradient(circle at center, var(--prism-dot-accent) 1px, transparent 1.1px);
+  background-size: var(--prism-dot-step) var(--prism-dot-step), calc(var(--prism-dot-step) * 4) calc(var(--prism-dot-step) * 4);
+  background-position: 0 0, 11px 11px;
+}
+body.compact-mode .main-scroll {
+  background-size: var(--prism-dot-step) var(--prism-dot-step), calc(var(--prism-dot-step) * 4) calc(var(--prism-dot-step) * 4);
+}
+
+/* Law 84 / DEF-045: Version badge immediately right of title (no v, <= 6px) */
+.storm-version-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  margin-left: 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--accent-rgb, 139, 92, 246), 0.48);
+  background: rgba(var(--accent-rgb, 139, 92, 246), 0.14);
+  color: var(--text, #ffffff);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+}
+body.theme-day .storm-version-badge,
+body.theme-dream .storm-version-badge,
+body.theme-elements .storm-version-badge,
+body.theme-city .storm-version-badge {
+  color: #000000;
+}
+body.compact-mode .storm-version-badge {
+  display: none;
+}
+@media (max-width: 520px) {
+  .storm-version-badge {
+    display: none;
+  }
+}
+
+/* Law 83 / DEF-045: STORM PRISM badge strictly INSIDE Settings modal */
+.storm-design-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(var(--accent-rgb, 139, 92, 246), 0.55);
+  background: rgba(var(--accent-rgb, 139, 92, 246), 0.16);
+  color: var(--t-fg, #ffffff);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+body.theme-day .storm-design-badge,
+body.theme-dream .storm-design-badge,
+body.theme-elements .storm-design-badge,
+body.theme-city .storm-design-badge {
+  color: #000000;
+}
+
+/* Law 84 / DEF-037: Compact non-fixed legal attribution footer */
+.storm-legal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+  color: var(--t-fg, #ffffff);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  min-height: 30px;
+  opacity: 0.86;
+  position: static;
+}
+body.compact-mode .storm-legal-footer {
+  display: none;
+}
+
+/* Law 86 / DEF-040: Keyboard Skip Link */
+.storm-skip-link {
+  position: fixed;
+  left: 12px;
+  top: -80px;
+  z-index: 9999;
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 2px solid var(--accent, #8b5cf6);
+  background: var(--t-bg, #0a091c);
+  color: var(--t-fg, #ffffff);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: top 0.14s ease;
+}
+.storm-skip-link:focus {
+  top: 46px;
+}
+
+/* Law 80 / DEF-030: 90% x 90% proportional settings modal + >=10px blur floor */
+.modal-backdrop {
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+#settingsModal .modal-card {
+  width: min(90vw, 1020px);
+  max-width: 90vw;
+  height: min(90vh, 800px);
+  max-height: 90vh;
+}
+body.reduced-motion .modal-backdrop,
+[data-eco-perf="eco"] .modal-backdrop {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* DEF-032: Vertically centered toggle switch thumbs */
+.hv-switch-input {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+.hv-switch-input::after {
+  top: 50% !important;
+  transform: translateY(-50%) translateX(0) !important;
+  transition: transform 0.18s var(--st-ease-spring) !important;
+}
+.hv-switch-input:checked::after {
+  transform: translateY(-50%) translateX(15px) !important;
+}
+
+/* DEF-029 / Law 79: Stylized hardware range slider (zero native white tracks) */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.28);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent, #8b5cf6);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s var(--st-ease-snap);
+}
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+/* DEF-033 & DEF-036: Strict radii <=6px controls/badges, <=8px panels/modals & >=6px button clearance */
+.card, .modal-card, .settings-section-card, .hyp-switch-card, .timer-section-box {
+  border-radius: 8px;
+}
+.btn-3d, .tb-icon-btn, .tb-search-btn, .nav-pill, .update-pill, .storm-input, .storm-select, .vault-edit-btn, .vault-mini-btn, .preset-chip, .exp-badge, .vault-tier-pill, .totp-timer-badge {
+  border-radius: 6px;
+}
+.form-row + .btn-3d,
+.btn-3d + .card,
+.storm-upd-actions,
+.modal-foot {
+  gap: 8px;
+}
+.modal-foot {
+  padding-top: 10px;
+}
+
+/* Law 81 / DEF-031: Table V+H dividers, normal-case centered headers */
+.wr-table,
+table.storm-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.wr-table th, .wr-table td,
+table.storm-table th, table.storm-table td {
+  border: 1px solid var(--st-line-hi, rgba(148, 163, 184, 0.28));
+  padding: 7px 10px;
+}
+.wr-table th, table.storm-table th {
+  text-transform: none;
+  text-align: center;
+  font-weight: 700;
+  color: var(--t-fg, #ffffff);
+  background: var(--t-elev, rgba(40, 36, 96, 0.65));
+}
+
+/* Law 82 / DEF-034: Universal 13-theme Right-Click Context Menu */
+.storm-ctx-menu {
+  position: fixed;
+  z-index: 9700;
+  min-width: 210px;
+  max-width: 280px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid var(--st-line-hi, rgba(148, 163, 184, 0.38));
+  background: var(--t-surf, #18163e);
+  color: var(--t-fg, #ffffff);
+  box-shadow: inset 0 1px 0 var(--st-specular-rim), 0 18px 42px -12px rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.storm-ctx-menu[hidden] { display: none !important; }
+.storm-ctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t-fg, #ffffff);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.storm-ctx-item:hover,
+.storm-ctx-item:focus-visible {
+  background: rgba(var(--accent-rgb, 139, 92, 246), 0.22);
+  border-color: rgba(var(--accent-rgb, 139, 92, 246), 0.55);
+  outline: none;
+}
+.storm-ctx-item.is-danger {
+  color: #fb7185;
+}
+.storm-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--st-line-hi, rgba(148, 163, 184, 0.24));
+}
+.storm-ctx-kbd {
+  font-size: 10.5px;
+  opacity: 0.75;
+  font-family: inherit;
+}
+
+/* Law 83 / DEF-035: Offline SVG Language Flags & Platform Icons */
+.storm-flag-svg {
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.35);
+}
+.storm-plat-ico {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.ss-option {
+  gap: 8px;
+}
+.ss-trig-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+/* Law 88 / DEF-042: CrashShield banner + GPU-only progress bar transform */
+.storm-crash-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #ef4444;
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--t-fg, #ffffff);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.totp-bar-fill {
+  transform-origin: left center;
+  will-change: transform;
+}
+
+/* Law 89 / DEF-043: 8 volumetric animated StormPrismIcons GPU hover rules */
+.storm-ico {
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: visible;
+  transform-origin: 50% 50%;
+  transition: transform 0.22s var(--st-ease-spring), opacity 0.18s ease;
+}
+.storm-ico .si-spin,
+.storm-ico .si-orbit,
+.storm-ico .si-swing,
+.storm-ico .si-lid,
+.storm-ico .si-flap,
+.storm-ico .si-shackle,
+.storm-ico .si-zoom,
+.storm-ico .si-dip,
+.storm-ico .si-nudge,
+.storm-ico .si-rocket,
+.storm-ico .si-pages,
+.storm-ico .si-bar-1,
+.storm-ico .si-bar-2,
+.storm-ico .si-bar-3,
+.storm-ico .si-sheen,
+.storm-ico .si-twinkle,
+.storm-ico .si-pulse,
+.storm-ico .si-cursor {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.26s var(--st-ease-spring), opacity 0.2s ease;
+}
+.storm-ico .si-bar-1,
+.storm-ico .si-bar-2,
+.storm-ico .si-bar-3 { transform-origin: center bottom; }
+.storm-ico .si-lid { transform-origin: right bottom; }
+.storm-ico .si-swing { transform-origin: center top; }
+.storm-ico .si-shackle { transform-origin: left bottom; }
+:is(button, a, .nav-pill, .hv-icon-tile, .hyp-opt-card, [role="menuitem"]):hover .storm-ico,
+:is(button, a, .nav-pill, .hv-icon-tile, .hyp-opt-card, [role="menuitem"]):focus-visible .storm-ico {
+  transform: translateY(-1px) scale(1.07);
+}
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-spin { transform: rotate(90deg); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-orbit { transform: rotate(180deg); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-dip { transform: translateY(2px); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-nudge { transform: translateX(1.8px); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-rocket { transform: translate(1.8px, -2px) scale(1.04); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-flap { transform: translateY(-1.5px) rotate(-4deg); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-lid { transform: translateY(-1.4px) rotate(16deg); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-shackle { transform: translateY(-1.6px) rotate(-8deg); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-zoom { transform: scale(1.12); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-pages { transform: scaleX(1.06) translateY(-1px); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-bar-1 { transform: scaleY(1.22); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-bar-2 { transform: scaleY(0.78); }
+:is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-bar-3 { transform: scaleY(1.18); }
+
+/* 8-pack icon grid (4x2 balanced) */
+.hyp-grid-icons-8 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  .hyp-grid-icons-8 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.hyp-ico-preview-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+/* Balanced eco-tile icon box */
+.eco-app-icon-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+/* Reduced motion kill-switch */
+@media (prefers-reduced-motion: reduce) {
+  .storm-ico,
+  .storm-ico *,
+  .totp-bar-fill,
+  .hv-switch-input::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+body.reduced-motion .storm-ico,
+body.reduced-motion .storm-ico *,
+body.reduced-motion .totp-bar-fill,
+body.reduced-motion .hv-switch-input::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Ensure Law 84 Site Shield never blocks interactive inputs, downloads, or vault copy */
+input, textarea, select, [contenteditable="true"], pre, code, [data-allow-copy="1"], .vault-val, .totp-code-btn, .upd-md {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+/* Keep focus rings crystal sharp */
+:focus-visible {
+  outline: 2px solid var(--accent, #8b5cf6);
+  outline-offset: 2px;
+}
+
+/* Compact/narrow footer protection */
+@media (max-width: 480px) {
+  .storm-legal-footer {
+    position: static !important;
+    font-size: 10.5px;
+    padding: 8px 6px;
+  }
+}
+
+/* Keep sidebar tier label legible at 224px without ellipsis (P2-001) */
+.acc-tile-tier {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  text-overflow: clip !important;
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+}

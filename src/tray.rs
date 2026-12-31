@@ -71,6 +71,7 @@ struct TraySharedState {
 pub struct TrayHandle {
     hwnd: isize,
     shared: Arc<Mutex<TraySharedState>>,
+    join: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl TrayHandle {
@@ -94,7 +95,7 @@ impl TrayHandle {
         } else {
             false
         };
-        if changed {
+        if changed && self.hwnd != 0 {
             unsafe {
                 PostMessageW(self.hwnd as HWND, WM_UPDATE_TOOLTIP, 0, 0);
             }
@@ -106,14 +107,31 @@ impl TrayHandle {
         if let Ok(mut s) = self.shared.lock() {
             s.balloon = Some((title.to_string(), body.to_string()));
         }
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_SHOW_BALLOON, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_SHOW_BALLOON, 0, 0);
+            }
         }
     }
 
     pub fn shutdown(&self) {
-        unsafe {
-            PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY_THREAD, 0, 0);
+        if self.hwnd != 0 {
+            unsafe {
+                PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY_THREAD, 0, 0);
+            }
+        }
+        if let Ok(mut guard) = self.join.lock() {
+            if let Some(handle) = guard.take() {
+                // Bounded wait so NIM_DELETE completes without risking a shutdown hang
+                let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+                let _ = std::thread::Builder::new()
+                    .name("storm-tray-join".to_string())
+                    .spawn(move || {
+                        let _ = handle.join();
+                        let _ = tx.send(());
+                    });
+                let _ = rx.recv_timeout(std::time::Duration::from_millis(800));
+            }
         }
     }
 }
@@ -430,7 +448,7 @@ pub fn spawn_tray(
     let shared_clone = Arc::clone(&shared);
     let (tx, rx) = std::sync::mpsc::sync_channel::<isize>(1);
 
-    std::thread::Builder::new()
+    let spawned = std::thread::Builder::new()
         .name("storm-tray".to_string())
         .spawn(move || unsafe {
             let hinstance = GetModuleHandleW(ptr::null());
@@ -540,11 +558,25 @@ pub fn spawn_tray(
 
             let mut boxed = Box::from_raw(ctx_ptr);
             boxed.destroy_fonts();
-        })
-        .expect("Failed to spawn tray thread");
+        });
 
-    let hwnd = rx.recv().unwrap_or(0);
-    TrayHandle { hwnd, shared }
+    let join_handle = match spawned {
+        Ok(h) => Some(h),
+        Err(_) => {
+            return TrayHandle {
+                hwnd: 0,
+                shared,
+                join: Mutex::new(None),
+            };
+        }
+    };
+
+    let hwnd = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(0);
+    TrayHandle {
+        hwnd,
+        shared,
+        join: Mutex::new(join_handle),
+    }
 }
 
 fn write_tip(nid: &mut NOTIFYICONDATAW, text: &str) {

@@ -4,7 +4,7 @@
   --border: rgba(15, 23, 42, 0.18);
   --border-strong: rgba(var(--accent-rgb), 0.55);
 
-  /* STORM HYPERION 2026 Velvet & Thin 1px Facet Tokens */
+  /* STORM PRISM Velvet & Thin 1px Facet Tokens */
   --s-border: rgba(15, 23, 42, 0.16);
   --s-border-hi: rgba(15, 23, 42, 0.28);
   --s-hi: rgba(255, 255, 255, 0.72);
@@ -28,7 +28,7 @@
   --amber: #b45309;
   --rose: #dc2626;
   --cyan: #0e7490;
-  --sidebar-width: 268px;
+  --sidebar-width: 224px;
   --sidebar-min-width: 224px;
   --sidebar-max-width: 420px;
   --scroll-track: #e6ecf5;
@@ -46,7 +46,7 @@
 }
 
 /* =========================================================================
-   STORM HYPERION 2026 (3.0.0) - 13 Canonical STORM Themes (Law 76 SSOT)
+   STORM PRISM (3.0.0) - 13 Canonical STORM Themes (Law 76 SSOT)
    Pure #000000 Light | Pure #ffffff Dark | Zero dim gray | Zero capsules
    ========================================================================= */
 body.theme-day {
@@ -520,7 +520,7 @@ body {
   flex-shrink: 0;
 }
 
-/* Unified Beautiful STORM HYPERION 2026 Desktop Window Controls (Law 11 / Law 70 / DEF-014) */
+/* Unified Beautiful STORM PRISM Desktop Window Controls (Law 11 / Law 70 / DEF-014) */
 .win-btn {
   width: 34px;
   height: 28px;
@@ -4618,8 +4618,8 @@ body.compact-mode .form-row-2 {
 
 /* Law 75: Bounded User-Resizable Desktop Sidebar (268px default, 224..420px clamp, dblclick reset) */
 .sidebar {
-  width: var(--sidebar-width, 268px);
-  min-width: var(--sidebar-width, 268px);
+  width: var(--sidebar-width, 224px);
+  min-width: var(--sidebar-width, 224px);
   max-width: var(--sidebar-max-width, 420px);
   padding: 12px 12px 10px;
   gap: 9px;
@@ -5364,7 +5364,7 @@ body.app-hidden .ss-portal .ss-menu {
 }
 
 /* =========================================================================
-   STORM HYPERION 2026 (3.0.0) - LAW 76 CANONICAL OVERRIDES & NEW COMPONENTS
+   STORM PRISM (3.0.0) - LAW 76 CANONICAL OVERRIDES & NEW COMPONENTS
    ========================================================================= */
 
 /* Soft Translucent Active Selection (12% tint + 1.5px solid var(--accent) + pure fg, 100% vivid icons) */
@@ -5920,7 +5920,7 @@ body[data-layout-view="cybergrid"] .main-scroll {
 }
 
 /* =========================================================================
-   STORM HYPERION 2026 (3.0.0) - UNIFIED ARCHITECTURE, DEDUPLICATION,
+   STORM PRISM (3.0.0) - UNIFIED ARCHITECTURE, DEDUPLICATION,
    SOFT SELECTION, 5 NAV STRUCTURES, 5 ICON PACKS, 4 VIEWS & 390px MOBILE
    ========================================================================= */
 

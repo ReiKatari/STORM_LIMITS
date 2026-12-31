@@ -8,8 +8,10 @@
   <link rel="icon" type="image/png" href="/icon.png"/>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
+  <link rel="stylesheet" href="/storm_prism_addon.css"/>
 </head>
-<body class="theme-day" data-struct="s1" data-icon-pack="studio_3d" data-layout-view="flagship">
+<body class="theme-midnight" data-theme="t03" data-struct="s1" data-icon-pack="prism_crystal_3d" data-layout-view="flagship">
+  <a class="storm-skip-link" href="#mainScroll" data-i18n="skip_to_content">Перейти к содержимому</a>
   <div class="app-shell" id="appShell">
     <!-- Custom 40px Titlebar (Deduplicated: clean brand + Smart Search + window controls) -->
     <header class="titlebar" id="titlebar">
@@ -23,7 +25,8 @@
           </svg>
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
-        <span class="title-text" id="titleText">STORM LIMITS</span>
+        <span class="title-text storm-brand-title" id="titleText">STORM LIMITS</span>
+        <span class="storm-version-badge" id="titleVersionBadge" data-app-version="3.0.0">3.0.0</span>
         <button class="update-pill hidden" id="btnUpdatePill" type="button">
           <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3v12m0 0-4-4m4 4 4-4" stroke="var(--ico-emerald)"/>
@@ -62,10 +65,7 @@
           </svg>
         </button>
         <button class="tb-icon-btn" id="btnSettings" type="button" data-i18n-title="tip_settings" title="Settings">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.20"/>
-            <circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.35" stroke="var(--ico-cyan)"/>
-          </svg>
+          <span class="prism-ico-slot" data-prism-ico="settings" data-prism-size="18"></span>
         </button>
 
         <div class="win-controls">
@@ -88,39 +88,25 @@
       </div>
     </header>
 
-    <!-- Horizontal / Dock / Island Navigation Bar (shown in Hyperion structures s2, s3, s4, s5) -->
+    <!-- Horizontal / Dock / Island Navigation Bar (shown in PRISM structures s2, s3, s4, s5) -->
     <nav class="hyp-horiz-nav" id="hypHorizNav" aria-label="Main navigation">
       <div class="hyp-horiz-list">
         <button class="nav-pill active" data-tab="home" data-tip="Главная" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="var(--ico-sky)" fill-opacity="0.22"/>
-            <path d="M9 21v-6h6v6" stroke="var(--ico-amber)"/>
-          </svg>
+          <span class="prism-ico-slot" data-prism-ico="home" data-prism-size="18"></span>
           <span class="nav-lbl" data-i18n="nav_home">Главная</span>
         </button>
         <button class="nav-pill" data-tab="accounts" data-tip="Аккаунты" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" fill="var(--ico-violet)" fill-opacity="0.22"/>
-            <circle cx="9" cy="7" r="4" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="var(--ico-indigo)"/>
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87" stroke="var(--ico-cyan)"/>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" stroke="var(--ico-cyan)"/>
-          </svg>
+          <span class="prism-ico-slot" data-prism-ico="layers" data-prism-size="18"></span>
           <span class="nav-lbl" data-i18n="nav_accounts">Аккаунты</span>
           <span class="nav-badge" data-accounts-count-badge="1">0</span>
         </button>
         <button class="nav-pill" data-tab="whenreset" data-tip="Сбросы WhenReset" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.20"/>
-            <path d="M12 7v5l3 3" stroke="var(--ico-amber)"/>
-          </svg>
+          <span class="prism-ico-slot" data-prism-ico="chart" data-prism-size="18"></span>
           <span class="nav-lbl" data-i18n="nav_whenreset">Сбросы WhenReset</span>
           <span class="nav-alert-dot hidden" data-wr-nav-dot="1"></span>
         </button>
         <button class="nav-pill" data-tab="guide" data-tip="Инструкция" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-amber)" fill-opacity="0.22"/>
-            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/>
-          </svg>
+          <span class="prism-ico-slot" data-prism-ico="reader" data-prism-size="18"></span>
           <span class="nav-lbl" data-i18n="nav_guide">Инструкция</span>
         </button>
       </div>
@@ -132,35 +118,21 @@
       <aside class="sidebar" id="sidebar">
         <nav class="nav-group" aria-label="Main navigation">
           <button class="nav-pill active" data-tab="home" data-tip="Главная" id="navHome" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="var(--ico-sky)" fill-opacity="0.22"/>
-              <path d="M9 21v-6h6v6" stroke="var(--ico-amber)"/>
-            </svg>
+            <span class="prism-ico-slot" data-prism-ico="home" data-prism-size="18"></span>
             <span class="nav-lbl" data-i18n="nav_home">Главная</span>
           </button>
           <button class="nav-pill" data-tab="accounts" data-tip="Аккаунты" id="navAccounts" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" fill="var(--ico-violet)" fill-opacity="0.22"/>
-              <circle cx="9" cy="7" r="4" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="var(--ico-indigo)"/>
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87" stroke="var(--ico-cyan)"/>
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" stroke="var(--ico-cyan)"/>
-            </svg>
+            <span class="prism-ico-slot" data-prism-ico="layers" data-prism-size="18"></span>
             <span class="nav-lbl" data-i18n="nav_accounts">Аккаунты</span>
             <span class="nav-badge" id="accountsCountBadge" data-accounts-count-badge="1">0</span>
           </button>
           <button class="nav-pill" data-tab="whenreset" data-tip="Сбросы WhenReset" id="navWhenReset" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.20"/>
-              <path d="M12 7v5l3 3" stroke="var(--ico-amber)"/>
-            </svg>
+            <span class="prism-ico-slot" data-prism-ico="chart" data-prism-size="18"></span>
             <span class="nav-lbl" data-i18n="nav_whenreset">Сбросы WhenReset</span>
             <span class="nav-alert-dot hidden" id="whenResetNavDot" data-wr-nav-dot="1"></span>
           </button>
           <button class="nav-pill" data-tab="guide" data-tip="Инструкция" id="navGuide" type="button">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-amber)" fill-opacity="0.22"/>
-              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-orange)" fill-opacity="0.22" stroke="var(--ico-orange)"/>
-            </svg>
+            <span class="prism-ico-slot" data-prism-ico="reader" data-prism-size="18"></span>
             <span class="nav-lbl" data-i18n="nav_guide">Инструкция</span>
           </button>
         </nav>
@@ -296,6 +268,12 @@
         <section class="tab-view" id="tabGuide">
           <div id="guideViewRoot"></div>
         </section>
+
+        <footer class="storm-legal-footer" id="stormLegalFooter">
+          <span>(c) 2026 STORM TEAM</span>
+          <span class="sb-sep">-</span>
+          <span data-i18n="legal_rights">Все права защищены</span>
+        </footer>
       </main>
     </div>
 
@@ -303,7 +281,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 2.0.0</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 3.0.0</span>
         <span class="sb-sep">|</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
@@ -453,26 +431,27 @@
 
       <div class="modal-head">
         <h3 class="modal-title modal-title-ico">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.84 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="var(--ico-violet)" fill-opacity="0.24"/><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.40" stroke="var(--ico-cyan)"/></svg>
+          <span class="prism-ico-slot" data-prism-ico="settings" data-prism-size="20"></span>
           <span data-i18n="settings_title">Настройки STORM LIMITS</span>
         </h3>
+        <span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span>
       </div>
 
       <div class="modal-tabs" id="settingsTabs">
         <button class="modal-tab active" data-settings-tab="appearance" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
+          <span class="prism-ico-slot" data-prism-ico="palette" data-prism-size="16"></span>
           <span data-i18n="tab_appearance">Оформление</span>
         </button>
         <button class="modal-tab" data-settings-tab="system" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4" stroke="var(--ico-sky)"/><line x1="10" y1="4" x2="3" y2="4" stroke="var(--ico-sky)"/><line x1="14" y1="2" x2="14" y2="6" stroke="var(--ico-sky)"/><line x1="21" y1="12" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="12" x2="3" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="10" x2="8" y2="14" stroke="var(--ico-amber)"/><line x1="21" y1="20" x2="16" y2="20" stroke="var(--ico-emerald)"/><line x1="12" y1="20" x2="3" y2="20" stroke="var(--ico-emerald)"/><line x1="16" y1="18" x2="16" y2="22" stroke="var(--ico-emerald)"/></svg>
+          <span class="prism-ico-slot" data-prism-ico="cpu" data-prism-size="16"></span>
           <span data-i18n="tab_system">Система</span>
         </button>
         <button class="modal-tab" data-settings-tab="backup" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" fill="var(--ico-teal)" fill-opacity="0.20"/><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.30"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/></svg>
+          <span class="prism-ico-slot" data-prism-ico="database" data-prism-size="16"></span>
           <span data-i18n="tab_backup">Резервная копия</span>
         </button>
         <button class="modal-tab" data-settings-tab="about" type="button">
-          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-indigo)" stroke-width="2.4"/><circle cx="12" cy="8" r="1.2" fill="var(--ico-cyan)" stroke="none"/></svg>
+          <span class="prism-ico-slot" data-prism-ico="shield" data-prism-size="16"></span>
           <span data-i18n="tab_about">О программе</span>
         </button>
       </div>
@@ -515,9 +494,9 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
                 <span data-i18n="preview_title">Предпросмотр интерфейса</span>
               </span>
-              <span class="preview-state-badge" id="previewStateBadge">STORM DAY | #8B5CF6 | Century Gothic</span>
+              <span class="preview-state-badge" id="previewStateBadge">STORM MIDNIGHT - #8B5CF6 - Century Gothic</span>
             </div>
-            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="day">
+            <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="midnight">
               <div class="ap-titlebar">
                 <div class="ap-tb-left">
                   <span class="ap-logo-dot"></span>
@@ -580,7 +559,7 @@
             </div>
           </div>
 
-          <!-- STORM HYPERION 2026: 5 Navigation Structures + Icon-Only, 5 Icon Packs, 4 Layout Views -->
+          <!-- STORM PRISM: 5 Navigation Structures + Icon-Only, 5 Icon Packs, 4 Layout Views -->
           <div class="settings-section-card">
             <div class="form-row">
               <label class="form-label">
@@ -603,7 +582,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15 8.5 22 9.3 17 14 18.2 21 12 17.7 5.8 21 7 14 2 9.3 9 8.5 12 2" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/></svg>
                 <span data-i18n="setting_icon_pack">Набор иконок</span>
               </label>
-              <div class="hyp-option-grid hyp-grid-5" id="iconPackGrid"></div>
+              <div class="hyp-option-grid hyp-grid-icons-8" id="iconPackGrid"></div>
             </div>
 
             <div class="form-row">
@@ -777,7 +756,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-              <div class="about-version-line" id="aboutVersion">2.0.0</div>
+              <div class="about-version-line" id="aboutVersion">3.0.0</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
@@ -811,7 +790,7 @@
             </strong>
             <div class="about-ack-line" data-i18n="ack_whenreset">Antigravity и WhenReset (whenreset.dev) - данные квот и радар сбросов</div>
             <div class="about-ack-line" data-i18n="ack_rust">Rust, tao, wry, tokio, reqwest, serde, quick-xml, sha2, Windows DPAPI</div>
-            <div class="about-ack-line" data-i18n="ack_storm">STORM CONNECT, STORM READER, STORM KEYS, STORM TORRENT, STORM ARCHIVATOR - STORM HYPERION 2026</div>
+            <div class="about-ack-line" data-i18n="ack_storm">STORM CONNECT, STORM READER, STORM KEYS, STORM TORRENT, STORM ARCHIVATOR - STORM PRISM</div>
           </div>
         </div>
       </div>
@@ -993,7 +972,7 @@
     </div>
   </div>
 
-  <!-- Canonical 560px STORM HYPERION 2026 Update Modal (Sec. 8.9-8.10, Laws 40/53/56/63/76/77) -->
+  <!-- Canonical 560px STORM PRISM Update Modal (Sec. 8.9-8.10, Laws 40/53/56/63/76/77) -->
   <div class="modal-backdrop hidden" id="updateModal">
     <div class="modal-card storm-upd-modal">
       <div class="storm-upd-head">
@@ -1013,7 +992,7 @@
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
             <span class="storm-upd-kicker" data-i18n="update_current_label">CURRENT</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">2.0.7</strong>
+            <strong class="storm-upd-ver tabular" id="updCurVer">3.0.0</strong>
           </div>
           <div class="storm-upd-arrow">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1023,14 +1002,14 @@
           </div>
           <div class="storm-upd-ver-col right">
             <span class="storm-upd-kicker" data-i18n="update_new_label">NEW</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">2.0.7</strong>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">3.0.0</strong>
           </div>
         </div>
 
         <div class="upd-meta-chips" id="updMetaChips"></div>
 
         <div class="storm-upd-kicker" data-i18n="update_whats_new">WHAT'S NEW</div>
-        <div class="upd-md" id="updNotesBox"></div>
+        <div class="upd-md" id="updNotesBox" data-allow-copy="1"></div>
 
         <div class="storm-upd-kicker" data-i18n="update_source_label">DOWNLOAD SOURCE</div>
         <div class="storm-upd-mirrors" id="updMirrors">
@@ -1180,6 +1159,7 @@
   <script src="/i18n.js" defer></script>
   <script src="/storm_uniform_icon_grid.js" defer></script>
   <script src="/guide.js" defer></script>
+  <script src="/storm_prism.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>
