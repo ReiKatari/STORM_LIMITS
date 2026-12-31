@@ -1,5 +1,5 @@
 /* ============================================================================
-   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.0.0)
+   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.0.1)
    Laws 79-90 | DEF-024..DEF-047 | ASCII '-' | Zero CDN | GPU-only motion
    ============================================================================ */
 
@@ -497,4 +497,125 @@ input, textarea, select, [contenteditable="true"], pre, code, [data-allow-copy="
   text-overflow: clip !important;
   font-size: 10px !important;
   line-height: 1.2 !important;
+}
+
+/* ============================================================================
+   3.0.1 Pixel-Perfect Icon Alignment, Size Lock & Unified Chrome (P0-941..P2-944)
+   ============================================================================ */
+.prism-ico-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.prism-ico-slot > svg.storm-ico {
+  display: block !important;
+  flex-shrink: 0;
+  filter: none;
+}
+.prism-ico-slot[data-prism-size="16"] > svg.storm-ico { width: 16px !important; height: 16px !important; }
+.prism-ico-slot[data-prism-size="18"] > svg.storm-ico { width: 18px !important; height: 18px !important; }
+.prism-ico-slot[data-prism-size="20"] > svg.storm-ico { width: 20px !important; height: 20px !important; }
+.prism-ico-slot[data-prism-size="22"] > svg.storm-ico { width: 22px !important; height: 22px !important; }
+.prism-ico-slot[data-prism-size="24"] > svg.storm-ico { width: 24px !important; height: 24px !important; }
+.prism-ico-slot[data-prism-size="28"] > svg.storm-ico { width: 28px !important; height: 28px !important; }
+
+.tb-icon-btn {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  line-height: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tb-search-btn {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+.title-icon {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 6px;
+  object-fit: contain !important;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* Remove static active-state size jump so sibling icons share exact height at rest */
+.nav-pill.active svg.storm-ico,
+.modal-tab.active svg,
+.modal-tab.active svg.storm-ico {
+  transform: none;
+}
+.nav-pill .prism-ico-slot > svg.storm-ico {
+  opacity: 0.96;
+}
+.nav-pill.active .prism-ico-slot > svg.storm-ico,
+.nav-pill:hover .prism-ico-slot > svg.storm-ico {
+  opacity: 1;
+}
+.modal-tab.active .prism-ico-slot > svg.storm-ico {
+  filter: none;
+}
+
+/* Inner-only spin animation during quota refresh (tile stays rock solid) */
+.tb-icon-btn.is-refreshing .storm-ico .si-orbit {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin360 0.85s linear infinite;
+}
+body.reduced-motion .tb-icon-btn.is-refreshing .storm-ico .si-orbit {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-icon-btn.is-refreshing .storm-ico .si-orbit {
+    animation: none !important;
+  }
+}
+
+.hyp-ico-preview-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: 0;
+  margin-bottom: 4px;
+}
+.eco-app-icon-svg {
+  line-height: 0;
+}
+.backup-dropzone .prism-ico-slot {
+  width: 28px;
+  height: 28px;
+}
+.update-pill,
+.settings-section-title,
+.settings-summary-ico,
+.about-card-head,
+.about-ack-title,
+.form-label,
+.modal-title-ico,
+.modal-tab,
+.hyp-cmd-head {
+  align-items: center;
+}
+.win-btn svg {
+  display: block;
+}
+
+@media (max-width: 480px) {
+  .tb-icon-btn {
+    width: 28px !important;
+    min-width: 28px !important;
+    height: 28px !important;
+    padding: 0 !important;
+  }
+  .tb-icon-btn .prism-ico-slot[data-prism-size="20"] > svg.storm-ico {
+    width: 18px !important;
+    height: 18px !important;
+  }
 }

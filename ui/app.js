@@ -414,6 +414,17 @@
       const sz = parseInt(slot.getAttribute("data-prism-size"), 10) || 20;
       slot.innerHTML = window.StormPrismIcons.render(key, sz, pk);
     });
+    if (typeof stormSyncAllSelects === "function") stormSyncAllSelects();
+  }
+
+  function renderFreshLabelIconHtml(lblIconSvg) {
+    if (!lblIconSvg) return "";
+    const iconKey = lblIconSvg.getAttribute("data-storm-icon");
+    if (iconKey && window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
+      const pack = lblIconSvg.getAttribute("data-storm-pack") || lastHydratedIconPack || "prism_crystal_3d";
+      return window.StormPrismIcons.render(iconKey, 16, pack);
+    }
+    return lblIconSvg.outerHTML;
   }
 
   function applyThemeAndSettings(settings) {
@@ -518,7 +529,7 @@
     if (headTitle) {
       const head = document.createElement("div");
       head.className = "ss-head";
-      const icoHtml = lblIconSvg ? lblIconSvg.outerHTML : "";
+      const icoHtml = renderFreshLabelIconHtml(lblIconSvg);
       head.innerHTML = `<span class="ss-head-title">${icoHtml}<span>${escapeHtml(headTitle)}</span></span>`;
       menu.appendChild(head);
     }
@@ -576,7 +587,7 @@
     const flagHtml = selectEl.id === "setLang" && window.StormLanguageFlags
       ? window.StormLanguageFlags.renderLanguageFlag(selectEl.value || "auto", 20, 14)
       : "";
-    const icoHtml = flagHtml || (lblIconSvg ? lblIconSvg.outerHTML : "");
+    const icoHtml = flagHtml || renderFreshLabelIconHtml(lblIconSvg);
     trig.innerHTML = `<span class="ss-trig-left">${icoHtml}<span class="ss-trig-label">${escapeHtml(lbl)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
   }
 
@@ -601,7 +612,7 @@
 
   function syncCompactButtonIcon(isCompact) {
     const btn = document.getElementById("btnCompact");
-    const svg = document.getElementById("compactSvg");
+    const slot = document.getElementById("compactIconSlot");
     const tipKey = isCompact ? "tip_compact_exit" : "tip_compact";
     const tip = tr(tipKey);
     if (btn) {
@@ -609,10 +620,14 @@
       btn.setAttribute("aria-label", tip);
       btn.setAttribute("aria-pressed", isCompact ? "true" : "false");
     }
-    if (svg) {
-      svg.innerHTML = isCompact
-        ? '<polyline points="15 3 21 3 21 9" stroke="var(--ico-emerald)"/><polyline points="9 21 3 21 3 15" stroke="var(--ico-emerald)"/><line x1="21" y1="3" x2="14" y2="10" stroke="var(--ico-cyan)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-sky)"/>'
-        : '<polyline points="4 14 10 14 10 20" stroke="var(--ico-sky)"/><polyline points="20 10 14 10 14 4" stroke="var(--ico-sky)"/><line x1="14" y1="10" x2="21" y2="3" stroke="var(--ico-cyan)"/><line x1="3" y1="21" x2="10" y2="14" stroke="var(--ico-indigo)"/>';
+    if (slot) {
+      const iconKey = isCompact ? "compact_out" : "compact_in";
+      slot.setAttribute("data-prism-ico", iconKey);
+      if (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
+        const curPack = normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "prism_crystal_3d");
+        const sz = parseInt(slot.getAttribute("data-prism-size"), 10) || 20;
+        slot.innerHTML = window.StormPrismIcons.render(iconKey, sz, curPack);
+      }
     }
   }
 
@@ -2179,7 +2194,7 @@
       ipGrid.innerHTML = ICON_PACKS.map((pk) => {
         const lbl = tr(pk.labelKey);
         const swatches = window.StormPrismIcons
-          ? `<span class="hyp-ico-preview-row">${window.StormPrismIcons.render("home", 18, pk.id)}${window.StormPrismIcons.render("shield", 18, pk.id)}${window.StormPrismIcons.render("settings", 18, pk.id)}</span>`
+          ? `<span class="hyp-ico-preview-row">${window.StormPrismIcons.render("home", 22, pk.id)}${window.StormPrismIcons.render("shield", 22, pk.id)}${window.StormPrismIcons.render("settings", 22, pk.id)}</span>`
           : "";
         return `<button class="hyp-opt-btn ${curPack === pk.id ? "active" : ""}" data-icon-pack="${pk.id}" type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 6px;">${swatches}<span>${escapeHtml(lbl === pk.labelKey ? pk.fallback : lbl)}</span></button>`;
       }).join("");
@@ -2401,8 +2416,8 @@
 
     const syncDot = document.getElementById("syncDot");
     if (syncDot) syncDot.classList.toggle("syncing", !!appState.is_refreshing);
-    const refSvg = document.getElementById("refreshSvg");
-    if (refSvg) refSvg.classList.toggle("spinning", !!appState.is_refreshing);
+    const refBtn = document.getElementById("btnRefreshAll");
+    if (refBtn) refBtn.classList.toggle("is-refreshing", !!appState.is_refreshing);
     const oauthModal = document.getElementById("oauthModal");
     if (oauthModal) oauthModal.classList.toggle("hidden", !appState.oauth_in_progress);
 
