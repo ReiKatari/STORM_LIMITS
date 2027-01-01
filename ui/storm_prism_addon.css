@@ -683,6 +683,127 @@ body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .st
   text-align: center;
   line-height: 1.25;
 }
+
+/* ============================================================================
+   3.1.1 100% Unified STORM MONOLITH Icon Locks & Positioning (P0-954/P0-955)
+   ============================================================================ */
+.prism-ico-slot[data-prism-size="14"] > svg.storm-ico { width: 14px !important; height: 14px !important; }
+.prism-ico-slot[data-prism-size="44"] > svg.storm-ico { width: 44px !important; height: 44px !important; }
+
+.acc-search-wrap .acc-search-ico {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+[dir="rtl"] .acc-search-wrap .acc-search-ico {
+  left: auto;
+  right: 10px;
+}
+.acc-search-wrap .acc-search-ico > svg.storm-ico {
+  position: static !important;
+  left: auto !important;
+  right: auto !important;
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.vault-mini-btn .prism-ico-slot > svg.storm-ico {
+  width: 14px !important;
+  height: 14px !important;
+}
+.btn-3d .prism-ico-slot[data-prism-size="16"] > svg.storm-ico,
+.storm-upd-link-btn .prism-ico-slot[data-prism-size="16"] > svg.storm-ico {
+  width: 16px !important;
+  height: 16px !important;
+}
+.storm-upd-icon-box .prism-ico-slot[data-prism-size="22"] > svg.storm-ico,
+.global-alert-icon .prism-ico-slot[data-prism-size="22"] > svg.storm-ico {
+  width: 22px !important;
+  height: 22px !important;
+}
+.storm-upd-chip .prism-ico-slot[data-prism-size="14"] > svg.storm-ico {
+  width: 14px !important;
+  height: 14px !important;
+}
+.upd-status-ico .prism-ico-slot[data-prism-size="18"] > svg.storm-ico,
+.upd-status-ico.prism-ico-slot[data-prism-size="18"] > svg.storm-ico {
+  width: 18px !important;
+  height: 18px !important;
+}
+.global-drop-ico.prism-ico-slot[data-prism-size="44"] > svg.storm-ico {
+  width: 44px !important;
+  height: 44px !important;
+}
+
+.upd-cta-ico.spinning svg.storm-ico .si-orbit {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin360 0.85s linear infinite;
+}
+.upd-cta-ico.spinning > svg.storm-ico:not(:has(.si-orbit)) {
+  animation: spin360 0.85s linear infinite;
+}
+body.reduced-motion .upd-cta-ico.spinning svg.storm-ico .si-orbit,
+body.reduced-motion .upd-cta-ico.spinning > svg.storm-ico {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .upd-cta-ico.spinning svg.storm-ico .si-orbit,
+  .upd-cta-ico.spinning > svg.storm-ico {
+    animation: none !important;
+  }
+}
+
+/* 3.1.1 Verifier Polish (P1-001/P1-002/P2-002): date picker MONOLITH overlay & CTA contrast */
+.date-input-monolith {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.date-input-monolith > input[type="date"] {
+  width: 100%;
+  padding-right: 34px !important;
+}
+[dir="rtl"] .date-input-monolith > input[type="date"] {
+  padding-right: 12px !important;
+  padding-left: 34px !important;
+}
+.date-input-monolith > input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  cursor: pointer;
+  position: absolute;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  z-index: 2;
+}
+[dir="rtl"] .date-input-monolith > input[type="date"]::-webkit-calendar-picker-indicator {
+  right: auto;
+  left: 6px;
+}
+.date-input-monolith .date-ico-overlay {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 1;
+}
+[dir="rtl"] .date-input-monolith .date-ico-overlay {
+  right: auto;
+  left: 10px;
+}
+.btn-primary .prism-ico-slot > svg.storm-ico {
+  filter: drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.92)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
+}
+.btn-icon-sm .prism-ico-slot[data-prism-size="16"] > svg.storm-ico {
+  width: 16px !important;
+  height: 16px !important;
+}
 .hyp-grid-icons-5 .hyp-opt-btn > span:last-child {
   font-size: 11px;
   white-space: normal;

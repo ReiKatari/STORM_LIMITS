@@ -400,6 +400,33 @@
     return Math.round(Math.max(SIDEBAR_WIDTH_MIN, Math.min(upper, n)));
   }
 
+  function activeIconPackId() {
+    return normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "studio_3d");
+  }
+
+  function renderMonolithIcon(key, size, onAccent) {
+    if (!window.StormPrismIcons || typeof window.StormPrismIcons.render !== "function") return "";
+    return window.StormPrismIcons.render(key, size || 16, activeIconPackId(), !!onAccent);
+  }
+
+  function renderMonolithSlot(key, size, onAccent, extraCls) {
+    const sz = size || 16;
+    const cls = extraCls ? `prism-ico-slot ${extraCls}` : "prism-ico-slot";
+    const oa = onAccent ? ' data-prism-on-accent="1"' : "";
+    return `<span class="${cls}" data-prism-ico="${key}" data-prism-size="${sz}"${oa}>${renderMonolithIcon(key, sz, onAccent)}</span>`;
+  }
+
+  function setPrismSlot(el, key, size, onAccent) {
+    if (!el) return;
+    const sz = size || parseInt(el.getAttribute("data-prism-size"), 10) || 16;
+    el.setAttribute("data-prism-ico", key);
+    el.setAttribute("data-prism-size", String(sz));
+    if (onAccent) el.setAttribute("data-prism-on-accent", "1");
+    else el.removeAttribute("data-prism-on-accent");
+    if (!el.classList.contains("prism-ico-slot")) el.classList.add("prism-ico-slot");
+    el.innerHTML = renderMonolithIcon(key, sz, !!onAccent);
+  }
+
   let lastHydratedIconPack = "";
   function hydratePrismIcons(packId, force) {
     if (!window.StormPrismIcons || typeof window.StormPrismIcons.render !== "function") return;
@@ -409,7 +436,8 @@
     document.querySelectorAll("[data-prism-ico]").forEach((slot) => {
       const key = slot.getAttribute("data-prism-ico") || "home";
       const sz = parseInt(slot.getAttribute("data-prism-size"), 10) || 20;
-      slot.innerHTML = window.StormPrismIcons.render(key, sz, pk);
+      const onAccent = slot.getAttribute("data-prism-on-accent") === "1";
+      slot.innerHTML = window.StormPrismIcons.render(key, sz, pk, onAccent);
     });
     if (typeof stormSyncAllSelects === "function") stormSyncAllSelects();
   }
@@ -1052,7 +1080,7 @@
             <div class="vault-btns">
               <span class="totp-timer-badge ${timerCls}" data-totp-secs>${secs}${escapeHtml(tr("secs_short"))}</span>
               <button class="vault-mini-btn" data-copy-totp-key="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy_totp_key"))}" aria-label="${escapeHtml(tr("tip_copy_totp_key"))}">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/><path d="M11.2 11.8 20.5 2.5m-3.5 3.5 3 3m-5.5-1 2.5 2.5" stroke="var(--ico-orange)"/></svg>
+                ${renderMonolithSlot("keys", 14)}
               </button>
             </div>
           </div>
@@ -1115,7 +1143,7 @@
           <span class="vault-val mono" title="${escapeHtml(loginTxt)}">${escapeHtml(loginTxt)}</span>
           <div class="vault-btns">
             <button class="vault-mini-btn" data-copy-login="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy"))}" aria-label="${escapeHtml(tr("tip_copy"))}">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
+              ${renderMonolithSlot("copy", 14)}
             </button>
           </div>
         </div>
@@ -1126,7 +1154,7 @@
             ${
               acc.recovery_email
                 ? `<button class="vault-mini-btn" data-copy-recovery="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy"))}" aria-label="${escapeHtml(tr("tip_copy"))}">
-                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
+                     ${renderMonolithSlot("copy", 14)}
                    </button>`
                 : ""
             }
@@ -1139,10 +1167,10 @@
             ${
               acc.has_password
                 ? `<button class="vault-mini-btn" data-peek-pw="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_show_secret"))}" aria-label="${escapeHtml(tr("tip_show_secret"))}">
-                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>
+                     ${renderMonolithSlot(peekEntry ? "eye_off" : "eye", 14)}
                    </button>
                    <button class="vault-mini-btn" data-copy-pw="${escapeHtml(acc.id)}" type="button" title="${escapeHtml(tr("tip_copy"))}" aria-label="${escapeHtml(tr("tip_copy"))}">
-                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-indigo)"/></svg>
+                     ${renderMonolithSlot("copy", 14)}
                    </button>`
                 : ""
             }
@@ -1691,81 +1719,13 @@
     }
 
     function ecoAppIconSvg(app) {
-      if (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
-        const key = window.StormPrismIcons.getProgramIconKey((app && app.name) || (app && app.slug) || "");
-        return `<span class="eco-app-icon-svg">${window.StormPrismIcons.render(key, 28, activeEcoPack)}</span>`;
-      }
-      const slug = String((app && app.slug) || (app && app.name) || "").toUpperCase();
-      if (slug.includes("CONNECT")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M3.6 9h16.8M3.6 15h16.8" stroke="var(--ico-cyan)"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" stroke="var(--ico-emerald)"/></svg>`;
-      }
-      if (slug.includes("ARCHIV")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/><rect x="2" y="3" width="20" height="5" rx="1.5" fill="var(--ico-orange)" fill-opacity="0.30" stroke="var(--ico-orange)"/><path d="M10 12h4" stroke="var(--ico-rose)"/></svg>`;
-      }
-      if (slug.includes("TORRENT")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="M12 7v8" stroke="var(--ico-cyan)"/><polyline points="8.5 12 12 15.5 15.5 12" stroke="var(--ico-sky)"/><line x1="8" y1="18" x2="16" y2="18" stroke="var(--ico-teal)"/></svg>`;
-      }
-      if (slug.includes("READER")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v17H4.5A2.5 2.5 0 0 0 2 22V5.5z" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v17h7.5a2.5 2.5 0 0 1 2.5 2V5.5z" fill="var(--ico-pink)" fill-opacity="0.24" stroke="var(--ico-pink)"/></svg>`;
-      }
-      if (slug.includes("OPTIMIZ")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9" fill="var(--ico-teal)" fill-opacity="0.20" stroke="var(--ico-teal)"/><path d="M12 12l5-5" stroke="var(--ico-amber)" stroke-width="2.2"/><circle cx="12" cy="12" r="2" fill="var(--ico-orange)" stroke="var(--ico-orange)"/></svg>`;
-      }
-      if (slug.includes("AGGREGAT")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.26" stroke="var(--ico-indigo)"/><rect x="13" y="3" width="8" height="8" rx="2" fill="var(--ico-cyan)" fill-opacity="0.26" stroke="var(--ico-cyan)"/><rect x="3" y="13" width="8" height="8" rx="2" fill="var(--ico-emerald)" fill-opacity="0.26" stroke="var(--ico-emerald)"/><rect x="13" y="13" width="8" height="8" rx="2" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>`;
-      }
-      if (slug.includes("ANDROID")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><line x1="9" y1="6" x2="15" y2="6" stroke="var(--ico-lime)"/><circle cx="12" cy="18" r="1.1" fill="var(--ico-cyan)" stroke="var(--ico-cyan)"/></svg>`;
-      }
-      if (slug.includes("DECRYPT") || slug.includes("DS_DEC")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7" stroke="var(--ico-cyan)"/><circle cx="12" cy="16" r="1.4" fill="var(--ico-amber)" stroke="var(--ico-amber)"/></svg>`;
-      }
-      if (slug.includes("KEYS")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/><path d="M11.2 11.8 20.5 2.5" stroke="var(--ico-orange)"/><path d="M16.5 6.5l3 3m-5-1 2.5 2.5" stroke="var(--ico-rose)"/></svg>`;
-      }
-      if (slug.includes("PS4") || slug.includes("PKG")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><polyline points="3 7 12 12 21 7" stroke="var(--ico-sky)"/><line x1="12" y1="12" x2="12" y2="22" stroke="var(--ico-cyan)"/></svg>`;
-      }
-      if (slug.includes("RECOVERY")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/><path d="M9 12a3 3 0 1 0 3-3H9" stroke="var(--ico-emerald)"/><polyline points="11 7 9 9 11 11" stroke="var(--ico-amber)"/></svg>`;
-      }
-      if (slug.includes("RETROARCH")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-6h10l3 6-2 4H6l-2-4z" fill="var(--ico-pink)" fill-opacity="0.22" stroke="var(--ico-pink)"/><circle cx="9" cy="12" r="1.2" fill="var(--ico-cyan)" stroke="var(--ico-cyan)"/><circle cx="15" cy="12" r="1.2" fill="var(--ico-amber)" stroke="var(--ico-amber)"/><path d="M8 17l-2 3M16 17l2 3" stroke="var(--ico-violet)"/></svg>`;
-      }
-      if (slug.includes("SWITCH")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a3 3 0 0 1 3-3h3v18H7a3 3 0 0 1-3-3V6z" fill="var(--ico-sky)" fill-opacity="0.28" stroke="var(--ico-sky)"/><path d="M20 6a3 3 0 0 0-3-3h-3v18h3a3 3 0 0 0 3-3V6z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/><circle cx="7" cy="9" r="1.1" fill="var(--ico-cyan)" stroke="none"/><circle cx="17" cy="15" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>`;
-      }
-      if (slug.includes("TRANSLATE")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6" stroke="var(--ico-sky)"/><path d="m4 14 6-6 2-3" stroke="var(--ico-cyan)"/><path d="M2 5h12" stroke="var(--ico-teal)"/><path d="m22 22-5-10-5 10" stroke="var(--ico-violet)"/><path d="M14 18h6" stroke="var(--ico-pink)"/></svg>`;
-      }
-      if (slug.includes("NES") || slug.includes("SNES") || slug.includes("SEGA") || slug.includes("GENESIS") || slug.includes("N64")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="10" rx="3" fill="var(--ico-rose)" fill-opacity="0.22" stroke="var(--ico-rose)"/><path d="M7.5 10v4M5.5 12h4" stroke="var(--ico-sky)"/><circle cx="15.5" cy="11" r="1.1" fill="var(--ico-amber)" stroke="var(--ico-amber)"/><circle cx="18" cy="13" r="1.1" fill="var(--ico-emerald)" stroke="var(--ico-emerald)"/></svg>`;
-      }
-      if (slug.includes("3DS") || slug.includes("NDS") || slug.includes("GBA") || slug.includes("PSP") || slug.includes("GB")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="8" rx="1.8" fill="var(--ico-cyan)" fill-opacity="0.24" stroke="var(--ico-cyan)"/><rect x="4" y="13" width="16" height="8" rx="1.8" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><circle cx="16.5" cy="17" r="1" fill="var(--ico-pink)" stroke="var(--ico-pink)"/></svg>`;
-      }
-      if (slug.includes("DRIVER")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" stroke="var(--ico-sky)"/></svg>`;
-      }
-      if (slug.includes("WINDOS")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><polyline points="7 9 10 11.5 7 14" stroke="var(--ico-lime)"/><line x1="12" y1="14" x2="16" y2="14" stroke="var(--ico-amber)"/><line x1="8" y1="20" x2="16" y2="20" stroke="var(--ico-indigo)"/></svg>`;
-      }
-      if (slug.includes("PRINT")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 3 18 3 18 9" stroke="var(--ico-sky)"/><rect x="3" y="9" width="18" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="7" y="14" width="10" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.24" stroke="var(--ico-emerald)"/></svg>`;
-      }
-      if (slug.includes("PS1") || slug.includes("PS2") || slug.includes("PCE") || slug.includes("MAME")) {
-        return `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><circle cx="12" cy="12" r="3" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)"/><path d="M12 3v3M21 12h-3" stroke="var(--ico-cyan)"/></svg>`;
-      }
-      let hash = 0;
-      for (let i = 0; i < slug.length; i++) hash = ((hash * 31) + slug.charCodeAt(i)) >>> 0;
-      const fallbacks = [
-        `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 22 9 18 21 6 21 2 9" fill="var(--ico-sky)" fill-opacity="0.24" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-emerald)" fill-opacity="0.34" stroke="var(--ico-emerald)"/></svg>`,
-        `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><polygon points="12 7 17 12 12 17 7 12" fill="var(--ico-pink)" fill-opacity="0.32" stroke="var(--ico-pink)"/></svg>`,
-        `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/><path d="M8 12h8M12 8v8" stroke="var(--ico-orange)" stroke-width="2.2"/></svg>`,
-        `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 21 19 3 19" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><circle cx="12" cy="14" r="2.2" fill="var(--ico-cyan)" stroke="var(--ico-cyan)"/></svg>`,
-        `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><path d="M8 15l3-4 2.5 3L16 10" stroke="var(--ico-rose)" stroke-width="2.1"/></svg>`
-      ];
-      return fallbacks[hash % fallbacks.length];
+      const key = (window.StormPrismIcons && typeof window.StormPrismIcons.getProgramIconKey === "function")
+        ? window.StormPrismIcons.getProgramIconKey((app && app.name) || (app && app.slug) || "")
+        : "shield";
+      const svg = (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function")
+        ? window.StormPrismIcons.render(key, 26, activeEcoPack)
+        : "";
+      return `<span class="eco-app-icon-svg prism-ico-slot" data-prism-ico="${key}" data-prism-size="26">${svg}</span>`;
     }
 
     grid.innerHTML = apps
@@ -2275,13 +2235,10 @@
     openModalById("timersModal");
   }
 
-  const EYE_OPEN_SVG = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><circle cx="12" cy="12" r="3" fill="var(--ico-violet)" fill-opacity="0.34" stroke="var(--ico-violet)"/></svg>`;
-  const EYE_OFF_SVG = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" stroke="var(--ico-sky)"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" stroke="var(--ico-violet)"/><line x1="1" y1="1" x2="23" y2="23" stroke="var(--ico-rose)"/></svg>`;
-
   function setSecretToggleState(inputEl, btnEl, visible) {
     inputEl.type = visible ? "text" : "password";
     btnEl.classList.toggle("active", visible);
-    btnEl.innerHTML = visible ? EYE_OFF_SVG : EYE_OPEN_SVG;
+    btnEl.innerHTML = renderMonolithSlot(visible ? "eye_off" : "eye", 16);
   }
 
   function openVaultModal(accId) {
@@ -2343,6 +2300,11 @@
     valEl.textContent = peekEntry
       ? peekEntry.value
       : (acc && acc.has_password ? tr("vault_saved_mask") : tr("vault_not_set"));
+    const peekBtn = document.querySelector(`[data-peek-pw="${CSS.escape(accId)}"]`);
+    if (peekBtn) {
+      const slot = peekBtn.querySelector(".prism-ico-slot");
+      if (slot) setPrismSlot(slot, peekEntry ? "eye_off" : "eye", 14, false);
+    }
   }
 
   function buildAccountsSemanticKey() {
@@ -2810,13 +2772,6 @@
     return tr("update_eta_label", { time: t });
   }
 
-  const UPD_ICON_DOWNLOAD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" fill="var(--ico-cyan)" fill-opacity="0.16"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
-  const UPD_ICON_SPINNER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-cyan)" stroke-opacity="0.28"/><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
-  const UPD_ICON_CTA_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5" fill="var(--ico-cyan)" fill-opacity="0.18" stroke-opacity="0.82"/><path d="m8.8 12.2 2.2 2.2 4.4-4.6"/></svg>`;
-  const UPD_ICON_CHECK = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-emerald)"/></svg>`;
-  const UPD_ICON_ERR = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10" fill="var(--ico-rose)" fill-opacity="0.22" stroke="var(--ico-rose)"/><line x1="12" y1="8" x2="12" y2="12" stroke="var(--ico-rose)"/><line x1="12" y1="16" x2="12.01" y2="16" stroke="var(--ico-rose)"/></svg>`;
-  const UPD_ICON_INFO = `<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-sky)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-sky)"/></svg>`;
-
   function renderUpdateModalMirror() {
     if (!activeUpdateInfo) return;
     const info = activeUpdateInfo;
@@ -2839,15 +2794,15 @@
     const modeLabel = isPortable ? tr("portable_mode") : tr("installed_mode");
 
     const chips = [
-      `<span class="storm-upd-chip active"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>${escapeHtml(mirName)}</span>`
+      `<span class="storm-upd-chip active">${renderMonolithSlot("vpn", 14)}${escapeHtml(mirName)}</span>`
     ];
     if (sz > 0) {
-      chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.28" stroke="var(--ico-emerald)"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" stroke="var(--ico-teal)"/></svg><span class="tabular">${escapeHtml(formatBytes(sz))}</span></span>`);
+      chips.push(`<span class="storm-upd-chip">${renderMonolithSlot("database", 14)}<span class="tabular">${escapeHtml(formatBytes(sz))}</span></span>`);
     }
     if (dateStr) {
-      chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" fill="var(--ico-amber)" fill-opacity="0.20" stroke="var(--ico-amber)"/><line x1="16" y1="2" x2="16" y2="6" stroke="var(--ico-orange)"/><line x1="8" y1="2" x2="8" y2="6" stroke="var(--ico-orange)"/><line x1="3" y1="10" x2="21" y2="10" stroke="var(--ico-rose)"/></svg><span class="tabular">${escapeHtml(dateStr)}</span></span>`);
+      chips.push(`<span class="storm-upd-chip">${renderMonolithSlot("calendar", 14)}<span class="tabular">${escapeHtml(dateStr)}</span></span>`);
     }
-    chips.push(`<span class="storm-upd-chip"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><path d="m9 12 2 2 4-4" stroke="var(--ico-cyan)"/></svg>${escapeHtml(tr("update_verified_badge"))}</span>`);
+    chips.push(`<span class="storm-upd-chip">${renderMonolithSlot("shield", 14)}${escapeHtml(tr("update_verified_badge"))}</span>`);
     chips.push(`<span class="storm-upd-chip">${escapeHtml(modeLabel)}</span>`);
     document.getElementById("updMetaChips").innerHTML = chips.join("");
   }
@@ -2965,7 +2920,7 @@
       if (stage === "error") {
         statusBox.classList.remove("hidden");
         statusBox.classList.add("is-error");
-        statusIco.innerHTML = UPD_ICON_ERR;
+        setPrismSlot(statusIco, "alert", 18, false);
         const key = st.error_key || "update_error_default";
         const resolved = tr(key, st.error_args || {});
         statusMsg.textContent = resolved && resolved !== key ? resolved : String(key);
@@ -2978,12 +2933,12 @@
       } else if (stage === "cancelled") {
         statusBox.classList.remove("hidden");
         statusBox.classList.add("is-info");
-        statusIco.innerHTML = UPD_ICON_INFO;
+        setPrismSlot(statusIco, "info", 18, false);
         statusMsg.textContent = tr("update_stage_cancelled");
       } else if (stage === "restarting") {
         statusBox.classList.remove("hidden");
         statusBox.classList.add("is-success");
-        statusIco.innerHTML = UPD_ICON_CHECK;
+        setPrismSlot(statusIco, "check", 18, false);
         statusMsg.textContent = tr("update_stage_restarting");
       } else {
         statusBox.classList.add("hidden");
@@ -2995,7 +2950,7 @@
     if (btn && btnTxt && btnIco) {
       btn.disabled = busy;
       btnIco.classList.toggle("spinning", busy && stage !== "restarting");
-      btnIco.innerHTML = busy ? (stage === "restarting" ? UPD_ICON_CTA_CHECK : UPD_ICON_SPINNER) : UPD_ICON_DOWNLOAD;
+      setPrismSlot(btnIco, busy ? (stage === "restarting" ? "check" : "sync") : "download", 16, true);
       if (stage === "connecting") btnTxt.textContent = tr("update_stage_connecting");
       else if (stage === "downloading") {
         btnTxt.textContent = st.total > 0 ? `${tr("update_downloading")} ${st.pct || 0}%` : tr("update_downloading");
