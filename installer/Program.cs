@@ -1338,9 +1338,80 @@ namespace StormLimits.Installer
         public const string DesignSystemName = "STORM PRISM";
         public const string DesignSystemVersion = "5.0.0";
 
+        private sealed class BufferedPanel : Panel
+        {
+            public BufferedPanel()
+            {
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.AllPaintingInWmPaint
+                    | ControlStyles.UserPaint
+                    | ControlStyles.OptimizedDoubleBuffer
+                    | ControlStyles.ResizeRedraw, true);
+                UpdateStyles();
+            }
+        }
+
+        private static readonly Dictionary<(int bgArgb, bool isDay, int accentArgb), (Bitmap bmp, TextureBrush brush)> _dotGridCache = new();
+        private static readonly Queue<(int bgArgb, bool isDay, int accentArgb)> _dotGridOrder = new();
+
+        private static TextureBrush GetDotGridBrush(Color bg, bool isDay, Color accent)
+        {
+            var key = (bg.ToArgb(), isDay, accent.ToArgb());
+            if (_dotGridCache.TryGetValue(key, out var cached))
+                return cached.brush;
+
+            int step = OpticalDotGridStepPx;
+            int tileSize = step * 8; // 176x176 matches ((row + col) & 7) == 0 accent period seamlessly
+            var bmp = new Bitmap(tileSize, tileSize, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var tg = Graphics.FromImage(bmp))
+            {
+                tg.Clear(bg);
+                tg.SmoothingMode = SmoothingMode.AntiAlias;
+                Color dotCol = isDay
+                    ? Color.FromArgb(26, 15, 23, 42)
+                    : Color.FromArgb(30, 226, 232, 240);
+                Color accentDotCol = Color.FromArgb(isDay ? 22 : 34, accent);
+                using var dotBrush = new SolidBrush(dotCol);
+                using var accBrush = new SolidBrush(accentDotCol);
+                for (int row = 0; row < 8; row++)
+                {
+                    int y = row * step;
+                    for (int col = 0; col < 8; col++)
+                    {
+                        int x = col * step;
+                        bool isAccent = ((row + col) & 7) == 0;
+                        var b = isAccent ? accBrush : dotBrush;
+                        // Wrap ellipses across tile edges so 0,0 dot stays crisp without clipping
+                        for (int dy = -tileSize; dy <= tileSize; dy += tileSize)
+                        {
+                            for (int dx = -tileSize; dx <= tileSize; dx += tileSize)
+                            {
+                                float px = x + dx - 1f;
+                                float py = y + dy - 1f;
+                                if (px + 2f >= 0 && px < tileSize && py + 2f >= 0 && py < tileSize)
+                                    tg.FillEllipse(b, px, py, 2f, 2f);
+                            }
+                        }
+                    }
+                }
+            }
+            var brush = new TextureBrush(bmp, WrapMode.Tile);
+            if (_dotGridOrder.Count >= 4)
+            {
+                var evict = _dotGridOrder.Dequeue();
+                if (_dotGridCache.Remove(evict, out var old))
+                {
+                    old.brush.Dispose();
+                    old.bmp.Dispose();
+                }
+            }
+            _dotGridCache[key] = (bmp, brush);
+            _dotGridOrder.Enqueue(key);
+            return brush;
+        }
+
         internal static void PaintOpticalDotGrid(Graphics g, Control target, Color bg, bool isDay, Color accent)
         {
-            g.Clear(bg);
             int offX = 0;
             int offY = 0;
             Control? cur = target;
@@ -1350,33 +1421,24 @@ namespace StormLimits.Installer
                 offY += cur.Top;
                 cur = cur.Parent;
             }
-            int step = OpticalDotGridStepPx;
-            int startX = -((offX % step) + step) % step;
-            int startY = -((offY % step) + step) % step;
-            Color dotCol = isDay
-                ? Color.FromArgb(26, 15, 23, 42)
-                : Color.FromArgb(30, 226, 232, 240);
-            Color accentDotCol = Color.FromArgb(isDay ? 22 : 34, accent);
-            var oldSmooth = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var dotBrush = new SolidBrush(dotCol);
-            using var accBrush = new SolidBrush(accentDotCol);
-            int row = (offY + startY) / step;
-            for (int y = startY; y < target.Height + step; y += step, row++)
+            int tileSize = OpticalDotGridStepPx * 8;
+            int shiftX = ((offX % tileSize) + tileSize) % tileSize;
+            int shiftY = ((offY % tileSize) + tileSize) % tileSize;
+            var brush = GetDotGridBrush(bg, isDay, accent);
+            var oldState = g.Save();
+            try
             {
-                int col = (offX + startX) / step;
-                for (int x = startX; x < target.Width + step; x += step, col++)
-                {
-                    if (x < -2 || y < -2 || x > target.Width + 2 || y > target.Height + 2) continue;
-                    bool isAccent = ((row + col) & 7) == 0;
-                    g.FillEllipse(isAccent ? accBrush : dotBrush, x - 1f, y - 1f, 2f, 2f);
-                }
+                g.TranslateTransform(-shiftX, -shiftY);
+                g.FillRectangle(brush, shiftX, shiftY, target.Width, target.Height);
             }
-            g.SmoothingMode = oldSmooth;
+            finally
+            {
+                g.Restore(oldState);
+            }
         }
 
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "3.1.1";
+        private const string AppVersion = "3.1.2";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1416,6 +1478,8 @@ namespace StormLimits.Installer
         private string _committedTheme = "STORM MIDNIGHT";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
+        private System.Windows.Forms.Timer? _fadeTimer;
+        private long _fadeStartTicks;
         private bool _uiInitialized = false;
 
         private StormProgressBar progressBar = null!;
@@ -1614,8 +1678,8 @@ namespace StormLimits.Installer
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool ChangeWindowMessageFilter(uint message, uint action);
 
-        [DllImport("shell32.dll")]
-        private static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern void SHChangeNotify(int wEventId, int uFlags, string? dwItem1, IntPtr dwItem2);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -1625,8 +1689,55 @@ namespace StormLimits.Installer
         private const uint WM_DROPFILES = 0x0233;
         private const uint WM_COPYDATA = 0x004A;
         private const uint WM_COPYGLOBALDATA = 0x0049;
-        private const int SHCNE_ASSOCCHANGED = 0x08000000;
-        private const int SHCNF_IDLIST = 0x0000;
+        private const int SHCNE_CREATE = 0x00000002;
+        private const int SHCNE_DELETE = 0x00000004;
+        private const int SHCNE_UPDATEITEM = 0x00002000;
+        private const int SHCNF_PATHW = 0x0005;
+        private const int SHCNF_FLUSHNOWAIT = 0x2000;
+
+        /// <summary>
+        /// Targeted, non-blocking shell item notification for a single file/shortcut.
+        /// Never broadcasts SHCNE_ASSOCCHANGED so Windows Explorer never flickers or resets.
+        /// </summary>
+        private static void NotifyShellPathChanged(string? path, bool deleted = false, bool created = false)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                int evt = deleted ? SHCNE_DELETE : (created ? SHCNE_CREATE : SHCNE_UPDATEITEM);
+                SHChangeNotify(evt, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, path, IntPtr.Zero);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
+        }
+
+        private static int ColorToWin32Ref(Color c) => c.R | (c.G << 8) | (c.B << 16);
+
+        private void ApplyDwmChrome(Color captionBg, Color textFg, bool isLight)
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                int dark = isLight ? 0 : 1;
+                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                int corners = 2; // DWMWCP_ROUND
+                DwmSetWindowAttribute(this.Handle, 33, ref corners, sizeof(int)); // DWMWA_WINDOW_CORNER_PREFERENCE
+                int capRef = ColorToWin32Ref(captionBg);
+                DwmSetWindowAttribute(this.Handle, 35, ref capRef, sizeof(int)); // DWMWA_CAPTION_COLOR
+                int txtRef = ColorToWin32Ref(textFg);
+                DwmSetWindowAttribute(this.Handle, 36, ref txtRef, sizeof(int)); // DWMWA_TEXT_COLOR
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED - atomic flicker-free WinForms composition
+                return cp;
+            }
+        }
 
         private static LangPack[] BuildLanguages() => new[]
         {
@@ -2034,16 +2145,53 @@ namespace StormLimits.Installer
 
         public InstallerForm()
         {
-            try { SetCurrentProcessExplicitAppUserModelID("STORM.LIMITS.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
+            this.DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.UserPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw, true);
+            UpdateStyles();
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
+            this.SuspendLayout();
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
-            ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("STORM MIDNIGHT", isPreview: false);
-            ApplyAccent(0, isPreview: false);
             LoadEcosystemAppearanceReadOnly();
+            ApplyFont(_committedFont, isPreview: false);
+            ApplyTheme(_committedTheme, isPreview: false);
+            ApplyAccent(_committedAccentIndex, isPreview: false);
+            this.ResumeLayout(true);
             _uiInitialized = true;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            this.PerformLayout();
+            this.Update();
+            _fadeStartTicks = Environment.TickCount64;
+            _fadeTimer?.Stop();
+            _fadeTimer?.Dispose();
+            _fadeTimer = new System.Windows.Forms.Timer { Interval = 15 };
+            _fadeTimer.Tick += (_, _) =>
+            {
+                if (IsDisposed)
+                {
+                    _fadeTimer?.Stop();
+                    return;
+                }
+                double t = Math.Clamp((Environment.TickCount64 - _fadeStartTicks) / 160.0, 0.0, 1.0);
+                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                this.Opacity = eased;
+                if (t >= 1.0)
+                {
+                    this.Opacity = 1.0;
+                    _fadeTimer?.Stop();
+                    _fadeTimer?.Dispose();
+                    _fadeTimer = null;
+                }
+            };
+            _fadeTimer.Start();
         }
 
         private static readonly string[] CanonicalThemes =
@@ -2115,7 +2263,7 @@ namespace StormLimits.Installer
                 var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
                 if (node == null) return;
                 string? changeSource = node["change_source"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(changeSource) && !string.Equals(changeSource, "user_appearance", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(changeSource, "user_appearance", StringComparison.OrdinalIgnoreCase))
                     return;
 
                 string? themeRaw = node["theme"]?.GetValue<string>();
@@ -2127,7 +2275,6 @@ namespace StormLimits.Installer
                     {
                         _committedTheme = norm;
                         cmbTheme.SetCommittedIndex(ti);
-                        ApplyTheme(norm, isPreview: false);
                     }
                 }
                 string? accentRaw = node["accent"]?.GetValue<string>();
@@ -2138,7 +2285,6 @@ namespace StormLimits.Installer
                     {
                         _committedAccentIndex = ai;
                         cmbAccent.SetCommittedIndex(ai);
-                        ApplyAccent(ai, isPreview: false);
                     }
                 }
                 string? fontRaw = node["font"]?.GetValue<string>();
@@ -2149,7 +2295,6 @@ namespace StormLimits.Installer
                     {
                         _committedFont = CanonicalFonts[fi];
                         cmbFont.SetCommittedIndex(fi);
-                        ApplyFont(_committedFont, isPreview: false);
                     }
                 }
                 string? langRaw = node["language"]?.GetValue<string>();
@@ -2335,6 +2480,9 @@ namespace StormLimits.Installer
         {
             if (disposing)
             {
+                _fadeTimer?.Stop();
+                _fadeTimer?.Dispose();
+                _fadeTimer = null;
                 foreach (var f in _contentFonts) f.Dispose();
                 _contentFonts.Clear();
                 foreach (var f in _chromeFonts) f.Dispose();
@@ -2435,8 +2583,9 @@ namespace StormLimits.Installer
             base.OnHandleCreated(e);
             try
             {
-                int dark = isDayTheme ? 0 : 1;
-                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+                Color capBg = isDayTheme ? this.BackColor : Color.FromArgb(18, 16, 48);
+                Color txtFg = isDayTheme ? Color.Black : Color.White;
+                ApplyDwmChrome(headerPanel != null ? headerPanel.BackColor : capBg, txtFg, isDayTheme);
                 // Law 71: revoke OLE drop target on elevated installer before enabling UIPI WM_DROPFILES
                 RevokeDragDrop(this.Handle);
                 DragAcceptFiles(this.Handle, true);
@@ -2523,15 +2672,16 @@ namespace StormLimits.Installer
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.AllowDrop = false;
-            this.BackColor = Color.FromArgb(13, 11, 24);
-            this.ForeColor = Color.FromArgb(248, 250, 252);
+            this.Opacity = 0.0;
+            this.BackColor = Color.FromArgb(10, 9, 28);
+            this.ForeColor = Color.White;
             this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
 
-            headerPanel = new Panel
+            headerPanel = new BufferedPanel
             {
                 Location = new Point(0, 0),
                 Size = new Size(840, 92),
-                BackColor = Color.FromArgb(20, 16, 38)
+                BackColor = Color.FromArgb(18, 16, 48)
             };
             headerPanel.Paint += (s, e) =>
             {
@@ -2572,7 +2722,7 @@ namespace StormLimits.Installer
             {
                 Location = new Point(432, 16),
                 Size = new Size(194, 24),
-                BackColor = Color.FromArgb(30, 24, 56),
+                BackColor = Color.FromArgb(24, 22, 62),
                 ForeColor = Color.White
             };
             foreach (var lp in Languages) cmbLang.Items.Add(lp.Endonym);
@@ -2614,7 +2764,7 @@ namespace StormLimits.Installer
             {
                 Location = new Point(432, 48),
                 Size = new Size(194, 24),
-                BackColor = Color.FromArgb(30, 24, 56),
+                BackColor = Color.FromArgb(24, 22, 62),
                 ForeColor = Color.White,
                 SwatchIsCircle = true,
                 SwatchResolver = idx => (idx >= 0 && idx < AccentPalette.Length) ? AccentPalette[idx] : null
@@ -2641,7 +2791,7 @@ namespace StormLimits.Installer
             {
                 Location = new Point(632, 48),
                 Size = new Size(188, 24),
-                BackColor = Color.FromArgb(30, 24, 56),
+                BackColor = Color.FromArgb(24, 22, 62),
                 ForeColor = Color.White,
                 ItemFontResolver = GetDropdownItemFont
             };
@@ -2660,21 +2810,21 @@ namespace StormLimits.Installer
             headerPanel.Controls.Add(cmbFont);
             this.Controls.Add(headerPanel);
 
-            bodyPanel = new Panel
+            bodyPanel = new BufferedPanel
             {
                 Location = new Point(22, 102),
                 Size = new Size(796, 408 + extraH),
-                BackColor = Color.FromArgb(13, 11, 24)
+                BackColor = Color.FromArgb(10, 9, 28)
             };
 
             lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
-            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
             rbStandard.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbStandard);
 
-            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(784, 24), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
@@ -2686,14 +2836,14 @@ namespace StormLimits.Installer
                 Text = GetDefaultStandardPath(detectedInstallLocation),
                 Location = new Point(4, 103),
                 Size = new Size(656, 32),
-                BackColor = Color.FromArgb(13, 11, 24),
-                InputBackColor = Color.FromArgb(24, 20, 44),
+                BackColor = Color.FromArgb(10, 9, 28),
+                InputBackColor = Color.FromArgb(24, 22, 62),
                 ForeColor = Color.White,
                 Font = new Font("Century Gothic", 9.5f, FontStyle.Regular)
             };
             bodyPanel.Controls.Add(txtInstallPath);
 
-            btnBrowse = new VolumetricButton { Location = new Point(668, 103), Size = new Size(124, 32), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            btnBrowse = new VolumetricButton { Location = new Point(668, 103), Size = new Size(124, 32), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
             btnBrowse.Click += BtnBrowse_Click;
             bodyPanel.Controls.Add(btnBrowse);
 
@@ -2717,7 +2867,7 @@ namespace StormLimits.Installer
             {
                 allOptions[i].Location = new Point(8, OptionStartY + i * OptionStepY);
                 allOptions[i].Size = new Size(784, OptionHeight);
-                allOptions[i].BackColor = Color.FromArgb(13, 11, 24);
+                allOptions[i].BackColor = Color.FromArgb(10, 9, 28);
                 bodyPanel.Controls.Add(allOptions[i]);
             }
 
@@ -2725,8 +2875,8 @@ namespace StormLimits.Installer
             {
                 Location = new Point(4, 340 + extraH),
                 Size = new Size(788, 16),
-                BackColor = Color.FromArgb(13, 11, 24),
-                TrackBackColor = Color.FromArgb(24, 20, 44),
+                BackColor = Color.FromArgb(10, 9, 28),
+                TrackBackColor = Color.FromArgb(24, 22, 62),
                 AccentColor = currentAccent,
                 Visible = false
             };
@@ -2756,7 +2906,7 @@ namespace StormLimits.Installer
             };
             this.Controls.Add(bodyPanel);
 
-            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
+            bottomPanel = new BufferedPanel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
             bottomPanel.Paint += (s, e) =>
             {
                 PaintOpticalDotGrid(e.Graphics, bottomPanel, bottomPanel.BackColor, isDayTheme, currentAccent);
@@ -2844,7 +2994,7 @@ namespace StormLimits.Installer
                 "STORM CYBERPUNK 2077" => (Color.FromArgb(8, 7, 12), Color.FromArgb(20, 8, 14), Color.White, Color.FromArgb(29, 12, 20)),
                 "STORM WARHAMMER 40K" => (Color.FromArgb(11, 9, 8), Color.FromArgb(22, 16, 14), Color.White, Color.FromArgb(31, 22, 19)),
                 "STORM CITY" => (Color.FromArgb(185, 195, 209), Color.FromArgb(168, 180, 197), Color.Black, Color.FromArgb(211, 220, 231)),
-                _ => (Color.FromArgb(248, 250, 253), Color.FromArgb(237, 242, 248), Color.Black, Color.White)
+                _ => (Color.FromArgb(10, 9, 28), Color.FromArgb(18, 16, 48), Color.White, Color.FromArgb(24, 22, 62))
             };
             this.BackColor = bg;
             headerPanel.BackColor = hdr;
@@ -2919,8 +3069,7 @@ namespace StormLimits.Installer
             }
             if (IsHandleCreated)
             {
-                int dark = isDayTheme ? 0 : 1;
-                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
+                ApplyDwmChrome(hdr, fg, isDayTheme);
             }
             headerPanel.Invalidate();
             bodyPanel.Invalidate();
@@ -3261,14 +3410,20 @@ namespace StormLimits.Installer
             if (opts.DesktopShortcut)
             {
                 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                CreateShortcut(Path.Combine(desktop, $"{AppDisplayName}.lnk"), targetExe, targetIco, AppDisplayName);
+                string desktopLnk = Path.Combine(desktop, $"{AppDisplayName}.lnk");
+                bool existed = File.Exists(desktopLnk);
+                CreateShortcut(desktopLnk, targetExe, targetIco, AppDisplayName);
+                NotifyShellPathChanged(desktopLnk, deleted: false, created: !existed);
             }
             if (opts.StartMenuShortcut)
             {
                 string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
                 string startDir = Path.Combine(programs, AppFolderName);
                 Directory.CreateDirectory(startDir);
-                CreateShortcut(Path.Combine(startDir, $"{AppDisplayName}.lnk"), targetExe, targetIco, AppDisplayName);
+                string startLnk = Path.Combine(startDir, $"{AppDisplayName}.lnk");
+                bool existed = File.Exists(startLnk);
+                CreateShortcut(startLnk, targetExe, targetIco, AppDisplayName);
+                NotifyShellPathChanged(startLnk, deleted: false, created: !existed);
             }
             if (!opts.Portable)
             {
@@ -3343,8 +3498,6 @@ namespace StormLimits.Installer
                 RemoveFirewallRules(AppDisplayName);
                 AddFirewallRules(targetExe, AppDisplayName);
             }
-
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
         }
 
         internal static void PerformUninstall(string installDir, bool silent)
@@ -3362,13 +3515,21 @@ namespace StormLimits.Installer
             try
             {
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
-                if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
+                if (File.Exists(desktopLnk))
+                {
+                    File.Delete(desktopLnk);
+                    NotifyShellPathChanged(desktopLnk, deleted: true);
+                }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
             {
                 string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName);
-                if (Directory.Exists(startDir)) Directory.Delete(startDir, recursive: true);
+                if (Directory.Exists(startDir))
+                {
+                    Directory.Delete(startDir, recursive: true);
+                    NotifyShellPathChanged(startDir, deleted: true);
+                }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
             try
@@ -3439,7 +3600,6 @@ namespace StormLimits.Installer
                 }
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
             if (!silent)
             {
                 MessageBox.Show(lp.UninstDone, lp.UninstTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -3540,9 +3700,14 @@ namespace StormLimits.Installer
 
     internal static class Program
     {
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
+
         [STAThread]
         private static void Main(string[] args)
         {
+            try { SetCurrentProcessExplicitAppUserModelID("STORM.LIMITS.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller] {ex.Message}"); }
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             bool uninstall = false;
             bool silent = false;
             foreach (var a in args)
@@ -3620,7 +3785,6 @@ namespace StormLimits.Installer
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.Run(new InstallerForm());
         }
     }

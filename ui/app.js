@@ -499,17 +499,11 @@
     document.documentElement.style.setProperty("--storm-ui-scale", String(scale));
 
     const card = document.getElementById("settingsModalCard");
-    if (card) {
-      const vw = window.innerWidth / scale;
-      const vh = window.innerHeight / scale;
-      const minW = Math.min(540, Math.max(320, vw - 24));
-      const minH = Math.min(420, Math.max(320, vh - 24));
-      const maxW = Math.max(minW, vw - 32);
-      const maxH = Math.max(minH, vh - 32);
-      const w = Math.round(Math.max(minW, Math.min(maxW, Number(settings.settings_modal_w) || 920)));
-      const h = Math.round(Math.max(minH, Math.min(maxH, Number(settings.settings_modal_h) || 748)));
-      card.style.width = `${w}px`;
-      card.style.height = `${h}px`;
+    if (card && !card.classList.contains("is-user-resized")) {
+      card.style.width = "";
+      card.style.height = "";
+      card.style.maxWidth = "";
+      card.style.maxHeight = "";
     }
 
     const cmpBtn = document.getElementById("btnCompact");
@@ -2566,6 +2560,16 @@
       clearTimeout(pendingClose);
       modalCloseTimers.delete(id);
     }
+    if (id === "settingsModal") {
+      const smCard = document.getElementById("settingsModalCard");
+      if (smCard) {
+        smCard.classList.remove("is-user-resized");
+        smCard.style.width = "";
+        smCard.style.height = "";
+        smCard.style.maxWidth = "";
+        smCard.style.maxHeight = "";
+      }
+    }
     el.classList.remove("modal-closing");
     el.classList.remove("hidden");
     const prevIdx = modalLifoOrder.indexOf(id);
@@ -3697,17 +3701,15 @@
           else if (dir.includes("n")) nh = startH / scale - dy * 2;
           nw = Math.round(Math.max(minW, Math.min(limW, nw)));
           nh = Math.round(Math.max(minH, Math.min(limH, nh)));
-          card.style.width = `${nw}px`;
-          card.style.height = `${nh}px`;
+          card.classList.add("is-user-resized");
+          card.style.setProperty("width", `${nw}px`, "important");
+          card.style.setProperty("height", `${nh}px`, "important");
+          card.style.setProperty("max-width", `${limW}px`, "important");
+          card.style.setProperty("max-height", `${limH}px`, "important");
         };
         const onUp = () => {
           window.removeEventListener("pointermove", onMove);
           window.removeEventListener("pointerup", onUp);
-          const finalRect = card.getBoundingClientRect();
-          updateLiveSettings({
-            settings_modal_w: Math.round(finalRect.width),
-            settings_modal_h: Math.round(finalRect.height)
-          });
         };
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
@@ -4125,7 +4127,17 @@
   document.getElementById("btnWinClose").addEventListener("click", () => sendIpc("window_hide_to_tray"));
   document.getElementById("btnCompact").addEventListener("click", () => sendIpc("window_toggle_compact"));
 
-  window.addEventListener("resize", () => requestAnimationFrame(syncWinMaxSnapRect));
+  window.addEventListener("resize", () => {
+    const smCard = document.getElementById("settingsModalCard");
+    if (smCard) {
+      smCard.classList.remove("is-user-resized");
+      smCard.style.width = "";
+      smCard.style.height = "";
+      smCard.style.maxWidth = "";
+      smCard.style.maxHeight = "";
+    }
+    requestAnimationFrame(syncWinMaxSnapRect);
+  });
   if (typeof ResizeObserver === "function") {
     const snapRo = new ResizeObserver(() => requestAnimationFrame(syncWinMaxSnapRect));
     const tbEl = document.getElementById("titlebar");
