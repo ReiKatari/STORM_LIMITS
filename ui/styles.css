@@ -5548,25 +5548,7 @@ body.icon-only-nav[data-struct="s3"] .hyp-horiz-nav .nav-pill[data-tip]:hover::a
   bottom: calc(100% + 6px);
 }
 
-/* =========================================================================
-   5 ICON PACKS (minimal, studio_3d, neon_prism, jewel_craft, aurora_glass)
-   ========================================================================= */
-body[data-icon-pack="minimal"] svg.storm-ico * {
-  fill: none !important;
-  stroke: var(--text) !important;
-}
-body[data-icon-pack="studio_3d"] svg.storm-ico {
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28));
-}
-body[data-icon-pack="neon_prism"] svg.storm-ico {
-  filter: saturate(1.32) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55));
-}
-body[data-icon-pack="jewel_craft"] svg.storm-ico [fill-opacity] {
-  fill-opacity: 0.44 !important;
-}
-body[data-icon-pack="aurora_glass"] svg.storm-ico {
-  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.42));
-}
+/* Legacy icon-pack overrides removed in 3.1.0 (STORM MONOLITH packs manage own color) */
 
 /* =========================================================================
    4 LAYOUT VIEWS (flagship, compact, minimal, cybergrid)
@@ -6307,29 +6289,7 @@ body[data-icon-only="1"] .hyp-horiz-nav .nav-pill {
   justify-content: center !important;
 }
 
-/* =========================================================================
-   5 ICON PACKS (minimal, studio_3d, neon_prism, jewel_craft, aurora_glass)
-   ========================================================================= */
-body[data-icon-pack="minimal"] .storm-ico,
-body[data-icon-pack="minimal"] .storm-ico * {
-  fill: none !important;
-  filter: none !important;
-}
-body[data-icon-pack="minimal"] .storm-ico {
-  stroke-width: 1.75 !important;
-}
-body[data-icon-pack="studio_3d"] .storm-ico {
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.24));
-}
-body[data-icon-pack="neon_prism"] .storm-ico {
-  filter: saturate(1.45) drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55));
-}
-body[data-icon-pack="jewel_craft"] .storm-ico {
-  filter: saturate(1.3) contrast(1.12);
-}
-body[data-icon-pack="aurora_glass"] .storm-ico {
-  filter: brightness(1.08) drop-shadow(0 2px 4px rgba(56, 189, 248, 0.28));
-}
+/* Legacy icon-pack overrides removed in 3.1.0 (STORM MONOLITH packs manage own color) */
 
 /* =========================================================================
    4 LAYOUT VIEWS (flagship, compact, minimal, cybergrid)

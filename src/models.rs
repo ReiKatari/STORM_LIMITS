@@ -25,14 +25,11 @@ pub const VALID_THEMES: &[&str] = &[
 pub const VALID_NAV_STRUCTURES: &[&str] = &["s1", "s2", "s3", "s4", "s5"];
 
 pub const VALID_ICON_PACKS: &[&str] = &[
-    "prism_crystal_3d",
-    "isometric_diorama_3d",
-    "candy_lacquer_studio",
-    "stained_glass_facets",
-    "cyber_hologram_tube",
-    "tactile_clay_soft3d",
-    "horology_microgear",
-    "obsidian_plasma_core",
+    "minimal",
+    "studio_3d",
+    "neo_enamel",
+    "vector_ink",
+    "duotone_pro",
 ];
 
 pub const VALID_LAYOUT_VIEWS: &[&str] = &["flagship", "compact", "minimal", "cybergrid"];
@@ -109,7 +106,7 @@ pub fn normalize_icon_pack(raw: &str) -> String {
     if VALID_ICON_PACKS.contains(&lc.as_str()) {
         lc
     } else {
-        "prism_crystal_3d".to_string()
+        "studio_3d".to_string()
     }
 }
 
@@ -276,7 +273,7 @@ fn default_nav_structure() -> String {
 }
 
 fn default_icon_pack() -> String {
-    "prism_crystal_3d".to_string()
+    "studio_3d".to_string()
 }
 
 fn default_layout_view() -> String {
@@ -304,7 +301,7 @@ impl Default for AppSettings {
             sync_ecosystem_profile: true,
             reduced_motion: false,
             nav_structure: "s1".to_string(),
-            icon_pack: "prism_crystal_3d".to_string(),
+            icon_pack: "studio_3d".to_string(),
             layout_view: "flagship".to_string(),
             icon_only_nav: false,
             notify_on_reset: true,
@@ -1259,15 +1256,15 @@ mod tests {
         assert_eq!(def.theme, "midnight");
         assert_eq!(def.font, "Century Gothic");
         assert_eq!(def.nav_structure, "s1");
-        assert_eq!(def.icon_pack, "prism_crystal_3d");
+        assert_eq!(def.icon_pack, "studio_3d");
         assert_eq!(def.layout_view, "flagship");
         assert!(!def.icon_only_nav);
         assert!(def.font_default_v2_migrated);
         assert_eq!(VALID_THEMES.len(), 13);
         assert!(is_light_theme("day") && is_light_theme("dream") && is_light_theme("elements") && is_light_theme("city"));
         assert!(!is_light_theme("night") && !is_light_theme("midnight") && !is_light_theme("cyberpunk_2077") && !is_light_theme("warhammer_40k"));
-        assert_eq!(VALID_ICON_PACKS.len(), 8);
-        assert_eq!(normalize_icon_pack("studio_3d"), "prism_crystal_3d");
+        assert_eq!(VALID_ICON_PACKS.len(), 5);
+        assert_eq!(normalize_icon_pack("prism_crystal_3d"), "studio_3d");
         assert_eq!(normalize_theme_name("t03"), "midnight");
         assert_eq!(normalize_theme_name("dark"), "blade");
         assert_eq!(normalize_theme_name("cyberpunk"), "cyberpunk_2077");

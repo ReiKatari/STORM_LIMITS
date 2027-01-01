@@ -84,19 +84,16 @@
   };
 
   const ICON_PACKS = [
-    { id: "prism_crystal_3d", labelKey: "ico_pack_prism_crystal_3d", fallback: "1. Кристальная призма 3D" },
-    { id: "isometric_diorama_3d", labelKey: "ico_pack_isometric_diorama_3d", fallback: "2. Изометрическая диорама" },
-    { id: "candy_lacquer_studio", labelKey: "ico_pack_candy_lacquer_studio", fallback: "3. Лак-студия 3D" },
-    { id: "stained_glass_facets", labelKey: "ico_pack_stained_glass_facets", fallback: "4. Витражные грани" },
-    { id: "cyber_hologram_tube", labelKey: "ico_pack_cyber_hologram_tube", fallback: "5. Кибер-голограмма" },
-    { id: "tactile_clay_soft3d", labelKey: "ico_pack_tactile_clay_soft3d", fallback: "6. Мягкая глина 3D" },
-    { id: "horology_microgear", labelKey: "ico_pack_horology_microgear", fallback: "7. Микромеханика" },
-    { id: "obsidian_plasma_core", labelKey: "ico_pack_obsidian_plasma_core", fallback: "8. Обсидиан-плазма" }
+    { id: "minimal",     labelKey: "ico_pack_minimal",     fallback: "1. Простой минимал" },
+    { id: "studio_3d",   labelKey: "ico_pack_studio_3d",   fallback: "2. Цветной объем (Деталь 3D)" },
+    { id: "neo_enamel",  labelKey: "ico_pack_neo_enamel",  fallback: "3. Цветной бейдж (Стекло)" },
+    { id: "vector_ink",  labelKey: "ico_pack_vector_ink",  fallback: "4. Цветной вектор (Контур)" },
+    { id: "duotone_pro", labelKey: "ico_pack_duotone_pro", fallback: "5. Архитектурный дуотон" }
   ];
   const VALID_ICON_PACK_IDS = new Set(ICON_PACKS.map((p) => p.id));
   function normalizeIconPackId(raw) {
     const k = String(raw || "").trim().toLowerCase();
-    return VALID_ICON_PACK_IDS.has(k) ? k : "prism_crystal_3d";
+    return VALID_ICON_PACK_IDS.has(k) ? k : "studio_3d";
   }
 
   const LAYOUT_VIEWS = [
@@ -421,7 +418,7 @@
     if (!lblIconSvg) return "";
     const iconKey = lblIconSvg.getAttribute("data-storm-icon");
     if (iconKey && window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
-      const pack = lblIconSvg.getAttribute("data-storm-pack") || lastHydratedIconPack || "prism_crystal_3d";
+      const pack = lblIconSvg.getAttribute("data-storm-pack") || lastHydratedIconPack || "studio_3d";
       return window.StormPrismIcons.render(iconKey, 16, pack);
     }
     return lblIconSvg.outerHTML;
@@ -624,7 +621,7 @@
       const iconKey = isCompact ? "compact_out" : "compact_in";
       slot.setAttribute("data-prism-ico", iconKey);
       if (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
-        const curPack = normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "prism_crystal_3d");
+        const curPack = normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "studio_3d");
         const sz = parseInt(slot.getAttribute("data-prism-size"), 10) || 20;
         slot.innerHTML = window.StormPrismIcons.render(iconKey, sz, curPack);
       }
@@ -4760,6 +4757,6 @@
     try { window.StormLiveRegion.init(); } catch (err) { void err; }
   }
 
-  hydratePrismIcons("prism_crystal_3d", true);
+  hydratePrismIcons("studio_3d", true);
   sendIpc("init");
 })();

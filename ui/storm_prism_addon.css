@@ -1,5 +1,5 @@
 /* ============================================================================
-   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.0.2)
+   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.1.0)
    Laws 79-90 | DEF-024..DEF-047 | ASCII '-' | Zero CDN | GPU-only motion
    ============================================================================ */
 
@@ -422,14 +422,14 @@ table.storm-table th, table.storm-table td {
 :is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-bar-2 { transform: scaleY(0.78); }
 :is(button, a, .nav-pill, .hv-icon-tile, [role="menuitem"]):hover .storm-ico .si-bar-3 { transform: scaleY(1.18); }
 
-/* 8-pack icon grid (4x2 balanced) */
-.hyp-grid-icons-8 {
+/* 5-pack icon grid (STORM MONOLITH, balanced 5-col desktop / 2-col mobile) */
+.hyp-grid-icons-5 {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
-@media (max-width: 720px) {
-  .hyp-grid-icons-8 {
+@media (max-width: 860px) {
+  .hyp-grid-icons-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -654,4 +654,36 @@ body.reduced-motion .tb-icon-btn.is-refreshing .storm-ico .si-orbit {
 .vault-mini-btn svg,
 .btn-icon-sm svg {
   display: block;
+}
+
+/* ============================================================================
+   3.1.0 STORM MONOLITH 5-Pack Contrast Polish (P2-952)
+   ============================================================================ */
+body[data-icon-pack="duotone_pro"] .tb-icon-btn,
+body[data-icon-pack="duotone_pro"] .nav-pill,
+body[data-icon-pack="duotone_pro"] .modal-tab,
+body[data-icon-pack="duotone_pro"] .form-label {
+  color: var(--text);
+}
+body[data-icon-pack="duotone_pro"] .storm-ico {
+  color: var(--text);
+}
+body:not(.theme-day):not(.theme-dream):not(.theme-elements):not(.theme-city) .storm-ico.si-pack-vector_ink {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.34));
+}
+.storm-ico.si-pack-minimal,
+.storm-ico.si-pack-studio_3d,
+.storm-ico.si-pack-neo_enamel,
+.storm-ico.si-pack-vector_ink,
+.storm-ico.si-pack-duotone_pro {
+  overflow: visible;
+}
+.hyp-grid-icons-5 .hyp-opt-btn {
+  min-width: 0;
+  text-align: center;
+  line-height: 1.25;
+}
+.hyp-grid-icons-5 .hyp-opt-btn > span:last-child {
+  font-size: 11px;
+  white-space: normal;
 }
