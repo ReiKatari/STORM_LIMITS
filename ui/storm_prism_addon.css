@@ -1,5 +1,5 @@
 /* ============================================================================
-   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.0.1)
+   STORM PRISM (5.0.0) - Scoped Addon for STORM LIMITS (3.0.2)
    Laws 79-90 | DEF-024..DEF-047 | ASCII '-' | Zero CDN | GPU-only motion
    ============================================================================ */
 
@@ -618,4 +618,40 @@ body.reduced-motion .tb-icon-btn.is-refreshing .storm-ico .si-orbit {
     width: 18px !important;
     height: 18px !important;
   }
+}
+
+/* ============================================================================
+   3.0.2 Strict Icon Size Locks & Micro-Button Centering (P1-947)
+   ============================================================================ */
+.prism-ico-slot[data-prism-size="26"] > svg.storm-ico { width: 26px !important; height: 26px !important; }
+.hyp-ico-preview-row > svg.storm-ico {
+  display: block !important;
+  width: 22px !important;
+  height: 22px !important;
+  filter: none;
+}
+.ss-trig-left > svg.storm-ico,
+.ss-head-title > svg.storm-ico {
+  display: block !important;
+  width: 16px !important;
+  height: 16px !important;
+  filter: none;
+}
+.eco-app-icon-svg > svg.storm-ico {
+  display: block !important;
+  width: 26px !important;
+  height: 26px !important;
+  filter: none;
+}
+.vault-mini-btn,
+.btn-icon-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  padding: 0;
+}
+.vault-mini-btn svg,
+.btn-icon-sm svg {
+  display: block;
 }

@@ -1376,7 +1376,7 @@ namespace StormLimits.Installer
         }
 
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "3.0.1";
+        private const string AppVersion = "3.0.2";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
