@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/styles.css"/>
   <link rel="stylesheet" href="/storm_prism_addon.css"/>
 </head>
-<body class="theme-midnight" data-theme="t03" data-struct="s1" data-icon-pack="studio_3d" data-layout-view="flagship">
+<body class="theme-midnight" data-theme="t03" data-struct="s1" data-icon-pack="sculpted_toy_hd" data-layout-view="flagship">
   <a class="storm-skip-link" href="#mainScroll" data-i18n="skip_to_content">Перейти к содержимому</a>
   <div class="app-shell" id="appShell">
     <!-- Custom 40px Titlebar (Deduplicated: clean brand + Smart Search + window controls) -->
@@ -21,7 +21,7 @@
         </button>
         <img id="titleIcon" class="title-icon" src="/icon.png" alt="STORM LIMITS"/>
         <span class="title-text storm-brand-title" id="titleText">STORM LIMITS</span>
-        <span class="storm-version-badge" id="titleVersionBadge" data-app-version="3.1.2">3.1.2</span>
+        <span class="storm-version-badge" id="titleVersionBadge" data-app-version="3.2.0">3.2.0</span>
         <button class="update-pill hidden" id="btnUpdatePill" type="button">
           <span class="prism-ico-slot" data-prism-ico="download" data-prism-size="16"></span>
           <span id="updatePillText" data-i18n="update_pill_btn">Update</span>
@@ -239,10 +239,12 @@
           <div id="guideViewRoot"></div>
         </section>
 
-        <footer class="storm-legal-footer" id="stormLegalFooter">
-          <span>(c) 2026 STORM TEAM</span>
-          <span class="sb-sep">-</span>
-          <span data-i18n="legal_rights">Все права защищены</span>
+        <footer class="storm-legal-footer" id="stormLegalFooter" role="contentinfo" aria-label="Правовая информация STORM TEAM">
+          <span class="storm-legal-copy">STORM LIMITS 3.2.0 | Разработано STORM TEAM | <span class="storm-copyright-sign" data-no-emoji-replace="1">©</span> 2027 STORM TEAM. <span data-i18n="legal_rights">Все права защищены</span>.</span>
+          <div class="storm-legal-links">
+            <button type="button" class="storm-legal-link" data-legal-action="privacy" data-i18n="legal_privacy">Конфиденциальность</button>
+            <button type="button" class="storm-legal-link" data-legal-action="terms" data-i18n="legal_terms">Условия</button>
+          </div>
         </footer>
       </main>
     </div>
@@ -251,7 +253,7 @@
     <footer class="statusbar" id="statusBar">
       <div class="sb-zone sb-left">
         <span class="sb-dot" id="sbDot"></span>
-        <span class="sb-brand" id="sbBrand">STORM LIMITS 3.1.2</span>
+        <span class="sb-brand" id="sbBrand">STORM LIMITS 3.2.0</span>
         <span class="sb-sep">|</span>
         <span id="sbStateText" data-i18n="live_status">ОНЛАЙН</span>
       </div>
@@ -519,7 +521,7 @@
             </div>
           </div>
 
-          <!-- STORM PRISM: 5 Navigation Structures + Icon-Only, 5 Icon Packs (STORM MONOLITH), 4 Layout Views -->
+          <!-- STORM PRISM: 5 Navigation Structures + Icon-Only, 10 Crisp Icon Packs, 4 Layout Views -->
           <div class="settings-section-card">
             <div class="form-row">
               <label class="form-label">
@@ -542,7 +544,7 @@
                 <span class="prism-ico-slot" data-prism-ico="layers" data-prism-size="18"></span>
                 <span data-i18n="setting_icon_pack">Набор иконок</span>
               </label>
-              <div class="hyp-option-grid hyp-grid-icons-5" id="iconPackGrid"></div>
+              <div class="hyp-option-grid hyp-grid-icons-10" id="iconPackGrid"></div>
             </div>
 
             <div class="form-row">
@@ -705,7 +707,7 @@
             <img class="about-icon" id="aboutIcon" src="/icon.png" alt="STORM LIMITS" width="64" height="64"/>
             <div class="about-header-copy">
               <div class="about-title"><span class="brand-storm">STORM</span> LIMITS</div>
-              <div class="about-version-line" id="aboutVersion">3.1.2</div>
+              <div class="about-version-line" id="aboutVersion">3.2.0</div>
               <p class="about-desc" id="aboutDesc" data-i18n="about_desc">Компактный трекер 5-часовых и недельных сбросов лимитов Google Gemini в Antigravity с шифрованием DPAPI, генератором 2FA, напоминаниями и радаром WhenReset.</p>
               <div class="about-head-actions">
                 <button class="btn-3d btn-primary btn-sm" id="btnCheckUpdatesAbout" type="button">
@@ -946,14 +948,14 @@
         <div class="storm-upd-ver-card">
           <div class="storm-upd-ver-col">
             <span class="storm-upd-kicker" data-i18n="update_current_label">CURRENT</span>
-            <strong class="storm-upd-ver tabular" id="updCurVer">3.1.2</strong>
+            <strong class="storm-upd-ver tabular" id="updCurVer">3.2.0</strong>
           </div>
           <div class="storm-upd-arrow">
             <span class="prism-ico-slot" data-prism-ico="arrow_right" data-prism-size="16"></span>
           </div>
           <div class="storm-upd-ver-col right">
             <span class="storm-upd-kicker" data-i18n="update_new_label">NEW</span>
-            <strong class="storm-upd-ver accent tabular" id="updNewVer">3.1.2</strong>
+            <strong class="storm-upd-ver accent tabular" id="updNewVer">3.2.0</strong>
           </div>
         </div>
 
@@ -1080,6 +1082,27 @@
       <div class="modal-foot">
         <button class="btn-3d btn-ghost" data-close-modal="exitConfirmModal" type="button" data-i18n="cancel">Отмена</button>
         <button class="btn-3d btn-danger" id="btnConfirmExit" type="button" data-i18n="exit_btn">Выход</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Law 84 Legal Modal (Privacy / Terms, 90%x90% + blur, StormModalStack LIFO) -->
+  <div class="modal-backdrop hidden" id="stormLegalModal" role="dialog" aria-modal="true" aria-labelledby="stormLegalModalTitle">
+    <div class="modal-card modal-legal">
+      <div class="modal-head">
+        <h3 class="modal-title modal-title-ico" id="stormLegalModalTitle">
+          <span class="prism-ico-slot" data-prism-ico="legal" data-prism-size="20"></span>
+          <span id="stormLegalModalTitleText">Конфиденциальность</span>
+        </h3>
+        <button class="btn-icon-sm" data-close-modal="stormLegalModal" type="button" data-i18n-title="close" title="Закрыть">
+          <span class="prism-ico-slot" data-prism-ico="close" data-prism-size="16"></span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="legal-body-text" id="stormLegalModalBody"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-3d btn-primary" data-close-modal="stormLegalModal" type="button" data-i18n="close">Закрыть</button>
       </div>
     </div>
   </div>

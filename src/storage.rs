@@ -1093,7 +1093,7 @@ fn default_backup_nav_structure() -> String {
 }
 
 fn default_backup_icon_pack() -> String {
-    "studio_3d".to_string()
+    "sculpted_toy_hd".to_string()
 }
 
 fn default_backup_layout_view() -> String {

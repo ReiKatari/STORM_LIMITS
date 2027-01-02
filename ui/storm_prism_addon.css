@@ -863,7 +863,274 @@ body.reduced-motion .upd-cta-ico.spinning > svg.storm-ico {
   width: 16px !important;
   height: 16px !important;
 }
-.hyp-grid-icons-5 .hyp-opt-btn > span:last-child {
+.hyp-grid-icons-5 .hyp-opt-btn > span:last-child,
+.hyp-grid-icons-10 .hyp-opt-btn > span:last-child {
   font-size: 11px;
   white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+  text-overflow: clip;
+  line-height: 1.25;
+}
+
+/* ============================================================================
+   3.2.0 STORM PRISM 5.0.0: 10 Crisp Unboxed Packs, Law 84 Footer, DEF-046/047
+   ============================================================================ */
+.hyp-grid-icons-10 {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  width: 100%;
+}
+.hyp-grid-icons-10 .hyp-opt-btn {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 68px;
+  padding: 9px 8px !important;
+  text-align: center;
+  border-radius: 6px !important;
+  white-space: normal !important;
+  overflow: visible !important;
+}
+.hyp-grid-icons-10 .hyp-ico-preview-row {
+  margin-bottom: 1px;
+  gap: 7px;
+}
+
+/* StormPrismIcons pack classes: zero blur, zero backing box, clean precision */
+.storm-ico[class*="si-pack-"] {
+  overflow: visible;
+  shape-rendering: geometricPrecision;
+}
+.storm-ico.si-pack-anodized_neon_precision,
+.storm-ico.si-pack-luxe_electro_3d {
+  filter: none;
+}
+
+/* Law 84 / DEF-037 / DEF-049: Canonical compact footer with plain © */
+.storm-legal-footer {
+  position: static !important;
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 7px 14px !important;
+  min-height: 32px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  margin-top: 12px;
+}
+.storm-legal-copy {
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.storm-copyright-sign {
+  font-style: normal;
+  font-family: inherit;
+  display: inline;
+}
+.storm-legal-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.storm-legal-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.storm-legal-link:hover {
+  border-color: var(--accent);
+}
+body.theme-day .storm-legal-footer,
+body.theme-dream .storm-legal-footer,
+body.theme-elements .storm-legal-footer,
+body.theme-city .storm-legal-footer,
+body.theme-day .storm-legal-link,
+body.theme-dream .storm-legal-link,
+body.theme-elements .storm-legal-link,
+body.theme-city .storm-legal-link {
+  color: #000000;
+}
+
+/* Law 84 / DEF-046: Cookie banner (shown only on demand / ?cookies=1 on desktop) */
+.storm-cookie-banner {
+  position: fixed;
+  right: 14px;
+  bottom: 42px;
+  z-index: 9500;
+  width: min(390px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-sizing: border-box;
+}
+.storm-cookie-banner[hidden] {
+  display: none !important;
+}
+.storm-cookie-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.storm-cookie-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.storm-cookie-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+.storm-cookie-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.storm-cookie-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.storm-cookie-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  cursor: pointer;
+}
+.storm-cookie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.storm-cookie-btn {
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.storm-cookie-btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Law 84 / DEF-030: Built-in Legal Modal (90% x 90% + blur) */
+#stormLegalModal .modal-card.modal-legal {
+  width: calc(90vw / var(--ui-scale, 1)) !important;
+  max-width: calc(90vw / var(--ui-scale, 1)) !important;
+  height: calc(90vh / var(--ui-scale, 1)) !important;
+  max-height: calc(90vh / var(--ui-scale, 1)) !important;
+}
+#stormLegalModal .legal-body-text {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+/* DEF-047: Live preview icons row & language badge */
+.ap-icon-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 0;
+}
+.ap-lang-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--prev-border, var(--border));
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--prev-text, var(--text));
+  white-space: nowrap;
+}
+.ap-scale-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--prev-border, var(--border));
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--prev-text, var(--text));
+}
+
+/* Light theme strict #000000 contrast on DEF-045 badge & modal chrome */
+body.theme-day .storm-version-badge,
+body.theme-dream .storm-version-badge,
+body.theme-elements .storm-version-badge,
+body.theme-city .storm-version-badge {
+  color: #000000;
+}
+
+@media (max-width: 900px) {
+  .hyp-grid-icons-10 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 640px) {
+  .storm-legal-footer {
+    justify-content: center;
+    text-align: center;
+    padding: 8px 10px !important;
+  }
 }

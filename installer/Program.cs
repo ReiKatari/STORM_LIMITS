@@ -64,6 +64,7 @@ namespace StormLimits.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 0 || Height <= 0) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
@@ -144,6 +145,7 @@ namespace StormLimits.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 0 || Height <= 0) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
@@ -217,6 +219,7 @@ namespace StormLimits.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 0 || Height <= 0) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
@@ -324,7 +327,7 @@ namespace StormLimits.Installer
         protected override void OnFontChanged(EventArgs e)
         {
             base.OnFontChanged(e);
-            if (_inner != null)
+            if (_inner != null && !_inner.IsDisposed)
             {
                 _inner.Font = Font;
                 CenterInnerTextBox();
@@ -344,6 +347,7 @@ namespace StormLimits.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 0 || Height <= 0) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color _bg = InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(244, 246, 251) : Color.FromArgb(10, 9, 28));
@@ -1438,7 +1442,7 @@ namespace StormLimits.Installer
         }
 
         private const string AppDisplayName = "STORM LIMITS";
-        private const string AppVersion = "3.1.2";
+        private const string AppVersion = "3.2.0";
         private const string AppFolderName = "STORM LIMITS";
         private const string ExeName = "STORM LIMITS.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1471,8 +1475,8 @@ namespace StormLimits.Installer
         private StormComboBox cmbTheme = null!;
         private StormComboBox cmbAccent = null!;
         private StormComboBox cmbFont = null!;
-        private readonly List<Font> _contentFonts = new();
-        private readonly List<Font> _chromeFonts = new();
+        // DEF-048: Form-lifetime deduplicated Font pool (zero Dispose inside ApplyFont; disposed strictly AFTER base.Dispose)
+        private readonly Dictionary<(string Key, bool IsEmbedded, float Size, FontStyle Style), Font> _fontPool = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
         private string _committedTheme = "STORM MIDNIGHT";
@@ -2326,10 +2330,10 @@ namespace StormLimits.Installer
                 JsonObject obj = new();
                 if (File.Exists(path))
                 {
-                    try { obj = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new(); } catch { obj = new(); }
+                    try { obj = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:EcoJson] {ex.Message}"); obj = new(); }
                 }
                 long prevRev = 0;
-                try { prevRev = obj["appearance_rev"]?.GetValue<long>() ?? 0; } catch { prevRev = 0; }
+                try { prevRev = obj["appearance_rev"]?.GetValue<long>() ?? 0; } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:EcoRev] {ex.Message}"); prevRev = 0; }
                 long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 obj["theme"] = ThemeDisplayToSlug(_committedTheme);
                 obj["accent"] = AccentHexPalette[Math.Clamp(_committedAccentIndex, 0, AccentHexPalette.Length - 1)];
@@ -2393,7 +2397,7 @@ namespace StormLimits.Installer
                 _dropdownFontCache[index] = f;
                 return f;
             }
-            catch { return null; }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DropdownFont] {ex.Message}"); return null; }
         }
 
         private static readonly string[] CanonicalFonts =
@@ -2451,48 +2455,64 @@ namespace StormLimits.Installer
             return spec.EmbeddedFamily?.Name ?? spec.SystemName;
         }
 
-        private Font CreateOwnedFont(List<Font> bucket, (FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
+        private Font GetOrCreateFont((FontFamily? EmbeddedFamily, string SystemName) spec, float size, FontStyle style = FontStyle.Regular)
         {
-            Font f;
             try
             {
                 if (spec.EmbeddedFamily != null)
                 {
                     FontStyle actual = spec.EmbeddedFamily.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                    f = new Font(spec.EmbeddedFamily, size, actual);
+                    var key = (spec.EmbeddedFamily.Name, true, size, actual);
+                    if (_fontPool.TryGetValue(key, out var existing)) return existing;
+                    var created = new Font(spec.EmbeddedFamily, size, actual);
+                    _fontPool[key] = created;
+                    return created;
                 }
                 else
                 {
                     using var ff = new FontFamily(spec.SystemName);
                     FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                    f = new Font(ff, size, actual);
+                    var key = (ff.Name, false, size, actual);
+                    if (_fontPool.TryGetValue(key, out var existing)) return existing;
+                    var created = new Font(ff, size, actual);
+                    _fontPool[key] = created;
+                    return created;
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                f = new Font("Segoe UI", size, FontStyle.Regular);
+                System.Diagnostics.Debug.WriteLine($"[StormInstaller:FontPool] {ex.Message}");
+                var fallbackKey = ("Segoe UI", false, size, FontStyle.Regular);
+                if (_fontPool.TryGetValue(fallbackKey, out var existingFallback)) return existingFallback;
+                var createdFallback = new Font("Segoe UI", size, FontStyle.Regular);
+                _fontPool[fallbackKey] = createdFallback;
+                return createdFallback;
             }
-            bucket.Add(f);
-            return f;
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                _fadeTimer?.Stop();
-                _fadeTimer?.Dispose();
-                _fadeTimer = null;
-                foreach (var f in _contentFonts) f.Dispose();
-                _contentFonts.Clear();
-                foreach (var f in _chromeFonts) f.Dispose();
-                _chromeFonts.Clear();
+                if (_fadeTimer != null)
+                {
+                    _fadeTimer.Stop();
+                    _fadeTimer.Dispose();
+                    _fadeTimer = null;
+                }
+                try { this.Icon = null; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DisposeIcon] {ex.Message}"); }
+            }
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                foreach (var f in _fontPool.Values) f.Dispose();
+                _fontPool.Clear();
                 foreach (var f in _dropdownFontCache.Values) f.Dispose();
                 _dropdownFontCache.Clear();
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
             }
-            base.Dispose(disposing);
         }
 
         internal static string MapCultureToLanguageCode(CultureInfo? ui)
@@ -3080,47 +3100,38 @@ namespace StormLimits.Installer
         {
             if (!isPreview) _committedFont = fontLabel;
             var spec = ResolveFontSpec(fontLabel);
-            var nextContent = new List<Font>();
-            lblTitle.Font = CreateOwnedFont(nextContent, spec, 15.0f, FontStyle.Bold);
-            lblSubtitle.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Regular);
-            var secFont = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Bold);
+            lblTitle.Font = GetOrCreateFont(spec, 15.0f, FontStyle.Bold);
+            lblSubtitle.Font = GetOrCreateFont(spec, 9.0f, FontStyle.Regular);
+            var secFont = GetOrCreateFont(spec, 9.5f, FontStyle.Bold);
             lblModeTitle.Font = secFont;
             lblPathTitle.Font = secFont;
             lblOptionsTitle.Font = secFont;
-            var optFont = CreateOwnedFont(nextContent, spec, 9.1f, FontStyle.Regular);
+            var optFont = GetOrCreateFont(spec, 9.1f, FontStyle.Regular);
             rbStandard.Font = optFont;
             rbPortable.Font = optFont;
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
                 cb.Font = optFont;
-            txtInstallPath.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
+            txtInstallPath.Font = GetOrCreateFont(spec, 9.5f, FontStyle.Regular);
             txtInstallPath.CenterInnerTextBox();
-            btnBrowse.Font = CreateOwnedFont(nextContent, spec, 9.3f, FontStyle.Regular);
-            lblDropHint.Font = CreateOwnedFont(nextContent, spec, 8.4f, FontStyle.Italic);
-            lblStatus.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Bold);
+            btnBrowse.Font = GetOrCreateFont(spec, 9.3f, FontStyle.Regular);
+            lblDropHint.Font = GetOrCreateFont(spec, 8.4f, FontStyle.Italic);
+            lblStatus.Font = GetOrCreateFont(spec, 9.0f, FontStyle.Bold);
             lblPercent.Font = lblStatus.Font;
-            btnCancel.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
-            btnInstall.Font = CreateOwnedFont(nextContent, spec, 9.8f, FontStyle.Bold);
-            var renderF = CreateOwnedFont(nextContent, spec, 8.5f, FontStyle.Regular);
+            btnCancel.Font = GetOrCreateFont(spec, 9.5f, FontStyle.Regular);
+            btnInstall.Font = GetOrCreateFont(spec, 9.8f, FontStyle.Bold);
+            var renderF = GetOrCreateFont(spec, 8.5f, FontStyle.Regular);
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
                 cmb.RenderFont = renderF;
-
-            foreach (var old in _contentFonts) old.Dispose();
-            _contentFonts.Clear();
-            _contentFonts.AddRange(nextContent);
 
             bool anyDropped = cmbLang.DroppedDown || cmbTheme.DroppedDown || cmbAccent.DroppedDown || cmbFont.DroppedDown;
             if (!isPreview && !anyDropped)
             {
-                var nextChrome = new List<Font>();
-                this.Font = CreateOwnedFont(nextChrome, spec, 9.3f, FontStyle.Regular);
-                var cmbF = CreateOwnedFont(nextChrome, spec, 8.5f, FontStyle.Regular);
+                this.Font = GetOrCreateFont(spec, 9.3f, FontStyle.Regular);
+                var cmbF = GetOrCreateFont(spec, 8.5f, FontStyle.Regular);
                 cmbLang.Font = cmbF;
                 cmbTheme.Font = cmbF;
                 cmbAccent.Font = cmbF;
                 cmbFont.Font = cmbF;
-                foreach (var old in _chromeFonts) old.Dispose();
-                _chromeFonts.Clear();
-                _chromeFonts.AddRange(nextChrome);
             }
 
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
@@ -3380,8 +3391,8 @@ namespace StormLimits.Installer
                             File.Move(outPath, backupOld, overwrite: true);
                             entry.ExtractToFile(outPath, overwrite: true);
                         }
-                        catch
-                        {
+                        catch (Exception ex)
+                        { System.Diagnostics.Debug.WriteLine($"[StormInstaller:Extract] {ex.Message}");
                             if (outPath.Equals(targetExe, StringComparison.OrdinalIgnoreCase))
                                 throw;
                         }

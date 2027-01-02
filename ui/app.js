@@ -84,16 +84,21 @@
   };
 
   const ICON_PACKS = [
-    { id: "minimal",     labelKey: "ico_pack_minimal",     fallback: "1. Простой минимал" },
-    { id: "studio_3d",   labelKey: "ico_pack_studio_3d",   fallback: "2. Цветной объем (Деталь 3D)" },
-    { id: "neo_enamel",  labelKey: "ico_pack_neo_enamel",  fallback: "3. Цветной бейдж (Стекло)" },
-    { id: "vector_ink",  labelKey: "ico_pack_vector_ink",  fallback: "4. Цветной вектор (Контур)" },
-    { id: "duotone_pro", labelKey: "ico_pack_duotone_pro", fallback: "5. Архитектурный дуотон" }
+    { id: "sculpted_toy_hd",         labelKey: "ico_pack_sculpted_toy_hd",         fallback: "1. Точеная 3D-Миниатюра HD" },
+    { id: "ultra_gloss_3d",          labelKey: "ico_pack_ultra_gloss_3d",          fallback: "2. Ультра-четкий Нео-3D Глянец" },
+    { id: "jewel_enamel_chrome",     labelKey: "ico_pack_jewel_enamel_chrome",     fallback: "3. Ювелирная Эмаль и Хром" },
+    { id: "hyper_vector_25d",        labelKey: "ico_pack_hyper_vector_25d",        fallback: "4. Кристальный Гипер-Вектор 2.5D" },
+    { id: "studio_cel_vivid",        labelKey: "ico_pack_studio_cel_vivid",        fallback: "5. Нео-Поп Цел-Шейдинг 3D" },
+    { id: "anodized_neon_precision", labelKey: "ico_pack_anodized_neon_precision", fallback: "6. Анодированный Титан и Неон" },
+    { id: "crisp_optical_glass",     labelKey: "ico_pack_crisp_optical_glass",     fallback: "7. Оптический Кристалл" },
+    { id: "vivid_porcelain_3d",      labelKey: "ico_pack_vivid_porcelain_3d",      fallback: "8. Глазурованная 3D-Керамика HD" },
+    { id: "premium_ink_vivid",       labelKey: "ico_pack_premium_ink_vivid",       fallback: "9. Премиум Иллюстрация (Ink & Vivid)" },
+    { id: "luxe_electro_3d",         labelKey: "ico_pack_luxe_electro_3d",         fallback: "10. Кибер-Золото и Электро" }
   ];
   const VALID_ICON_PACK_IDS = new Set(ICON_PACKS.map((p) => p.id));
   function normalizeIconPackId(raw) {
     const k = String(raw || "").trim().toLowerCase();
-    return VALID_ICON_PACK_IDS.has(k) ? k : "studio_3d";
+    return VALID_ICON_PACK_IDS.has(k) ? k : "sculpted_toy_hd";
   }
 
   const LAYOUT_VIEWS = [
@@ -125,7 +130,7 @@
     "#84CC16", "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0"
   ];
 
-  const previewHover = { theme: null, accent: null, font: null, struct: null, iconPack: null, view: null };
+  const previewHover = { theme: null, accent: null, font: null, struct: null, iconPack: null, view: null, scale: null, lang: null };
 
   const ACCENT_BUTTON_GRADIENTS = {
     "#8B5CF6": { top: "#7c3aed", bot: "#6d28d9", fg: "#ffffff" },
@@ -401,7 +406,7 @@
   }
 
   function activeIconPackId() {
-    return normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "studio_3d");
+    return normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "sculpted_toy_hd");
   }
 
   function renderMonolithIcon(key, size, onAccent) {
@@ -446,7 +451,7 @@
     if (!lblIconSvg) return "";
     const iconKey = lblIconSvg.getAttribute("data-storm-icon");
     if (iconKey && window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
-      const pack = lblIconSvg.getAttribute("data-storm-pack") || lastHydratedIconPack || "studio_3d";
+      const pack = lblIconSvg.getAttribute("data-storm-pack") || lastHydratedIconPack || "sculpted_toy_hd";
       return window.StormPrismIcons.render(iconKey, 16, pack);
     }
     return lblIconSvg.outerHTML;
@@ -643,7 +648,7 @@
       const iconKey = isCompact ? "compact_out" : "compact_in";
       slot.setAttribute("data-prism-ico", iconKey);
       if (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
-        const curPack = normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "studio_3d");
+        const curPack = normalizeIconPackId((appState && appState.settings && appState.settings.icon_pack) || lastHydratedIconPack || "sculpted_toy_hd");
         const sz = parseInt(slot.getAttribute("data-prism-size"), 10) || 20;
         slot.innerHTML = window.StormPrismIcons.render(iconKey, sz, curPack);
       }
@@ -1929,7 +1934,7 @@
     const sbSum = document.getElementById("sbSummary");
     const sbTel = document.getElementById("sbTelemetry");
 
-    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${(staticBoot && staticBoot.version) || appState.version || "2.0.0"}`;
+    if (sbBrand) sbBrand.textContent = `STORM LIMITS ${(staticBoot && staticBoot.version) || appState.version || "3.2.0"}`;
     if (sbDot) sbDot.classList.toggle("syncing", !!appState.is_refreshing);
     if (sbState) sbState.textContent = tr(appState.is_refreshing ? "syncing_status" : "live_status");
 
@@ -1994,7 +1999,7 @@
 
   function renderAboutAndSystem() {
     if (!appState) return;
-    const ver = String((staticBoot && staticBoot.version) || appState.version || "3.0.0").replace(/^[vV]+(?=\d)/, "");
+    const ver = String((staticBoot && staticBoot.version) || appState.version || "3.2.0").replace(/^[vV]+(?=\d)/, "");
     const av = document.getElementById("aboutVersion");
     if (av) av.textContent = ver;
     const tvb = document.getElementById("titleVersionBadge");
@@ -2054,12 +2059,36 @@
     const fontSample = document.getElementById("previewFontSample");
     if (fontSample) fontSample.textContent = fontObj.label;
 
+    const effPack = normalizeIconPackId(previewHover.iconPack || s.icon_pack);
+    const effStruct = previewHover.struct || s.nav_structure || "s1";
+    const effView = previewHover.view || s.layout_view || "flagship";
+    const effScale = previewHover.scale || s.scale || "auto";
+    const effLang = previewHover.lang || s.language || "auto";
+    const previewBody = preview.querySelector(".ap-body");
+    if (previewBody) {
+      previewBody.style.flexDirection = (effStruct === "s2" || effStruct === "s3" || effStruct === "s5") ? "column" : "row";
+    }
+    const apMain = preview.querySelector(".ap-main");
+    if (apMain && window.StormPrismIcons) {
+      let liveMeta = apMain.querySelector(".ap-live-meta-row");
+      if (!liveMeta) {
+        liveMeta = document.createElement("div");
+        liveMeta.className = "ap-live-meta-row";
+        liveMeta.style.cssText = "display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:6px;";
+        apMain.appendChild(liveMeta);
+      }
+      const icoHtml = ["home", "shield", "settings"].map((k) => window.StormPrismIcons.render(k, 16, effPack)).join("");
+      const flagHtml = (window.StormLanguageFlags && typeof window.StormLanguageFlags.renderLanguageFlag === "function")
+        ? window.StormLanguageFlags.renderLanguageFlag(effLang, 18, 12)
+        : "";
+      const langLbl = effLang === "auto" ? "Auto" : effLang.toUpperCase();
+      liveMeta.innerHTML = `<span class="ap-icon-row">${icoHtml}</span><span class="ap-lang-chip">${flagHtml}<span>${escapeHtml(langLbl)}</span></span><span class="ap-scale-tag">${escapeHtml(effScale === "auto" ? "AUTO" : effScale + "%")} - ${escapeHtml(effView.toUpperCase())}</span>`;
+    }
+
     const badge = document.getElementById("previewStateBadge");
     if (badge) {
-      const isHover = !!(previewHover.theme || previewHover.accent || previewHover.font || previewHover.struct || previewHover.iconPack || previewHover.view);
+      const isHover = !!(previewHover.theme || previewHover.accent || previewHover.font || previewHover.struct || previewHover.iconPack || previewHover.view || previewHover.scale || previewHover.lang);
       const statePrefix = tr(isHover ? "preview_hover_badge" : "preview_active_badge");
-      const effPack = previewHover.iconPack || normalizeIconPackId(s.icon_pack);
-      const effStruct = previewHover.struct || s.nav_structure || "s1";
       badge.classList.toggle("is-hovering", isHover);
       badge.textContent = `${statePrefix}: ${themeObj.name} - ${accentHex} - ${fontObj.label} - ${effStruct.toUpperCase()} - ${effPack}`;
     }
@@ -2428,7 +2457,7 @@
     renderActiveTabView(true);
   }
 
-  const ALL_MODAL_IDS = ["cmdPaletteModal", "exitConfirmModal", "deleteConfirmModal", "updateErrorModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
+  const ALL_MODAL_IDS = ["stormLegalModal", "cmdPaletteModal", "exitConfirmModal", "deleteConfirmModal", "updateErrorModal", "updateModal", "vaultModal", "timersModal", "renameModal", "manualModal", "settingsModal"];
   let pendingDeleteAccountId = null;
   let cmdPaletteItems = [];
   let cmdPaletteIndex = 0;
@@ -2755,7 +2784,8 @@
         hour: "2-digit",
         minute: "2-digit"
       });
-    } catch {
+    } catch (err) {
+      if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS:fmtDate]", err);
       return "";
     }
   }
@@ -3009,7 +3039,7 @@
         alt_mirror: null
       };
     }
-    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "2.0.7").replace(/^[vV]/, "");
+    document.getElementById("updCurVer").textContent = String(info.current_version || (appState && appState.version) || "3.2.0").replace(/^[vV]/, "");
     document.getElementById("updNewVer").textContent = String(info.latest_version || "").replace(/^[vV]/, "");
     const lang = effectiveLang();
     const localized = window.stormSelectLocalizedNotes ? window.stormSelectLocalizedNotes(info.notes, lang) : (info.notes || "");
@@ -3546,6 +3576,7 @@
       return;
     }
     if (e.key === "Escape") {
+      if (e._stormEscHandled) return;
       if (!closeTopmostModal() && isWindowFullscreen) {
         if (window.ipc && typeof window.ipc.postMessage === "function") {
           sendIpc("window_exit_fullscreen");
@@ -4580,6 +4611,31 @@
         if (!box.contains(e.relatedTarget)) leave();
       });
     });
+
+    const scaleSel = document.getElementById("setScale");
+    const langSel = document.getElementById("setLang");
+    if (scaleSel) {
+      scaleSel.addEventListener("pointerover", () => { previewHover.scale = scaleSel.value; applyAppearancePreview(); });
+      scaleSel.addEventListener("pointerleave", () => { previewHover.scale = null; applyAppearancePreview(); });
+    }
+    if (langSel) {
+      langSel.addEventListener("pointerover", () => { previewHover.lang = langSel.value; applyAppearancePreview(); });
+      langSel.addEventListener("pointerleave", () => { previewHover.lang = null; applyAppearancePreview(); });
+    }
+    document.addEventListener("pointerover", (e) => {
+      const opt = e.target && e.target.closest && e.target.closest(".ss-option[data-ss-value]");
+      if (!opt) return;
+      const portal = opt.closest("#stormSelectPortal");
+      if (!portal) return;
+      const forId = portal.getAttribute("data-for-select") || "";
+      if (forId === "setScale") {
+        previewHover.scale = opt.getAttribute("data-ss-value");
+        applyAppearancePreview();
+      } else if (forId === "setLang") {
+        previewHover.lang = opt.getAttribute("data-ss-value");
+        applyAppearancePreview();
+      }
+    });
   })();
 
 
@@ -4655,11 +4711,11 @@
       menu.innerHTML = "";
 
       if (editable) {
-        addBtn(tr("ctx_cut"), "Ctrl+X", false, () => { try { document.execCommand("cut"); } catch (err) { void err; } });
-        addBtn(tr("ctx_copy"), "Ctrl+C", false, () => { try { document.execCommand("copy"); } catch (err) { void err; } });
-        addBtn(tr("ctx_paste"), "Ctrl+V", false, () => { try { document.execCommand("paste"); } catch (err) { void err; } });
+        addBtn(tr("ctx_cut"), "Ctrl+X", false, () => { try { document.execCommand("cut"); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); } });
+        addBtn(tr("ctx_copy"), "Ctrl+C", false, () => { try { document.execCommand("copy"); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); } });
+        addBtn(tr("ctx_paste"), "Ctrl+V", false, () => { try { document.execCommand("paste"); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); } });
         addSep();
-        addBtn(tr("ctx_select_all"), "Ctrl+A", false, () => { try { editable.select(); } catch (err) { void err; } });
+        addBtn(tr("ctx_select_all"), "Ctrl+A", false, () => { try { editable.select(); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); } });
       } else if (accId) {
         addBtn(tr("ctx_refresh_acc"), "", false, () => sendIpc("refresh_account", { id: accId }));
         addBtn(tr("ctx_copy_login"), "", false, () => sendIpc("copy_vault_field", { id: accId, field: "login" }));
@@ -4715,15 +4771,73 @@
     });
   })();
 
+  // Law 84 (DEF-037 / DEF-046): Legal Modal & Cookie Consent dual persistence
+  (function initLaw84FooterAndCookies() {
+    function openLegalDialog(kind) {
+      const isPrivacy = kind !== "terms";
+      const titleEl = document.getElementById("stormLegalModalTitleText");
+      const bodyEl = document.getElementById("stormLegalModalBody");
+      const tKey = isPrivacy ? "legal_privacy" : "legal_terms";
+      const bKey = isPrivacy ? "legal_privacy_body" : "legal_terms_body";
+      const tVal = tr(tKey);
+      const bVal = tr(bKey);
+      if (titleEl) {
+        titleEl.textContent = (tVal && tVal !== tKey)
+          ? tVal
+          : (isPrivacy ? "Конфиденциальность" : "Условия");
+      }
+      if (bodyEl) {
+        bodyEl.textContent = (bVal && bVal !== bKey)
+          ? bVal
+          : (isPrivacy
+            ? "STORM LIMITS хранит настройки оформления, языка, шрифта, масштаба и комплектов иконок локально (localStorage / cookie). OAuth-токены, пароли и ключи 2FA шифруются средствами Windows DPAPI. Передача персональных данных третьим лицам не выполняется."
+            : "STORM LIMITS разработан STORM TEAM. Все права защищены. Интерфейс и иконки выполнены по стандарту STORM PRISM. Копирование оформления без разрешения запрещено; экспорт, импорт и работа с вашими файлами доступны без ограничений.");
+      }
+      openModalById("stormLegalModal");
+    }
+    window.__stormOpenLegalDialog = openLegalDialog;
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest && e.target.closest("[data-legal-action]");
+      if (!btn) return;
+      const act = btn.getAttribute("data-legal-action");
+      if (act === "privacy" || act === "terms") {
+        e.preventDefault();
+        openLegalDialog(act);
+      } else if (act === "cookies" && window.StormCookieConsent && typeof window.StormCookieConsent.mount === "function") {
+        e.preventDefault();
+        window.StormCookieConsent.mount({
+          appName: "STORM LIMITS",
+          forceShow: true,
+          onOpenLegal: openLegalDialog
+        });
+      }
+    });
+
+    if (window.StormCookieConsent && typeof window.StormCookieConsent.mount === "function") {
+      try {
+        window.StormCookieConsent.mount({
+          appName: "STORM LIMITS",
+          autoShow: false,
+          onOpenLegal: openLegalDialog
+        });
+      } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); }
+    }
+  })();
+
   // Law 88 (DEF-042): CrashShield safe error boundary
   if (window.StormCrashShield && typeof window.StormCrashShield.install === "function") {
-    try { window.StormCrashShield.install(); } catch (err) { void err; }
+    try { window.StormCrashShield.install(); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); }
   }
   // Law 86 (DEF-040): Accessible live region
   if (window.StormLiveRegion && typeof window.StormLiveRegion.init === "function") {
-    try { window.StormLiveRegion.init(); } catch (err) { void err; }
+    try { window.StormLiveRegion.init(); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); }
+  }
+  // DEF-047: Ensure StormModalStack global LIFO Escape listener is bound
+  if (window.StormModalStack && typeof window.StormModalStack.installGlobalEscapeListener === "function") {
+    try { window.StormModalStack.installGlobalEscapeListener(); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[STORM_LIMITS]", err); }
   }
 
-  hydratePrismIcons("studio_3d", true);
+  hydratePrismIcons("sculpted_toy_hd", true);
   sendIpc("init");
 })();
